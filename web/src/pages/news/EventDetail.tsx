@@ -6,6 +6,7 @@ import { api } from '../../api/client';
 import type { HotEvent, NewsItem } from '../../types/api';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { clampTitle, withBrand } from '../../lib/pageTitle';
+import { formatEventTitle } from '../../lib/newsEvent';
 
 type ViewMode = 'timeline' | 'list' | 'source';
 
@@ -19,7 +20,7 @@ export default function EventDetail() {
   const [filterSource, setFilterSource] = useState<string>('all');
 
   // 标签页标题：事件返回后用标题覆盖，超长标题截断
-  useDocumentTitle(event ? withBrand(clampTitle(event.title, 24)) : undefined);
+  useDocumentTitle(event ? withBrand(clampTitle(formatEventTitle(event.title), 24)) : undefined);
 
   useEffect(() => {
     if (!id) return;
@@ -87,7 +88,7 @@ export default function EventDetail() {
         <Space direction="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
           <div>
             <Typography.Title level={2} style={{ marginBottom: 8 }}>
-              {event.title}
+              {formatEventTitle(event.title)}
             </Typography.Title>
             <Space size={16}>
               <Tag color={getHotColor(event.hotIndex)} icon={<WarningOutlined />}>

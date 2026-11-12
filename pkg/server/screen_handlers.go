@@ -15,8 +15,11 @@ func (s *Server) handleScreenOptions(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"dimensions": signalstate.Metadata()})
 }
 func (s *Server) handleScreen(c *gin.Context) {
+	// codes=all 表示全市场股票池：由服务端读取本地股票基础信息，
+	// 避免前端把数千个代码塞进查询串（易触发代理的 414/431 限制）。
+	allCodes := strings.TrimSpace(c.Query("codes")) == "all"
 	codes := normalizeCodeList(strings.Split(c.Query("codes"), ","))
-	if len(codes) == 0 {
+	if !allCodes && len(codes) == 0 {
 		code, message := statusError(http.StatusBadRequest)
 		WriteError(c, http.StatusBadRequest, code, message)
 		return
@@ -58,6 +61,25 @@ func (s *Server) handleScreen(c *gin.Context) {
 	if s.storage == nil {
 		WriteError(c, 503, "service_unavailable", "数据服务正在准备中，请稍后重试")
 		return
+	}
+	if allCodes {
+		if s.stockinfoDB == nil {
+			WriteError(c, 503, "service_unavailable", "股票基础信息未就绪")
+			return
+		}
+		infos, err := s.stockinfoDB.GetAll()
+		if err != nil {
+			WriteError(c, 500, "storage_error", "读取股票基础信息失败")
+			return
+		}
+		codes = make([]string, 0, len(infos))
+		for _, info := range infos {
+			codes = append(codes, info.Code)
+		}
+		if len(codes) == 0 {
+			WriteError(c, 503, "service_unavailable", "股票基础信息为空，请先同步股票列表")
+			return
+		}
 	}
 	out, err := (statesnapshot.Store{DB: s.storage.DB()}).Screen(c.Request.Context(), codes, strings.ReplaceAll(date, "-", ""), filter)
 	if err != nil {

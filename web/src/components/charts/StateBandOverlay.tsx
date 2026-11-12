@@ -23,6 +23,12 @@ function fmt(value: unknown): string {
 }
 
 /**
+ * 悬停停住多久才去取「判定依据」。横扫时每根 bar 都会换 hoverKey，
+ * 逐格请求会把接口刷爆，也会让这块文案（以及整张卡片高度）不停变。
+ */
+const REASON_DEBOUNCE_MS = 150;
+
+/**
  * 状态带图层（图例与读数部分）：说明图上那 4 条色带是什么，并给出「当前/悬停这一天」
  * 的四维状态、中文文案与判定依据 —— 这正是「状态时序 × 股价」对照视图要交给用户
  * 肉眼确认的东西（今天处在什么位置、这个位置是怎么判出来的）。
@@ -38,24 +44,28 @@ export default function StateBandOverlay({ code, ktype = 'day', intraday = false
 
   // 判定依据按需拉取：全历史四维 reason 文本约 5MB，只在悬停到某根 bar 时单日精确请求一次。
   // 分钟线同一天有多根 bar，接口仍按日取回，再按 time 选中这一根，避免拿到 15:00 的依据。
+  // 横扫图表时 hoverKey 每根 bar 都在变，抖动 150ms 再发请求：只取真正停住的那一天，不给后端刷请求。
   useEffect(() => {
     if (!code || !hoverKey || !hoverDay || !series || reasonCache[hoverKey]) return;
     if (!byDate.has(hoverKey)) return;
     let cancelled = false;
-    api.stockStateSeries(code, ktype, { from: hoverDay, to: hoverDay, includeReasons: true })
-      .then((res) => {
-        const target = intraday
-          ? res.items.find((item) => barTimeKey(item.time ?? item.date) === hoverKey)
-          : res.items[0];
-        const reasons = target?.reasons ?? res.items[res.items.length - 1]?.reasons;
-        if (cancelled || !reasons) return;
-        setReasonCache((prev) => ({ ...prev, [hoverKey]: reasons }));
-      })
-      .catch(() => {
-        // 依据拉取失败不影响状态带本身：图例仍显示状态与收盘价。
-      });
+    const timer = window.setTimeout(() => {
+      api.stockStateSeries(code, ktype, { from: hoverDay, to: hoverDay, includeReasons: true })
+        .then((res) => {
+          const target = intraday
+            ? res.items.find((item) => barTimeKey(item.time ?? item.date) === hoverKey)
+            : res.items[0];
+          const reasons = target?.reasons ?? res.items[res.items.length - 1]?.reasons;
+          if (cancelled || !reasons) return;
+          setReasonCache((prev) => ({ ...prev, [hoverKey]: reasons }));
+        })
+        .catch(() => {
+          // 依据拉取失败不影响状态带本身：图例仍显示状态与收盘价。
+        });
+    }, REASON_DEBOUNCE_MS);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [byDate, code, hoverKey, hoverDay, intraday, ktype, reasonCache, series]);
 
@@ -102,15 +112,18 @@ export default function StateBandOverlay({ code, ktype = 'day', intraday = false
         <span className="text-slate-600">口径 {series.adjust} · 版本 {series.meta.calc_version}</span>
       </div>
 
-      {reasons && (
-        <ul className="grid gap-x-4 gap-y-0.5 text-[11px] text-slate-500 sm:grid-cols-2">
-          {series.dimensions.map((meta) => (
-            <li key={meta.dim} className="truncate" title={reasons[meta.dim as StateDim] ?? ''}>
-              <span className="text-slate-400">{meta.label}</span>：{reasons[meta.dim as StateDim] ?? '-'}
+      {/* 依据行常驻占位：悬停后依据是异步到齐的，这里如果按「有没有 reasons」增减，
+          整张卡片会先矮后高，下面内容跟着上跳。固定 4 个槽位后高度只跟维度数有关。 */}
+      <ul className="grid gap-x-4 gap-y-0.5 text-[11px] text-slate-500 sm:grid-cols-2">
+        {series.dimensions.map((meta) => {
+          const text = reasons?.[meta.dim as StateDim] ?? '';
+          return (
+            <li key={meta.dim} className="truncate leading-[18px]" title={text}>
+              <span className="text-slate-400">{meta.label}</span>：{text || '—'}
             </li>
-          ))}
-        </ul>
-      )}
+          );
+        })}
+      </ul>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
         {series.dimensions.map((meta) => (

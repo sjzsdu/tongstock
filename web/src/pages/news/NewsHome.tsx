@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ClockCircleOutlined, FireOutlined, RestOutlined, SearchOutlined, SyncOutlined, ThunderboltOutlined, WarningOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, ExportOutlined, FireOutlined, RestOutlined, SearchOutlined, SyncOutlined, ThunderboltOutlined, WarningOutlined } from '@ant-design/icons';
 import { Button, Card, Col, Empty, Flex, Input, List, Row, Segmented, Select, Space, Spin, Tag, Typography, message } from 'antd';
 import { api } from '../../api/client';
 import { HOT_TAG_THRESHOLD, mergeNews, stockChips } from '../../lib/newsList';
+import { eventHeatPercent, eventSourceSummary, formatEventAge, formatEventTitle, relatedStockCount } from '../../lib/newsEvent';
 import type { NewsSummary, EventSummary, MarketSentiment, NewsFacets } from '../../types/api';
 
 const { Search } = Input;
@@ -45,11 +46,6 @@ function formatTime(timeStr: string) {
   if (hours < 1) return '刚刚';
   if (hours < 24) return `${hours}小时前`;
   return date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-}
-
-function getHotColor(hotScore: number) {
-  if (hotScore >= 100) return 'red';
-  return 'orange';
 }
 
 /** 下拉选项：名称在左、条数在右，一眼看出哪个来源是主力 */
@@ -252,6 +248,9 @@ export default function NewsHome() {
     ...typeFacets.map((f) => ({ value: f.name, label: <FacetOption name={f.name} count={f.count} /> })),
   ];
 
+  // 榜单热度条按「关联资讯条数」归一化：hotIndex 在 TOP10 里几乎全是 100，拿它画条没有区分度。
+  const maxHotNews = hotEvents.reduce((max, event) => Math.max(max, event.newsCount || 0), 0);
+
   const openNews = (news: NewsSummary) => {
     if (news.url) {
       window.open(news.url, '_blank');
@@ -261,80 +260,82 @@ export default function NewsHome() {
   };
 
   return (
-    <Row gutter={[24, 24]}>
-      {/* 左侧：资讯信息流 */}
-      <Col xs={24} lg={17}>
-        {/* 筛选栏 */}
-        <Card styles={{ body: { padding: 16 } }}>
-          <Flex gap={12} wrap align="center">
-            <Search
-              placeholder="搜索标题或摘要..."
-              allowClear
-              value={searchText}
-              onChange={(e) => {
-                setSearchText(e.target.value);
-                if (!e.target.value) applyFilter({ keyword: '' });
-              }}
-              onSearch={(value) => applyFilter({ keyword: value.trim() })}
-              enterButton={<SearchOutlined />}
-              style={{ width: 300 }}
-            />
-            <Select
-              value={query.source}
-              onChange={(value) => applyFilter({ source: value })}
-              options={sourceOptions}
-              style={{ width: 190 }}
-            />
-            <Select
-              value={query.newsType}
-              onChange={(value) => applyFilter({ newsType: value })}
-              options={typeOptions}
-              style={{ width: 150 }}
-            />
-            <Segmented
-              value={query.sortBy}
-              onChange={(value) => applyFilter({ sortBy: value as SortBy })}
-              options={[
-                { label: '最新发布', value: 'time' },
-                { label: '热度排序', value: 'hot' },
-              ]}
-            />
-            <Button icon={<RestOutlined />} onClick={resetFilters}>
-              重置筛选
-            </Button>
-            <Button
-              type="primary"
-              icon={<ThunderboltOutlined />}
-              loading={fetchingBrowser}
-              onClick={handleFetchBrowserNews}
-              style={{ marginLeft: 'auto' }}
-            >
-              抓取实时新闻
-            </Button>
-          </Flex>
-        </Card>
+    <Flex vertical gap={16}>
+      {/* 筛选栏整行铺开：此前它被塞在 lg=17 的左列里，窄屏时和列表挤在一起、
+          控件反复换行；拉通之后桌面端也更省一行 */}
+      <Card styles={{ body: { padding: 16 } }}>
+        <Flex gap={12} wrap align="center">
+          <Search
+            placeholder="搜索标题或摘要..."
+            allowClear
+            value={searchText}
+            onChange={(e) => {
+              setSearchText(e.target.value);
+              if (!e.target.value) applyFilter({ keyword: '' });
+            }}
+            onSearch={(value) => applyFilter({ keyword: value.trim() })}
+            enterButton={<SearchOutlined />}
+            style={{ width: 300, maxWidth: '100%' }}
+          />
+          <Select
+            value={query.source}
+            onChange={(value) => applyFilter({ source: value })}
+            options={sourceOptions}
+            style={{ width: 190 }}
+          />
+          <Select
+            value={query.newsType}
+            onChange={(value) => applyFilter({ newsType: value })}
+            options={typeOptions}
+            style={{ width: 150 }}
+          />
+          <Segmented
+            value={query.sortBy}
+            onChange={(value) => applyFilter({ sortBy: value as SortBy })}
+            options={[
+              { label: '最新发布', value: 'time' },
+              { label: '热度排序', value: 'hot' },
+            ]}
+          />
+          <Button icon={<RestOutlined />} onClick={resetFilters}>
+            重置筛选
+          </Button>
+          <Button
+            type="primary"
+            icon={<ThunderboltOutlined />}
+            loading={fetchingBrowser}
+            onClick={handleFetchBrowserNews}
+            style={{ marginLeft: 'auto' }}
+          >
+            抓取实时新闻
+          </Button>
+        </Flex>
+      </Card>
 
-        {/* 新闻列表 */}
-        <Card
-          styles={{ body: { paddingTop: 8 } }}
-          title={
-            <Space size={8} wrap>
-              <span>资讯列表</span>
-              {/* 加载中不显示条数：换筛选条件时总数还是上一次的，显示出来是误导 */}
-              {!loading && (
-                <Typography.Text type="secondary" style={{ fontWeight: 400, fontSize: 13 }}>
-                  共 {total} 条{query.keyword ? ` · 关键词「${query.keyword}」` : ''}
+      <Row gutter={[24, 24]}>
+        {/* 左侧：资讯信息流 */}
+        <Col xs={24} lg={17}>
+          {/* 新闻列表 */}
+          <Card
+            styles={{ body: { paddingTop: 8 } }}
+            title={
+              <Space size={8} wrap>
+                <span>资讯列表</span>
+                {/* 加载中不显示条数：换筛选条件时总数还是上一次的，显示出来是误导 */}
+                {!loading && (
+                  <Typography.Text type="secondary" style={{ fontWeight: 400, fontSize: 13 }}>
+                    共 {total.toLocaleString('zh-CN')} 条{query.keyword ? ` · 关键词「${query.keyword}」` : ''}
+                  </Typography.Text>
+                )}
+              </Space>
+            }
+            extra={
+              !loading && newsList.length > 0 ? (
+                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                  已加载 {newsList.length} 条
                 </Typography.Text>
-              )}
-            </Space>
-          }
-          extra={
-            !loading && newsList.length > 0 ? (
-              <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                已加载 {newsList.length} 条
-              </Typography.Text>
-            ) : undefined
-          }
+              ) : undefined
+            }
         >
           {loading ? (
             <Space direction="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
@@ -378,13 +379,22 @@ export default function NewsHome() {
                           {formatTime(news.publishTime)}
                         </Typography.Text>
                         {news.hotScore >= HOT_TAG_THRESHOLD && (
-                          <Tag color={getHotColor(news.hotScore)} style={{ marginRight: 0 }}>
+                          <Tag color={news.hotScore >= 100 ? 'red' : 'orange'} style={{ marginRight: 0 }}>
                             <FireOutlined style={{ marginRight: 4 }} />
                             {news.hotScore}
                           </Tag>
                         )}
+                        {/* 有外链的条目点开是新标签页，这里给个明确暗示，避免用户以为是在站内跳转 */}
+                        {news.url && (
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            <ExportOutlined style={{ marginRight: 4 }} />
+                            原文
+                          </Typography.Text>
+                        )}
                       </Space>
-                      <div className="news-item-title">{news.title}</div>
+                      <div className="news-item-title" title={news.title}>
+                        {news.title}
+                      </div>
                       {news.summary && <div className="news-item-summary">{news.summary}</div>}
                       {chips.length > 0 && (
                         <Space size={4} wrap style={{ marginTop: 6 }}>
@@ -426,8 +436,9 @@ export default function NewsHome() {
         </Card>
       </Col>
 
-      {/* 右侧：热点TOP10 */}
-      <Col xs={24} lg={7}>
+      {/* 右侧：热点TOP10 + 市场情绪。窄屏时靠 CSS order 提到资讯流之前，
+          否则它会被无限滚动的列表压到最后，用户根本滚不到 */}
+      <Col xs={24} lg={7} className="news-side-col">
         <Card
           title={
             <Space>
@@ -458,53 +469,47 @@ export default function NewsHome() {
               description="暂无热点，点击「刷新」从最新资讯生成"
             />
           ) : (
-            <List
-              dataSource={hotEvents}
-              renderItem={(event, index) => (
-                <List.Item
-                  style={{ padding: '12px 0', cursor: 'pointer' }}
-                  onClick={() => navigate(`/news/event/${event.id}`)}
-                >
-                  <Space direction="vertical" size={4} style={{ width: '100%' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span
-                        style={{
-                          width: 24,
-                          height: 24,
-                          borderRadius: '50%',
-                          backgroundColor: index < 3 ? '#ef4444' : '#374151',
-                          color: '#fff',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: 12,
-                          fontWeight: 'bold',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {index + 1}
-                      </span>
-                      <Typography.Text strong style={{ fontSize: 14, flex: 1 }} ellipsis>
-                        {event.title}
-                      </Typography.Text>
-                      <Tag color={event.hotIndex > 100 ? 'red' : 'orange'} style={{ flexShrink: 0 }}>
-                        {event.hotIndex}
-                      </Tag>
+            <div className="news-hot-list">
+              {hotEvents.map((event, index) => {
+                const heat = eventHeatPercent(event.newsCount, maxHotNews);
+                const sources = eventSourceSummary(event.sourceCounts, 2);
+                const stockCount = relatedStockCount(event.relatedStocks);
+                const age = formatEventAge(event.updatedAt);
+                const open = () => navigate(`/news/event/${event.id}`);
+                return (
+                  <div
+                    key={event.id}
+                    className={`news-hot-item${index < 3 ? ' is-top' : ''}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={open}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        open();
+                      }
+                    }}
+                  >
+                    <span className="news-hot-rank">{index + 1}</span>
+                    <div className="news-hot-main">
+                      {/* 标题是后端拼的关键词（如 ai gpu），这里只做大小写与分隔排版，不臆造文案 */}
+                      <div className="news-hot-title" title={event.title}>
+                        {formatEventTitle(event.title)}
+                      </div>
+                      <div className="news-hot-meta">
+                        <span className="news-hot-count">{event.newsCount} 条资讯</span>
+                        {sources && <span className="news-hot-sources">{sources}</span>}
+                        {stockCount > 0 && <span>{stockCount} 只相关股</span>}
+                        {age && <span className="news-hot-age">{age}</span>}
+                      </div>
+                      <div className="news-hot-bar" aria-hidden="true">
+                        <span style={{ width: `${heat}%` }} />
+                      </div>
                     </div>
-                    <Space size={4} wrap>
-                      {event.keywords.slice(0, 2).map((kw) => (
-                        <Tag key={kw}>{kw}</Tag>
-                      ))}
-                      {event.newsCount > 0 && (
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          {event.newsCount} 条相关资讯
-                        </Typography.Text>
-                      )}
-                    </Space>
-                  </Space>
-                </List.Item>
-              )}
-            />
+                  </div>
+                );
+              })}
+            </div>
           )}
         </Card>
 
@@ -589,6 +594,7 @@ export default function NewsHome() {
           )}
         </Card>
       </Col>
-    </Row>
+      </Row>
+    </Flex>
   );
 }

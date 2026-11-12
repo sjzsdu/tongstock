@@ -503,3 +503,123 @@ body {
     font-size: clamp(18px, 2.2cqw, 32px);
   }
 }
+
+/* ---------------- 热点 TOP10 ---------------- */
+/* 窄屏把侧栏提到资讯流之前：资讯列表是无限滚动，放在后面的卡片永远滚不到 */
+.news-side-col {
+  order: -1;
+}
+@media (min-width: 992px) {
+  /* 桌面端侧栏吸顶：滚动长列表时热点榜始终可见。
+     侧栏内容可能比视口高，给它自己一条滚动条，避免吸顶后底部被裁掉看不见 */
+  .news-side-col {
+    order: 0;
+    align-self: flex-start;
+    position: sticky;
+    top: 16px;
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+
+.news-hot-list {
+  display: flex;
+  flex-direction: column;
+}
+.news-hot-item {
+  display: flex;
+  gap: 10px;
+  padding: 9px 6px;
+  margin: 0 -6px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.news-hot-item + .news-hot-item {
+  border-top: 1px solid rgba(148, 163, 184, 0.08);
+}
+.news-hot-item:hover {
+  background-color: rgba(255, 255, 255, 0.03);
+}
+.news-hot-item:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+/* 前三名用暖色实心徽标，其余描边：榜单层级一眼可分，又不至于十行都在喊 */
+.news-hot-rank {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+.news-hot-item.is-top .news-hot-rank {
+  color: #fff;
+  border-color: transparent;
+  background: linear-gradient(135deg, #ef4444, #f97316);
+}
+.news-hot-main {
+  flex: 1;
+  min-width: 0;
+}
+.news-hot-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+.news-hot-item:hover .news-hot-title {
+  color: #fff;
+}
+.news-hot-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+.news-hot-count {
+  color: #fbbf24;
+  font-weight: 600;
+}
+.news-hot-sources {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.news-hot-age {
+  color: #64748b;
+}
+/* 热度条用「关联资讯条数」归一化：hotIndex 封顶后全是 100，画出来没有区分度 */
+.news-hot-bar {
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+}
+.news-hot-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: #475569;
+}
+.news-hot-item.is-top .news-hot-bar > span {
+  background: linear-gradient(90deg, #ef4444, #f97316);
+}

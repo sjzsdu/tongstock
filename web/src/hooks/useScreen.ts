@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getChangePct } from '../utils/screen';
 import { api } from '../api/client';
 import type { ScreenResult, KlineBatchSyncResult, DimensionMeta, ScreenCoverage } from '../types/api';
-import type { SourceTab, BlockInfo, SortKey, StateFilter } from '../types/screen';
+import type { SourceTab, BlockInfo, SortKey, StateFilter, StockItem } from '../types/screen';
 import { ALL_BLOCK_FILES } from '../types/screen';
 
 interface UseScreenReturn {
@@ -43,6 +43,10 @@ interface UseScreenReturn {
   blockSearch: string;
   setBlockSearch: React.Dispatch<React.SetStateAction<string>>;
   filteredBlocks: BlockInfo[];
+  /** 全市场股票池（「全部股票」来源），按需从 /api/codes/market 加载。 */
+  allStocks: StockItem[];
+  allStocksLoading: boolean;
+  loadAllStocks: () => Promise<void>;
   syncResult: KlineBatchSyncResult | null;
   setSyncResult: React.Dispatch<React.SetStateAction<KlineBatchSyncResult | null>>;
   doScreen: (resolvedCodes: string, dateOverride?: string) => Promise<void>;
@@ -90,6 +94,8 @@ export function useScreen(): UseScreenReturn {
   const [blockLoading, setBlockLoading] = useState(false);
   const [blockStocksLoading, setBlockStocksLoading] = useState(false);
   const [blockSearch, setBlockSearch] = useState('');
+  const [allStocks, setAllStocks] = useState<StockItem[]>([]);
+  const [allStocksLoading, setAllStocksLoading] = useState(false);
   const [syncResult, setSyncResult] = useState<KlineBatchSyncResult | null>(null);
 
   const updateUrlParams = useCallback(() => {
@@ -123,6 +129,23 @@ export function useScreen(): UseScreenReturn {
       void loadBlocks(blockFile, ALL_BLOCK_FILES.find((item) => item.file === blockFile)?.type);
     }
   }, [sourceTab, blockFile, loadBlocks]);
+
+  const loadAllStocks = useCallback(async () => {
+    setAllStocksLoading(true);
+    try {
+      const response = await api.codesMarket();
+      setAllStocks((response.codes || []).map((item) => ({ code: item.code, name: item.name })));
+    } catch {
+      setAllStocks([]);
+    } finally {
+      setAllStocksLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (sourceTab !== 'all' || allStocks.length > 0) return;
+    void loadAllStocks();
+  }, [sourceTab, allStocks.length, loadAllStocks]);
 
   const loadBlockStocks = useCallback(async (block: BlockInfo) => {
     setBlockStocksLoading(true);
@@ -279,6 +302,9 @@ export function useScreen(): UseScreenReturn {
     blockSearch,
     setBlockSearch,
     filteredBlocks,
+    allStocks,
+    allStocksLoading,
+    loadAllStocks,
     syncResult,
     setSyncResult,
     doScreen,

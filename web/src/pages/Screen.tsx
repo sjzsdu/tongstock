@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import {
@@ -72,6 +72,9 @@ export default function Screen() {
     blockSearch,
     setBlockSearch,
     handleSelectBlock,
+    allStocks,
+    allStocksLoading,
+    loadAllStocks,
     syncResult,
     setSyncResult,
     doScreen,
@@ -96,12 +99,17 @@ export default function Screen() {
   const [gapAlertDismissedAt, setGapAlertDismissedAt] = useState<number | null>(null);
 
   // Resolved codes
-  const resolvedCodes = useCallback(() => {
-    if (sourceTab === 'block' && selectedBlock?.stocks) {
-      return selectedBlock.stocks.join(',');
-    }
-    return stockList.map((stock) => stock.code).join(',');
+  const poolCodes = useMemo(() => {
+    if (sourceTab === 'all') return [];
+    if (sourceTab === 'block' && selectedBlock?.stocks) return selectedBlock.stocks;
+    return stockList.map((stock) => stock.code);
   }, [selectedBlock, sourceTab, stockList]);
+
+  const resolvedCodes = useCallback(() => {
+    // 全市场由后端按本地股票基础信息展开，避免把数千个代码拼进查询串。
+    if (sourceTab === 'all') return 'all';
+    return poolCodes.join(',');
+  }, [poolCodes, sourceTab]);
 
   // Auto screen on mount
   useEffect(() => {
@@ -120,21 +128,18 @@ export default function Screen() {
 
   // Load freshness data after screen completes
   useEffect(() => {
-    if (hasScreenLoaded && total > 0) {
-      const codes = sourceTab === 'block' && selectedBlock?.stocks
-        ? selectedBlock.stocks
-        : stockList.map((stock) => stock.code);
-      if (codes.length > 0) {
-        api.getSyncFreshness(codes)
-          .then((result) => {
-            setFreshnessData(result.results);
-          })
-          .catch(() => {
-            // ignore freshness load failure
-          });
-      }
+    // 全市场股票池数量上万，逐只查询新鲜度成本过高，不做该诊断。
+    if (sourceTab === 'all') return;
+    if (hasScreenLoaded && total > 0 && poolCodes.length > 0) {
+      api.getSyncFreshness(poolCodes)
+        .then((result) => {
+          setFreshnessData(result.results);
+        })
+        .catch(() => {
+          // ignore freshness load failure
+        });
     }
-  }, [hasScreenLoaded, total, sourceTab, selectedBlock, stockList]);
+  }, [hasScreenLoaded, total, sourceTab, poolCodes]);
 
   // Handle buy action
   const onHandleBuy = (result: ScreenResult) => {
@@ -391,6 +396,10 @@ export default function Screen() {
               <Text type="secondary">股票池：</Text>
               {sourceTab === 'watchlist' ? (
                 <Text strong>{stockList.length} 只自选股</Text>
+              ) : sourceTab === 'all' ? (
+                <Text strong>
+                  {allStocksLoading ? '正在加载全市场股票…' : allStocks.length > 0 ? `全市场 ${allStocks.length} 只股票` : '全市场股票'}
+                </Text>
               ) : selectedBlock ? (
                 <Text strong>{selectedBlock.name}（{selectedBlock.stocks?.length || selectedBlock.count} 只）</Text>
               ) : (
@@ -652,6 +661,9 @@ export default function Screen() {
         onSelectBlock={handleSelectBlock}
         blockStocksLoading={blockStocksLoading}
         onOpenBlockModal={openBlockModal}
+        allStocks={allStocks}
+        allStocksLoading={allStocksLoading}
+        onReloadAllStocks={() => void loadAllStocks()}
         navigate={navigate}
         onRemoveStock={removeCode}
       />

@@ -3273,7 +3273,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Comma-separated stock codes; deduplicated without truncation."
+            "description": "Comma-separated stock codes; deduplicated without truncation. Use all to screen the entire local stock universe (expanded server-side from the stock info table)."
           },
           {
             "in": "query",

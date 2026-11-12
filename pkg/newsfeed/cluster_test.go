@@ -2,7 +2,6 @@ package newsfeed
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 )
@@ -80,8 +79,9 @@ func TestMergeOlder(t *testing.T) {
 }
 
 // 回归测试：同名事件曾经既不去重也不互相覆盖，越积越多。
-// 刷新时应把库里的同名旧事件合并进新事件后删除，同名只保留一条。
-func TestRefreshEventsReplacesSameTitleEvents(t *testing.T) {
+// 现在事件身份由关键词推导（标题只负责展示），刷新时应把库里的
+// 同身份旧事件合并进新事件后删除，同一话题只保留一条。
+func TestRefreshEventsMergesLegacyEventByIdentity(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t)
 	base := time.Now().Add(-30 * time.Minute)
@@ -104,12 +104,23 @@ func TestRefreshEventsReplacesSameTitleEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 模拟历史遗留的同名旧事件：不同 ID、不同关键词集合（正是线上
-	// 「ai openai」x3 的形态）。
+	// 先拿到刷新出来的事件，再用它的关键词造一条「历史遗留」记录：
+	// 不同 ID、不同标题、关键词多一个尾词——正是线上同名事件堆叠的形态。
+	// 身份键只取前两个关键词，尾词与标题都不该改变它属于同一条事件。
+	first, err := store.GetHotEvents(ctx, HotEventFilter{Status: []EventStatus{EventStatusActive}, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Items) != 1 {
+		t.Fatalf("want a single clustered event before injecting legacy, got %v", summaryTitles(first.Items))
+	}
+	legacyKeywords := append([]string{}, first.Items[0].Keywords...)
+	legacyKeywords = append(legacyKeywords, "claude")
+
 	legacy := &HotEvent{
 		ID:           "event_legacy0000001",
 		Title:        "AI OpenAI",
-		Keywords:     []string{"ai", "openai", "claude", "anthropic"},
+		Keywords:     legacyKeywords,
 		HotIndex:     99,
 		Status:       EventStatusActive,
 		NewsItemIDs:  []string{"legacy-news-1"},
@@ -127,14 +138,14 @@ func TestRefreshEventsReplacesSameTitleEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	count := 0
-	for _, item := range result.Items {
-		if strings.EqualFold(item.Title, "ai openai") {
-			count++
-		}
+	// 同身份旧事件被合并后删除，只剩合并后的那一条
+	if len(result.Items) != 1 {
+		t.Fatalf("want exactly 1 event after merge, got %d: %v", len(result.Items), summaryTitles(result.Items))
 	}
-	if count != 1 {
-		t.Fatalf("want exactly 1 'ai openai' event, got %d: %v", count, summaryTitles(result.Items))
+	for _, item := range result.Items {
+		if item.ID == "event_legacy0000001" {
+			t.Errorf("legacy event should be deleted after merge, still present: %s", item.ID)
+		}
 	}
 
 	// 合并进来的旧新闻应保留，事件详情能查到 legacy 新闻。

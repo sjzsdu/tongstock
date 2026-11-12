@@ -25,7 +25,7 @@ export interface TradeInfo {
   created_at: string;
 }
 
-export type SourceTab = 'watchlist' | 'block';
+export type SourceTab = 'watchlist' | 'block' | 'all';
 export type SortKey = 'code' | 'name' | 'close' | 'change';
 
 export const ALL_BLOCK_FILES = [

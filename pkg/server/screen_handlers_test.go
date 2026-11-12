@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/sjzsdu/tongstock/pkg/stockinfo"
 	"github.com/sjzsdu/tongstock/pkg/storage"
 )
 
@@ -37,7 +38,14 @@ func TestScreenSnapshotHTTPContract(t *testing.T) {
 	if _, err = db.DB().Exec(`INSERT INTO stockinfo(code,name) VALUES('000001','本地名称')`); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{storage: db} // No market service: the entire request must remain local.
+	if _, err = db.DB().Exec(`INSERT INTO stockinfo(code,name) VALUES('000004','缺快照')`); err != nil {
+		t.Fatal(err)
+	}
+	stockinfoStore, err := stockinfo.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{storage: db, stockinfoDB: stockinfoStore} // No market service: the entire request must remain local.
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.GET("/api/screen", s.handleScreen)
@@ -81,6 +89,21 @@ func TestScreenSnapshotHTTPContract(t *testing.T) {
 		if want == "" || item.Reason != want {
 			t.Fatalf("skipped %+v want reason %q: %s", item, want, w.Body)
 		}
+	}
+	// codes=all 以本地股票基础信息为全市场股票池，避免前端拼接数千个代码。
+	w = request("/api/screen?codes=all&date=2024-01-03&state_filter=" + url.QueryEscape(filter))
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var all struct {
+		Results             []struct{ Code string }
+		Total, MissingCount int
+	}
+	if err = json.Unmarshal(w.Body.Bytes(), &all); err != nil {
+		t.Fatal(err)
+	}
+	if all.Total != 2 || all.MissingCount != 1 || len(all.Results) != 1 || all.Results[0].Code != "000001" {
+		t.Fatalf("%s", w.Body)
 	}
 	for _, suffix := range []string{
 		"&signals=金叉", "&signals=", "&type=week", "&date=nonsense",

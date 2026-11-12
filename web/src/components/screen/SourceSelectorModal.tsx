@@ -28,6 +28,9 @@ interface SourceSelectorModalProps {
   onSelectBlock: (block: BlockInfo) => void;
   blockStocksLoading: boolean;
   onOpenBlockModal: () => void;
+  allStocks: StockItem[];
+  allStocksLoading: boolean;
+  onReloadAllStocks: () => void;
   navigate: (path: string) => void;
   onRemoveStock: (code: string) => void;
 }
@@ -53,6 +56,9 @@ export function SourceSelectorModal({
   onSelectBlock,
   blockStocksLoading,
   onOpenBlockModal,
+  allStocks,
+  allStocksLoading,
+  onReloadAllStocks,
   navigate,
   onRemoveStock,
 }: SourceSelectorModalProps) {
@@ -79,6 +85,7 @@ export function SourceSelectorModal({
         options={[
           { label: '自选股', value: 'watchlist' },
           { label: '板块', value: 'block' },
+          { label: '全部股票', value: 'all' },
         ]}
         style={{ marginBottom: 16 }}
       />
@@ -139,6 +146,23 @@ export function SourceSelectorModal({
               />
             )}
           </div>
+        </Space>
+      ) : sourceTab === 'all' ? (
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Alert
+            type="info"
+            showIcon
+            title="全市场股票池"
+            description="包含沪、深、北交所的全部 A 股。范围最大、耗时最长，请先确认该交易日快照已回填完整。"
+          />
+          <Flex justify="space-between" align="center" gap={8}>
+            <Text type="secondary">
+              {allStocksLoading ? '正在加载全市场股票…' : `已加载 ${allStocks.length} 只股票`}
+            </Text>
+            <Button size="small" icon={<SyncOutlined />} loading={allStocksLoading} onClick={onReloadAllStocks}>
+              重新加载
+            </Button>
+          </Flex>
         </Space>
       ) : (
         <Space direction="vertical" size={12} style={{ width: '100%' }}>

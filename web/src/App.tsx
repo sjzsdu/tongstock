@@ -399,8 +399,12 @@ function buildBreadcrumbs(pathname: string) {
   let current = '';
   parts.forEach((part, index) => {
     current += `/${part}`;
+    const isLast = index === parts.length - 1;
+    // 末段若是事件 ID 这类不透明标识，面包屑不要直接显示 event_xxx
+    const isOpaqueId = isLast && /^event_[\da-z]+$/i.test(part);
+    const label = isOpaqueId ? '事件详情' : labels[part] ?? part;
     items.push({
-      title: index === parts.length - 1 ? (labels[part] ?? part) : <Link to={current}>{labels[part] ?? part}</Link>,
+      title: isLast ? label : <Link to={current}>{label}</Link>,
     });
   });
 

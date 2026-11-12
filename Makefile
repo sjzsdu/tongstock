@@ -7,6 +7,8 @@
 BINDIR ?= $(HOME)/.local/bin
 CLI_BIN := tongstock
 GO ?= go
+# 内嵌 gse 中文词典后二进制会到 70MB 量级，发布用构建默认剥掉符号表与 DWARF。
+GO_BUILD_FLAGS ?= -ldflags "-s -w"
 GOFMT ?= gofmt
 NPM ?= npm
 
@@ -57,7 +59,7 @@ web-build-check:
 	cd web && $(NPM) run build
 
 cli: web site-build
-	go build -o $(CLI_BIN) ./cmd/cli
+	$(GO) build $(GO_BUILD_FLAGS) -o $(CLI_BIN) ./cmd/cli
 
 # quality-check: the slower end-to-end, data-aware unified quality gate
 # (data quality + backtest golden + forward monitors). Distinct from `check`

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { createChart, createSeriesMarkers, CandlestickSeries, HistogramSeries, LineSeries, type IChartApi, type AutoscaleInfo, type Time } from 'lightweight-charts';
 import type { KlineItem, IndicatorData, StateSeriesResponse } from '../../types/api';
 import StateBandOverlay from './StateBandOverlay';
@@ -54,6 +55,22 @@ function toTime(dateStr: string | undefined, intraday: boolean): Time | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day as Time : null;
 }
 
+/**
+ * 十字光标的 time 归一成和 `toTime()` 同一套 key：
+ * 日线可能是 'YYYY-MM-DD' 或 BusinessDay 对象，分钟线是秒级数字。
+ * 统一成字符串后才能用 Map 做 O(1) 反查，不必每帧扫一遍整段 K 线。
+ */
+function timeKeyOf(time: Time | undefined | null): string | null {
+  if (time === null || time === undefined) return null;
+  if (typeof time === 'string') return time;
+  if (typeof time === 'number') return String(time);
+  const day = time as unknown as { year?: number; month?: number; day?: number };
+  if (typeof day.year === 'number' && typeof day.month === 'number' && typeof day.day === 'number') {
+    return `${day.year}-${String(day.month).padStart(2, '0')}-${String(day.day).padStart(2, '0')}`;
+  }
+  return null;
+}
+
 function formatKlineTime(dateStr: string | undefined, intraday: boolean): string {
   if (!dateStr) return '-';
   return intraday ? formatDateTime(dateStr) : formatTdxDate(dateStr);
@@ -94,14 +111,29 @@ function fmtPct(v: number): string {
   return `${sign}${v.toFixed(2)}%`;
 }
 
+/** 工具提示与光标之间的间距、以及离视口边缘的最小安全距离。 */
+const TIP_GAP = 16;
+const TIP_PAD = 8;
+
 export default function CandlestickChart({ code, ktype, klines, indicator, mainOverlay, subPanel, stateSeries, stateHint, focusDate, observation }: Props) {
   const mainRef = useRef<HTMLDivElement>(null);
   const subRef = useRef<HTMLDivElement>(null);
   const chartRefs = useRef<IChartApi[]>([]);
   const [hover, setHover] = useState<HoverInfo | null>(null);
-  const [mousePos, setMousePos] = useState<{ x: number; y: number } | null>(null);
   // 状态带读数跟随十字光标所在的交易日，保证状态带图例与 K 线始终是「同一天」。
   const [hoverDate, setHoverDate] = useState<string | undefined>(undefined);
+  // 已经展示过的 bar 下标：鼠标在同一根 bar 上移动时不重复 setState，
+  // 避免每个像素都触发一次 React 重渲染（重渲染会让 tooltip 重新挂载、观感发飘）。
+  const hoverIndexRef = useRef(-1);
+  // tooltip 走 fixed + 直写 transform：不参与文档流，也就不会因为「提示框比页面高」
+  // 撑出滚动条、把整块图表挤出宽度变化。
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const pointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const rafRef = useRef(0);
+  // 同一只股票 / 同一周期重建图表时沿用上次的缩放区间，数据刷新不会把视野弹回默认窗口。
+  // 同时记住当时的数据根数：切周期时 effect 会先用「上一份数据」跑一遍，
+  // 那种区间换到真正的新数据上会指到完全不同的年份，必须靠长度比对才敢用。
+  const rangeRef = useRef<{ key: string; len: number; range: { from: number; to: number } | null }>({ key: '', len: 0, range: null });
 
   const MAIN_H = 320;
   const SUB_H = 150;
@@ -129,11 +161,43 @@ export default function CandlestickChart({ code, ktype, klines, indicator, mainO
     return cleaned;
   }, [klines]);
 
+  const clearHover = useCallback(() => {
+    if (hoverIndexRef.current === -1) return;
+    hoverIndexRef.current = -1;
+    setHover(null);
+    setHoverDate(undefined);
+  }, []);
+
+  /** 把 tooltip 摆到光标右下方；贴边时翻到另一侧，并夹在视口内。 */
+  const placeTooltip = useCallback(() => {
+    const node = tooltipRef.current;
+    if (!node) return;
+    const { x, y } = pointerRef.current;
+    const width = node.offsetWidth;
+    const height = node.offsetHeight;
+    let left = x + TIP_GAP;
+    if (left + width > window.innerWidth - TIP_PAD) left = x - TIP_GAP - width;
+    if (left < TIP_PAD) left = TIP_PAD;
+    let top = y + TIP_GAP;
+    if (top + height > window.innerHeight - TIP_PAD) top = y - TIP_GAP - height;
+    if (top < TIP_PAD) top = TIP_PAD;
+    node.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+  }, []);
+
   useEffect(() => {
     if (chartKlines.length === 0) return;
     const charts: IChartApi[] = [];
     chartRefs.current = [];
     const intraday = isIntradayKline(chartKlines);
+    const rangeKey = `${code ?? ''}|${ktype ?? ''}`;
+    // 图表重建后旧的光标信息已失效，先复位，等新的 crosshair 事件再填。
+    hoverIndexRef.current = -1;
+
+    const indexByTime = new Map<string, number>();
+    chartKlines.forEach((k, i) => {
+      const time = toTime(k.Time, intraday);
+      if (time !== null) indexByTime.set(String(time), i);
+    });
 
     const makeChart = (container: HTMLDivElement | null, h: number): IChartApi | null => {
       if (!container) return null;
@@ -248,9 +312,12 @@ export default function CandlestickChart({ code, ktype, klines, indicator, mainO
 
       // Crosshair move for hover info
       mainChart.subscribeCrosshairMove((param) => {
-        if (!param.time) { setHover(null); setMousePos(null); setHoverDate(undefined); return; }
-        const idx = chartKlines.findIndex(k => toTime(k.Time, intraday) === param.time);
-        if (idx < 0) { setHover(null); setMousePos(null); setHoverDate(undefined); return; }
+        const key = timeKeyOf(param.time);
+        const idx = key === null ? undefined : indexByTime.get(key);
+        if (idx === undefined) { clearHover(); return; }
+        // 同一根 bar 内的连续 mousemove 直接跳过：读数不变，重渲染没有必要。
+        if (hoverIndexRef.current === idx) return;
+        hoverIndexRef.current = idx;
         const k = chartKlines[idx];
         // 日线用日期；60 分必须保留 bar 时间，否则一天 4 根会全部落到同一个 key。
         setHoverDate(intraday ? k.Time : (k.Time ?? '').slice(0, 10));
@@ -284,27 +351,6 @@ export default function CandlestickChart({ code, ktype, klines, indicator, mainO
           rsi: Object.keys(rsi).length > 0 ? rsi : undefined,
         });
       });
-
-      // Track mouse position for tooltip
-      const chartContainer = mainRef.current;
-      if (chartContainer) {
-        const handleMouseMove = (e: MouseEvent) => {
-          const rect = chartContainer.getBoundingClientRect();
-          setMousePos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
-        };
-        chartContainer.addEventListener('mousemove', handleMouseMove);
-        // Clean up on chart removal
-        const origRemove = charts[0]?.remove.bind(charts[0]);
-        if (origRemove) {
-          charts[0].remove = () => {
-            chartContainer.removeEventListener('mousemove', handleMouseMove);
-            origRemove();
-          };
-        }
-      }
-
-      const visibleBars = Math.max(80, Math.floor((mainRef.current?.clientWidth || 1000) / 7));
-      mainChart.timeScale().setVisibleLogicalRange({ from: Math.max(0, chartKlines.length - visibleBars), to: chartKlines.length });
     }
 
     // MACD sub-panel
@@ -348,39 +394,98 @@ export default function CandlestickChart({ code, ktype, klines, indicator, mainO
       }
     }
 
-    // Sync time scale
-    if (charts.length > 1) {
-      const main = charts[0];
-      main.timeScale().subscribeVisibleLogicalRangeChange(() => {
-        const range = main.timeScale().getVisibleLogicalRange();
-        if (!range) return;
+    // 记录主图的缩放区间：副图跟随，同时供下次重建（数据刷新 / 切主图指标）复原视野。
+    // 空数据或图表尚未布局时 lightweight-charts 会给出退化区间（to <= from），
+    // 这种值一旦被存下来、下次 setVisibleLogicalRange 就会触发库内断言，所以只收有效区间。
+    if (mainChart) {
+      mainChart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+        const range = mainChart.timeScale().getVisibleLogicalRange();
+        if (!range || !Number.isFinite(range.from) || !Number.isFinite(range.to) || range.to <= range.from) return;
         for (let i = 1; i < charts.length; i++) {
           charts[i].timeScale().setVisibleLogicalRange(range);
         }
+        rangeRef.current = { key: rangeKey, len: chartKlines.length, range: { from: range.from, to: range.to } };
       });
     }
 
     chartRefs.current = charts;
 
-    // Fit all
     const visibleBars = Math.max(80, Math.floor((mainRef.current?.clientWidth || 1000) / 7));
-    const focusIndex = chartKlines.findIndex((k) => k.Time?.slice(0, 10) === focusDate);
-    const right = focusIndex >= 0 ? focusIndex + Math.floor(visibleBars / 2) : chartKlines.length;
-    charts.forEach(c => c.timeScale().setVisibleLogicalRange({ from: Math.max(0, right - visibleBars), to: right }));
+    // 指定了 focusDate 时以它居中；否则优先沿用同一只股票的旧视野，避免刷新把缩放弹回去。
+    // 复原前再校验一次区间：换周期时可能拿到「上一份数据」算出来的范围，越界就不能直接用。
+    const savedEntry = !focusDate && rangeRef.current.key === rangeKey ? rangeRef.current : null;
+    // 只有「同一份数据的自然增长」（例如当天新增一根 bar）才复原旧视野；
+    // 数据根数差太多的，说明是切周期时的中间态，直接走默认窗口。
+    const savedRange = savedEntry && savedEntry.range
+      && Math.abs(chartKlines.length - savedEntry.len) <= 20
+      ? savedEntry.range
+      : null;
+    if (savedRange && Number.isFinite(savedRange.from) && Number.isFinite(savedRange.to)
+      && savedRange.to > savedRange.from && savedRange.from < chartKlines.length) {
+      const from = Math.max(0, savedRange.from);
+      const to = Math.min(chartKlines.length + 5, savedRange.to);
+      charts.forEach(c => c.timeScale().setVisibleLogicalRange({ from, to }));
+    } else {
+      const focusIndex = chartKlines.findIndex((k) => k.Time?.slice(0, 10) === focusDate);
+      const right = focusIndex >= 0 ? focusIndex + Math.floor(visibleBars / 2) : chartKlines.length;
+      charts.forEach(c => c.timeScale().setVisibleLogicalRange({ from: Math.max(0, right - visibleBars), to: right }));
+    }
 
-    const handleResize = () => {
+    // 宽度跟随容器，而不是只跟随 window resize：
+    // 抽屉开合、全屏切换、滚动条出现都会改变容器宽度，只监听 window 会让画布停在旧宽度上（右侧被裁、看着像跳动）。
+    let lastWidth = -1;
+    const resizeObserver = new ResizeObserver((entries) => {
+      const width = Math.round(entries[0]?.contentRect.width ?? 0);
+      if (width <= 0 || width === lastWidth) return;
+      lastWidth = width;
       charts.forEach((c, i) => {
         const container = [mainRef, subRef][i]?.current;
-        if (container) c.applyOptions({ width: container.clientWidth });
+        if (container && container.clientWidth > 0) c.applyOptions({ width: container.clientWidth });
       });
-    };
-    window.addEventListener('resize', handleResize);
+    });
+    [mainRef.current, subRef.current].forEach((container) => {
+      if (container) resizeObserver.observe(container);
+    });
 
     return () => {
-      window.removeEventListener('resize', handleResize);
+      resizeObserver.disconnect();
       charts.forEach(c => c.remove());
     };
-  }, [chartKlines, indicator, mainOverlay, subPanel, stateSeries, focusDate, observation]);
+  }, [chartKlines, indicator, mainOverlay, subPanel, stateSeries, focusDate, observation, clearHover, code, ktype]);
+
+  useEffect(() => {
+    const container = mainRef.current;
+    if (!container) return;
+    const handleMouseMove = (e: MouseEvent) => {
+      pointerRef.current = { x: e.clientX, y: e.clientY };
+      if (rafRef.current) return;
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = 0;
+        placeTooltip();
+      });
+    };
+    const handleLeave = () => {
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
+    };
+    container.addEventListener('mousemove', handleMouseMove, { passive: true });
+    container.addEventListener('mouseleave', handleLeave, { passive: true });
+    return () => {
+      container.removeEventListener('mousemove', handleMouseMove);
+      container.removeEventListener('mouseleave', handleLeave);
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
+    };
+  }, [placeTooltip]);
+
+  // tooltip 内容变化（例如 MA/MACD 行数不同）会改变尺寸，挂载后重新夹一次边。
+  useEffect(() => {
+    if (hover) placeTooltip();
+  }, [hover, placeTooltip]);
 
   const focusedIndex = chartKlines.findIndex((k) => k.Time?.slice(0, 10) === focusDate);
   const readoutIndex = focusedIndex >= 0 ? focusedIndex : chartKlines.length - 1;
@@ -401,14 +506,15 @@ export default function CandlestickChart({ code, ktype, klines, indicator, mainO
 
   return (
     <div className="relative">
-      {/* The static readout uses the linked date, or the latest bar without a link. */}
-      <div className="bg-slate-900 border border-slate-800 border-b-0 rounded-t-lg px-3 py-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs min-h-[28px]">
-        <span className="text-slate-400 font-medium">{readoutTime}</span>
-        <span>开 <span className="text-white">{fmtN(readoutOpen)}</span></span>
-        <span>高 <span className="text-red-400">{fmtN(readoutHigh)}</span></span>
-        <span>低 <span className="text-green-400">{fmtN(readoutLow)}</span></span>
-        <span>收 <span className={readoutPct >= 0 ? 'text-red-400' : 'text-green-400'}>{fmtN(readoutClose)}</span></span>
-        <span className={readoutPct >= 0 ? 'text-red-400' : 'text-green-400'}>{fmtPct(readoutPct)}</span>
+      {/* 读数条固定一行高度（h-7 + nowrap）：悬停时数字位数变化、屏幕略窄都不会换行，
+          因而不会把下面的画布顶下去。 */}
+      <div className="bg-slate-900 border border-slate-800 border-b-0 rounded-t-lg px-3 h-7 flex items-center gap-x-4 overflow-hidden whitespace-nowrap text-xs tabular-nums">
+        <span className="text-slate-400 font-medium shrink-0">{readoutTime}</span>
+        <span className="shrink-0">开 <span className="text-white">{fmtN(readoutOpen)}</span></span>
+        <span className="shrink-0">高 <span className="text-red-400">{fmtN(readoutHigh)}</span></span>
+        <span className="shrink-0">低 <span className="text-green-400">{fmtN(readoutLow)}</span></span>
+        <span className="shrink-0">收 <span className={readoutPct >= 0 ? 'text-red-400' : 'text-green-400'}>{fmtN(readoutClose)}</span></span>
+        <span className={`shrink-0 ${readoutPct >= 0 ? 'text-red-400' : 'text-green-400'}`}>{fmtPct(readoutPct)}</span>
       </div>
 
       {/* Chart area */}
@@ -423,15 +529,12 @@ export default function CandlestickChart({ code, ktype, klines, indicator, mainO
         {(stateSeries || stateHint) && <StateBandOverlay code={code} ktype={ktype} intraday={intraday} series={stateSeries ?? null} hoverDate={hoverDate ?? focusStateKey} hint={stateHint} />}
       </div>
 
-      {/* Floating tooltip */}
-      {h && mousePos && (
+      {/* Floating tooltip：fixed + portal，脱离文档流，永远不参与布局计算。 */}
+      {h && createPortal(
         <div
-          className="absolute z-50 pointer-events-none bg-slate-800/95 border border-slate-700 rounded-lg px-3 py-2 text-xs shadow-xl"
-          style={{
-            left: mousePos.x + 16,
-            top: mousePos.y + 16,
-            transform: mousePos.x > 300 ? 'translateX(-110%)' : 'none',
-          }}
+          ref={tooltipRef}
+          className="fixed left-0 top-0 z-[60] pointer-events-none bg-slate-800/95 border border-slate-700 rounded-lg px-3 py-2 text-xs shadow-xl"
+          style={{ willChange: 'transform' }}
         >
           <div className="font-medium text-slate-300 mb-1">{h.time}</div>
           <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
@@ -477,7 +580,8 @@ export default function CandlestickChart({ code, ktype, klines, indicator, mainO
               ))}
             </div>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
