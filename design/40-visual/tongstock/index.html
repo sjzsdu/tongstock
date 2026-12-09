@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TongStock 效果图索引</title>
+<style>
+  :root {
+    --bg: #0b1220; --surface: #111827; --border: #1f2937; --border2: #334155;
+    --text: #e5e7eb; --text2: #9ca3af; --text3: #64748b; --primary: #1677ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px 80px; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px; line-height: 1.6;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 8px; }
+  h2 { font-size: 16px; margin: 36px 0 12px; }
+  p { margin: 0 0 12px; color: var(--text2); }
+  a { color: #7cb0ff; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+  .card {
+    display: block; text-decoration: none; color: inherit;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 18px 20px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.18);
+  }
+  .card:hover { border-color: var(--border2); }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .card p { margin: 0; font-size: 12px; color: var(--text2); }
+  .states { margin-top: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-size: 11px; color: var(--text3); border: 1px solid var(--border2); border-radius: 999px; padding: 1px 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  th { font-size: 12px; color: var(--text2); font-weight: 600; }
+  .ok { color: #86efac; } .warn { color: #fbbf24; } .no { color: #fca5a5; }
+  .note { border: 1px dashed var(--border2); border-radius: 8px; padding: 10px 14px; font-size: 12px; color: var(--text2); margin-top: 20px; }
+  code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #cbd5e1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TongStock 效果图</h1>
+  <p>对应 <code>design/30-ui/tongstock/spec.md</code> 的目标态。每页可用底部切换条查看 默认 / 空 / 错误 / 无权限 / 加载，并可切换 375px 窄屏。数据全部为 mock（<code>mock.js</code>），不含真实行情。</p>
+
+  <div class="note">这些是设计稿，不是当前线上截图。与现状的差异逐条列在 <code>design/50-review/2026-12-09-tongstock.md</code>。</div>
+
+  <h2>关键页面</h2>
+  <div class="cards">
+    <a class="card" href="dashboard.html#ready">
+      <h3>今日决策</h3>
+      <p>研究输入 → 摘要条 → 候选 → 持仓 → 日志 → 系统状态</p>
+      <div class="states"><span class="chip">默认</span><span class="chip">空</span><span class="chip">错误</span><span class="chip">无权限</span><span class="chip">加载</span></div>
+    </a>
+    <a class="card" href="selection.html#ready">
+      <h3>今日候选股票</h3>
+      <p>按方法分组、名额降级、未入选记录</p>
+      <div class="states"><span class="chip">默认</span><span class="chip">空</span><span class="chip">错误</span><span class="chip">无权限</span><span class="chip">加载</span></div>
+    </a>
+    <a class="card" href="portfolio.html#ready">
+      <h3>持仓卖出</h3>
+      <p>组合摘要、处置队列、持仓卡片</p>
+      <div class="states"><span class="chip">默认</span><span class="chip">空</span><span class="chip">错误</span><span class="chip">无权限</span><span class="chip">加载</span></div>
+    </a>
+    <a class="card" href="stock-detail.html#ready">
+      <h3>个股详情</h3>
+      <p>行情头、核心统计、8 个标签、K 线</p>
+      <div class="states"><span class="chip">默认</span><span class="chip">未找到</span><span class="chip">错误</span><span class="chip">无权限</span><span class="chip">加载</span></div>
+    </a>
+  </div>
+
+  <h2>状态覆盖</h2>
+  <table>
+    <thead>
+      <tr><th>页面</th><th>默认</th><th>空</th><th>错误</th><th>无权限</th><th>超长文本</th><th>窄屏</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>今日决策</td><td class="ok">有</td><td class="ok">有（含原因+动作）</td><td class="ok">有（重试）</td><td class="ok">有（Token 输入）</td><td class="warn">候选解释走抽屉</td><td class="ok">375</td></tr>
+      <tr><td>今日候选股票</td><td class="ok">有</td><td class="ok">有（拦截原因+合法结果）</td><td class="ok">有</td><td class="ok">有</td><td class="ok">解释列两行截断</td><td class="ok">375</td></tr>
+      <tr><td>持仓卖出</td><td class="ok">有</td><td class="ok">有</td><td class="ok">有（与空态区分）</td><td class="ok">有</td><td class="ok">名称省略</td><td class="ok">375 单列</td></tr>
+      <tr><td>个股详情</td><td class="ok">有</td><td class="ok">未找到 / 无数据</td><td class="ok">有</td><td class="ok">有</td><td class="ok">标签滚动</td><td class="ok">375</td></tr>
+    </tbody>
+  </table>
+
+  <h2>与现状的 5 处关键差异</h2>
+  <table>
+    <thead><tr><th>差异</th><th>效果图</th><th>现状</th></tr></thead>
+    <tbody>
+      <tr><td>首页候选位置</td><td>摘要条之后，首屏可见</td><td>在系统状态、引导、日志之后</td></tr>
+      <tr><td>持仓错误态</td><td>独立错误页 + 重试</td><td>渲染成「暂无持仓」</td></tr>
+      <tr><td>卖出确认</td><td>二次确认</td><td>单次点击提交</td></tr>
+      <tr><td>动作色</td><td>买入蓝 / 观察橙 / 降级橙</td><td>买入红、卖出红、错误红</td></tr>
+      <tr><td>持仓卡片宽度</td><td>自适应，最小 280</td><td>固定 360，窄屏溢出</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note" style="margin-top:28px">
+    文件：<code>visual.css</code>（token 与布局）、<code>mock.js</code>（数据）、<code>app.js</code>（模板）。
+    <a href="../30-ui/tongstock/spec.md">UI 规范</a> ·
+    <a href="../50-review/2026-12-09-tongstock.md">评审报告</a> ·
+    <a href="../README.md">design 索引</a>
+  </div>
+</div>
+</body>
+</html>
