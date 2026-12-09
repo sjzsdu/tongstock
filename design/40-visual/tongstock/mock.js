@@ -181,12 +181,12 @@ window.MOCK = {
   portfolio: {
     ready: {
       stats: [
-        { label: '持仓数量', value: '3 只', tone: 'neutral' },
-        { label: '持仓成本', value: '¥86,420', tone: 'neutral' },
-        { label: '当前市值', value: '¥91,180', tone: 'neutral' },
-        { label: '总盈亏', value: '+¥4,760', tone: 'up' },
-        { label: '盈亏比例', value: '+5.51%', tone: 'up' },
-        { label: '盈利占比', value: '66.7%', tone: 'neutral' },
+        { label: '持仓数量', value: '3 只', note: '2 只有实时行情', tone: 'neutral' },
+        { label: '持仓成本', value: '¥82,480', note: 'Σ 单价 × 数量', tone: 'neutral' },
+        { label: '当前市值', value: '¥87,008', note: '无行情按成本计', tone: 'neutral' },
+        { label: '总盈亏', value: '+¥4,528', note: '市值 − 成本', tone: 'up' },
+        { label: '盈亏比例', value: '+5.49%', note: '总盈亏 ÷ 成本', tone: 'up' },
+        { label: '盈利占比', value: '33.3%', note: '1 / 3 只浮盈', tone: 'neutral' },
       ],
       queue: [
         { code: '000858', name: '五粮液', action: 'exit', actionLabel: '退出', tone: 'blocked',
@@ -197,7 +197,7 @@ window.MOCK = {
       positions: [
         { code: '600036', name: '招商银行', cost: 32.10, price: 37.94, qty: 1200, pnl: 7008, pnlPct: 18.19, signal: '高股息回踩 20 日线', hasQuote: true },
         { code: '000858', name: '五粮液', cost: 148.60, price: 136.20, qty: 200, pnl: -2480, pnlPct: -8.35, signal: '白酒动销拐点', hasQuote: true },
-        { code: '601899', name: '紫金矿业', cost: 17.80, price: 18.02, qty: 800, pnl: 176, pnlPct: 1.24, signal: '无原始方法血缘 · 推断依据', hasQuote: false },
+        { code: '601899', name: '紫金矿业', cost: 17.80, price: 18.02, qty: 800, pnl: 0, pnlPct: 0, signal: '无原始方法血缘 · 推断依据', hasQuote: false },
       ],
     },
     empty: {

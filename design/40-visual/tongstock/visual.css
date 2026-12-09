@@ -102,7 +102,7 @@ h3 { font-size: 14px; font-weight: 600; }
   background: rgba(15, 23, 42, 0.72);
   color: var(--text-3); font-size: 13px;
 }
-.content { flex: 1; overflow: auto; padding: 24px 24px 96px; }
+.content { flex: 1; overflow: auto; padding: 24px 24px 132px; }
 .stack { display: flex; flex-direction: column; gap: 16px; }
 
 /* ---------- 通用块 ---------- */
@@ -320,7 +320,7 @@ body.narrow .table .explain { max-width: 220px; }
 @media (max-width: 900px) {
   .app { grid-template-columns: 1fr; }
   .sider { display: none; }
-  .content { padding: 12px 12px 96px; }
+  .content { padding: 12px 12px 132px; }
   .header { padding: 8px 12px; height: auto; min-height: 52px; flex-wrap: wrap; gap: 8px; }
   .search { width: 100%; max-width: 100%; }
   .summary { flex-wrap: wrap; }

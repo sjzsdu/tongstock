@@ -367,7 +367,7 @@
         <div class="summary-cell">
           <div class="summary-label">${esc(s.label)}</div>
           <div class="summary-value num ${s.tone === 'up' ? 'up' : s.tone === 'down' ? 'down' : ''}">${esc(s.value)}</div>
-          <div class="summary-note">按数量加权</div>
+          <div class="summary-note">${esc(s.note || '')}</div>
         </div>`).join('')}</div>
 
       <div class="card">
@@ -391,14 +391,14 @@
                 <div class="pos-name">${esc(p.name)}</div>
                 <div class="code tiny dim">${esc(p.code)}</div>
               </div>
-              <span class="tag ${p.pnl >= 0 ? 'blocked' : 'ok'}" style="border-color:var(--border-2);color:${p.pnl >= 0 ? 'var(--up)' : 'var(--down)'}">
+              ${p.hasQuote ? `<span class="tag" style="border-color:var(--border-2);color:${p.pnl >= 0 ? 'var(--up)' : 'var(--down)'}">
                 ${p.pnl >= 0 ? '+' : ''}${p.pnlPct.toFixed(2)}%
-              </span>
+              </span>` : '<span class="tag neutral">无行情</span>'}
             </div>
             <div class="pos-line"><span class="k">买入成本</span><span class="v">¥${p.cost.toFixed(2)}</span></div>
             <div class="pos-line"><span class="k">当前价格</span><span class="v">${p.hasQuote ? '¥' + p.price.toFixed(2) : '<span class="dim">无实时行情</span>'}</span></div>
             <div class="pos-line"><span class="k">持仓数量</span><span class="v">${p.qty} 股</span></div>
-            <div class="pos-line"><span class="k">盈亏金额</span><span class="v" style="color:${p.pnl >= 0 ? 'var(--up)' : 'var(--down)'}">${p.pnl >= 0 ? '+' : ''}¥${p.pnl.toFixed(2)}</span></div>
+            <div class="pos-line"><span class="k">盈亏金额</span><span class="v" style="color:${p.pnl >= 0 ? 'var(--up)' : 'var(--down)'}">${p.hasQuote ? `${p.pnl >= 0 ? '+' : ''}¥${p.pnl.toFixed(2)}` : '<span class="dim">—</span>'}</span></div>
             <div class="tiny dim" style="margin-top:8px">${esc(p.signal)}</div>
             <div class="pos-foot">
               <button class="btn danger">卖出</button>
