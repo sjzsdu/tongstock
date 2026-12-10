@@ -1043,6 +1043,8 @@ export interface TradeInfo {
   ktype: string;
   reason: string;
   created_at: string;
+  /** 持仓股数，由数量字段接口提供（任务 2）；未提供时确认框标注「数量未知」。 */
+  quantity?: number;
 }
 
 // ===== 首屏「今日状态」读模型（GET /api/dashboard/today）=====
