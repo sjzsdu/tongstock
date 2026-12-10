@@ -20,6 +20,7 @@ import { Avatar, Breadcrumb, Button, Drawer, Layout, Menu, Skeleton, Space, Typo
 import type { MenuProps } from 'antd';
 import StockSearchInput from './components/StockSearchInput';
 import ErrorBoundary from './components/ErrorBoundary';
+import AccessTokenModal from './components/AccessTokenModal';
 import { useDocumentTitle } from './hooks/useDocumentTitle';
 import { titleForPath } from './lib/pageTitle';
 
@@ -329,6 +330,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
+      <AccessTokenModal />
       <AppLayout>
         <ErrorBoundary>
           <Routes>

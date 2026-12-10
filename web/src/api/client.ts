@@ -69,6 +69,27 @@ function storedAccessToken(): string {
   return window.localStorage.getItem(ACCESS_TOKEN_KEY)?.trim() || '';
 }
 
+/** 页面内令牌输入框返回的承诺：null 表示取消，权限错误原样交给页面显示「未授权」。 */
+export type TokenRequester = (currentToken: string) => Promise<string | null>;
+let tokenRequester: TokenRequester | null = null;
+let pendingTokenRequest: Promise<string | null> | null = null;
+
+/** 由应用外壳注册页面内输入流程；未注册时 401 原样返回，不再弹浏览器 prompt。 */
+export function setTokenRequester(requester: TokenRequester | null): void {
+  tokenRequester = requester;
+}
+
+/** 并发的 401 共用一个输入框，避免首页多路请求堆叠多个弹窗。 */
+function requestAccessToken(currentToken: string): Promise<string | null> {
+  if (!tokenRequester) return Promise.resolve(null);
+  if (!pendingTokenRequest) {
+    pendingTokenRequest = Promise.resolve(tokenRequester(currentToken)).finally(() => {
+      pendingTokenRequest = null;
+    });
+  }
+  return pendingTokenRequest;
+}
+
 export async function fetchWithAccessToken(path: string, init?: RequestInit): Promise<Response> {
   const request = (token: string) => {
     const headers = new Headers(init?.headers);
@@ -82,7 +103,7 @@ export async function fetchWithAccessToken(path: string, init?: RequestInit): Pr
     return response;
   }
 
-  const entered = window.prompt('TongStock 远程访问需要 Access Token', token);
+  const entered = await requestAccessToken(token);
   token = entered?.trim() || '';
   if (!token) return response;
   window.localStorage.setItem(ACCESS_TOKEN_KEY, token);
@@ -172,6 +193,11 @@ export class TongStockAPIError extends Error {
     this.status = status;
     this.payload = payload;
   }
+}
+
+/** 401 是权限问题，不是服务不可达；页面据此显示未授权态而非「请确认服务已启动」。 */
+export function isUnauthorizedError(error: unknown): boolean {
+  return error instanceof TongStockAPIError && error.status === 401;
 }
 
 export const api = {

@@ -39,6 +39,7 @@ import OnboardingWizard from '../components/dashboard/OnboardingWizard';
 import MethodMechanismDiagram from '../components/dashboard/MethodMechanismDiagram';
 import PageLoading from '../components/PageLoading';
 import CandidateExplanation from '../components/dashboard/CandidateExplanation';
+import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
 
 const { Text, Title } = Typography;
 
@@ -180,6 +181,8 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const [today, setToday] = useState<DashboardToday>();
   const [positions, setPositions] = useState<PositionDecisionRun>();
+  const [todayFailure, setTodayFailure] = useState<ReadFailure | null>(null);
+  const [degraded, setDegraded] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [question, setQuestion] = useState('');
@@ -195,13 +198,32 @@ export default function Dashboard() {
   });
 
   const refreshDashboardData = useCallback(async () => {
-    await Promise.allSettled([
-      api.dashboardToday().then(setToday),
-      api.positionDecisionToday().then(setPositions),
-      api.stockSearchIndex().then((index) => {
-        setStockNames(Object.fromEntries(index.items.map((item) => [item.code, item.name])));
-      }),
+    const [todayResult, positionsResult, namesResult] = await Promise.allSettled([
+      api.dashboardToday(),
+      api.positionDecisionToday(),
+      api.stockSearchIndex(),
     ]);
+    const failed: string[] = [];
+    if (todayResult.status === 'fulfilled') {
+      setToday(todayResult.value);
+      setTodayFailure(null);
+    } else {
+      // 401 要显示未授权，500 / 网络错误要显示读取失败，不能都当成空状态。
+      setTodayFailure(describeReadFailure(todayResult.reason, '今日状态'));
+      failed.push('今日状态');
+    }
+    if (positionsResult.status === 'fulfilled') {
+      setPositions(positionsResult.value);
+    } else {
+      setPositions(undefined);
+      failed.push('持仓判断');
+    }
+    if (namesResult.status === 'fulfilled') {
+      setStockNames(Object.fromEntries(namesResult.value.items.map((item) => [item.code, item.name])));
+    } else {
+      failed.push('股票名称');
+    }
+    setDegraded(failed);
   }, []);
 
   const runBackgroundRefresh = useCallback(async (forceSync = false, forceRebuild = false) => {
@@ -365,8 +387,8 @@ export default function Dashboard() {
         <Alert
           type="error"
           showIcon
-          message="无法读取今日状态"
-          description="后端未返回今日状态读模型。请确认服务已启动后重试。"
+          message={todayFailure?.title ?? '今日状态读取失败'}
+          description={todayFailure?.detail ?? '后端未返回今日状态读模型。请重试。'}
           action={
             <Button size="small" onClick={() => void load()}>
               重试
@@ -377,6 +399,16 @@ export default function Dashboard() {
         <>
           {/* P5・系统健康状态面板 */}
           <SystemHealthPanel health={today.health} data={today.data} asOf={today.as_of} />
+
+          {degraded.length > 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              message="部分数据读取失败"
+              description={`以下数据未能更新：${degraded.join('、')}。其余信息仍可正常使用，可重试重新读取。`}
+              action={<Button size="small" onClick={() => void load()}>重试</Button>}
+            />
+          )}
 
           {/* P3・首次引导 */}
           {showGuide ? (
@@ -447,7 +479,15 @@ export default function Dashboard() {
           )}
 
           {/* 持仓卖出判断 */}
-          {!positions ? (
+          {degraded.includes('持仓判断') ? (
+            <Alert
+              type="error"
+              showIcon
+              message="持仓判断读取失败"
+              description="风险队列暂不可用；这不是空仓，重试可重新读取。"
+              action={<Button size="small" onClick={() => void load()}>重试</Button>}
+            />
+          ) : !positions ? (
             <Alert type="info" showIcon message="尚无持仓判断" description="没有真实持仓或尚未运行持仓决策。" />
           ) : (
             <Card
