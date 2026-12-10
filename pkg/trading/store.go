@@ -26,8 +26,10 @@ type Trade struct {
 	Price  float64     `json:"price"`
 	// Quantity 为该笔成交股数；历史记录为 0，表示未知。
 	Quantity int `json:"quantity"`
+	// QuantityKnown 标记持仓股数是否已知；仅由 GetAllPositions 填充。
+	QuantityKnown bool `json:"quantity_known"`
 	// AverageCost 为持仓汇总后的买入加权成本，仅由 GetAllPositions 填充，不落库。
-	AverageCost float64   `json:"average_cost,omitempty"`
+	AverageCost float64   `json:"average_cost"`
 	Signal      string    `json:"signal"`
 	Ktype       string    `json:"ktype"`
 	Reason      string    `json:"reason"`
@@ -183,11 +185,13 @@ func (s *Store) GetCurrentPosition(code string) (*Trade, error) {
 }
 
 // positionAggregate 按代码汇总用户自己的成交记录。
-// cost 为剩余股数对应的累计买入成本；数量未知的历史记录不参与金额计算。
+// hasUnknown 标记该代码的买入中含数量未知的历史记录：一旦存在，整个持仓按未知处理，
+// 不能把已知部分拼成看似精确的数量与成本。
 type positionAggregate struct {
-	trade    Trade
-	quantity int
-	cost     float64
+	trade      Trade
+	quantity   int
+	cost       float64
+	hasUnknown bool
 }
 
 // GetAllPositions 按代码汇总未平仓持仓：净股数 + 买入加权成本。
@@ -205,22 +209,29 @@ func (s *Store) GetAllPositions() ([]Trade, error) {
 		agg, exists := aggregates[t.Code]
 		switch t.Action {
 		case TradeBuy:
-			if t.Quantity <= 0 {
-				// 历史记录没有股数：保留持仓展示，但数量与金额均未知。
-				if !exists {
-					aggregates[t.Code] = &positionAggregate{trade: t}
-				}
-				continue
-			}
 			if !exists {
 				agg = &positionAggregate{trade: t}
 				aggregates[t.Code] = agg
 			}
+			agg.trade = t // 展示用元信息取最近一笔买入
+			if t.Quantity <= 0 {
+				// 历史记录没有股数：整只持仓按未知处理，已知部分也不能拼出精确值。
+				agg.hasUnknown = true
+				agg.quantity = 0
+				agg.cost = 0
+				continue
+			}
+			if agg.hasUnknown {
+				continue
+			}
 			agg.quantity += t.Quantity
 			agg.cost += t.Price * float64(t.Quantity)
-			agg.trade = t // 展示用元信息取最近一笔买入
 		case TradeSell:
 			if !exists {
+				continue
+			}
+			if agg.hasUnknown {
+				// 数量未知时无法判断卖出是否清仓，保留该持仓并继续标注未知。
 				continue
 			}
 			// 历史卖出无股数时沿用旧口径：视为清仓。
@@ -238,9 +249,11 @@ func (s *Store) GetAllPositions() ([]Trade, error) {
 	result := make([]Trade, 0, len(aggregates))
 	for _, agg := range aggregates {
 		trade := agg.trade
-		trade.Quantity = agg.quantity
+		trade.QuantityKnown = !agg.hasUnknown
+		trade.Quantity = 0
 		trade.AverageCost = 0
-		if agg.quantity > 0 {
+		if trade.QuantityKnown && agg.quantity > 0 {
+			trade.Quantity = agg.quantity
 			trade.AverageCost = agg.cost / float64(agg.quantity)
 		}
 		result = append(result, trade)

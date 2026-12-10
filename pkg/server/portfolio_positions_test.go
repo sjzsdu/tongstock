@@ -14,9 +14,10 @@ import (
 )
 
 type positionResponse struct {
-	Code        string  `json:"code"`
-	Quantity    int     `json:"quantity"`
-	AverageCost float64 `json:"average_cost"`
+	Code          string  `json:"code"`
+	Quantity      int     `json:"quantity"`
+	QuantityKnown bool    `json:"quantity_known"`
+	AverageCost   float64 `json:"average_cost"`
 }
 
 func newTradeRouter(t *testing.T) (*gin.Engine, *storage.Storage, *trading.Store) {
@@ -93,16 +94,16 @@ func TestHandleTradePositionsUsesUserTrades(t *testing.T) {
 		t.Fatalf("positions count = %d, want 3", len(positions))
 	}
 	want := map[string]positionResponse{
-		"600000": {Code: "600000", Quantity: 1200, AverageCost: 32.10},
-		"000001": {Code: "000001", Quantity: 200, AverageCost: 148.60},
-		"000002": {Code: "000002", Quantity: 800, AverageCost: 17.80},
+		"600000": {Code: "600000", Quantity: 1200, QuantityKnown: true, AverageCost: 32.10},
+		"000001": {Code: "000001", Quantity: 200, QuantityKnown: true, AverageCost: 148.60},
+		"000002": {Code: "000002", Quantity: 800, QuantityKnown: true, AverageCost: 17.80},
 	}
 	for code, expected := range want {
 		got, ok := positionByCode(positions, code)
 		if !ok {
 			t.Fatalf("position %s missing", code)
 		}
-		if got.Quantity != expected.Quantity || got.AverageCost != expected.AverageCost {
+		if got != expected {
 			t.Errorf("position %s = %+v, want %+v", code, got, expected)
 		}
 	}
@@ -123,7 +124,7 @@ func TestHandleTradePositionsWeightedAverageCost(t *testing.T) {
 	if len(positions) != 1 {
 		t.Fatalf("positions count = %d, want 1", len(positions))
 	}
-	if positions[0].Quantity != 2000 || positions[0].AverageCost != 35 {
+	if positions[0] != (positionResponse{Code: "600000", Quantity: 2000, QuantityKnown: true, AverageCost: 35}) {
 		t.Fatalf("position = %+v, want quantity 2000 average_cost 35", positions[0])
 	}
 }
@@ -141,7 +142,7 @@ func TestHandleTradePositionsSellReducesAndCloses(t *testing.T) {
 	}
 
 	positions := getPositions(t, router)
-	if len(positions) != 1 || positions[0].Quantity != 1600 || positions[0].AverageCost != 35 {
+	if len(positions) != 1 || positions[0].Quantity != 1600 || !positions[0].QuantityKnown || positions[0].AverageCost != 35 {
 		t.Fatalf("after partial sell = %+v, want quantity 1600 average_cost 35", positions)
 	}
 
@@ -163,8 +164,44 @@ func TestHandleTradePositionsLegacyQuantityIsUnknown(t *testing.T) {
 	}
 
 	positions := getPositions(t, router)
-	if len(positions) != 1 || positions[0].Quantity != 0 || positions[0].AverageCost != 0 {
-		t.Fatalf("legacy position = %+v, want quantity 0 average_cost 0", positions)
+	if len(positions) != 1 || positions[0] != (positionResponse{Code: "600000", Quantity: 0, QuantityKnown: false, AverageCost: 0}) {
+		t.Fatalf("legacy position = %+v, want quantity 0 quantity_known false average_cost 0", positions)
+	}
+}
+
+func TestHandleTradePositionsUnknownPlusKnownBuyStaysUnknown(t *testing.T) {
+	router, _, tradingStore := newTradeRouter(t)
+	// 历史买入没有股数，随后又买入 1000 股：整只持仓必须保持未知。
+	if _, err := tradingStore.Create(trading.Trade{
+		Code: "600000", Action: trading.TradeBuy, Price: 20,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code := postTrade(t, router, `{"code":"600000","action":"buy","price":30,"quantity":1000}`); code != http.StatusOK {
+		t.Fatalf("create trade status = %d, want 200", code)
+	}
+
+	positions := getPositions(t, router)
+	if len(positions) != 1 || positions[0] != (positionResponse{Code: "600000", Quantity: 0, QuantityKnown: false, AverageCost: 0}) {
+		t.Fatalf("mixed position = %+v, want unknown (quantity 0, average_cost 0)", positions)
+	}
+}
+
+func TestHandleTradePositionsUnknownPositionSellKeepsIt(t *testing.T) {
+	router, _, tradingStore := newTradeRouter(t)
+	if _, err := tradingStore.Create(trading.Trade{
+		Code: "600000", Action: trading.TradeBuy, Price: 20,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 数量未知时卖出不得按 0 判定为清仓。
+	if code := postTrade(t, router, `{"code":"600000","action":"sell","price":25,"quantity":100}`); code != http.StatusOK {
+		t.Fatalf("sell status = %d, want 200", code)
+	}
+
+	positions := getPositions(t, router)
+	if len(positions) != 1 || positions[0].Code != "600000" || positions[0].QuantityKnown || positions[0].Quantity != 0 {
+		t.Fatalf("after sell = %+v, want the unknown position retained", positions)
 	}
 }
 
@@ -177,7 +214,7 @@ func TestHandleTradeCreateRequiresQuantity(t *testing.T) {
 		t.Fatalf("valid quantity status = %d, want 200", code)
 	}
 	positions := getPositions(t, router)
-	if len(positions) != 1 || positions[0].Quantity != 100 || positions[0].AverageCost != 10 {
+	if len(positions) != 1 || positions[0] != (positionResponse{Code: "600000", Quantity: 100, QuantityKnown: true, AverageCost: 10}) {
 		t.Fatalf("position = %+v, want quantity 100 average_cost 10", positions)
 	}
 }
