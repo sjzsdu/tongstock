@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api, fetchWithAccessToken, TongStockAPIError } from './client'
+import { api, fetchWithAccessToken, setTokenRequester, TongStockAPIError } from './client'
 
 const storage = new Map<string, string>()
 
@@ -33,6 +33,7 @@ describe('structured API errors', () => {
 })
 
 afterEach(() => {
+  setTokenRequester(null)
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -49,20 +50,54 @@ describe('fetchWithAccessToken', () => {
     expect(headers.has('Authorization')).toBe(false)
   })
 
-  it('prompts once on 401, stores the token, and retries with a bearer header', async () => {
+  it('asks the registered in-page requester once on 401, stores the token, and retries', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('{}', { status: 401 }))
       .mockResolvedValueOnce(new Response('{}', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
-    vi.mocked(window.prompt).mockReturnValue('secret')
+    const requester = vi.fn().mockResolvedValue('secret')
+    setTokenRequester(requester)
 
     const response = await fetchWithAccessToken('/api/quote')
 
+    expect(requester).toHaveBeenCalledTimes(1)
+    expect(window.prompt).not.toHaveBeenCalled()
     expect(response.status).toBe(200)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     const retryHeaders = new Headers(fetchMock.mock.calls[1][1]?.headers)
     expect(retryHeaders.get('Authorization')).toBe('Bearer secret')
     expect(storage.get('tongstock.access_token')).toBe('secret')
+  })
+
+  it('keeps the 401 response when the in-page requester is cancelled', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+    setTokenRequester(vi.fn().mockResolvedValue(null))
+
+    const response = await fetchWithAccessToken('/api/quote')
+
+    expect(response.status).toBe(401)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(storage.has('tongstock.access_token')).toBe(false)
+  })
+
+  it('shares one in-page token prompt across concurrent 401s', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+    let resolvePrompt: (token: string | null) => void = () => {};
+    const requester = vi.fn(() => new Promise<string | null>((resolve) => { resolvePrompt = resolve }))
+    setTokenRequester(requester)
+
+    const first = fetchWithAccessToken('/api/today')
+    const second = fetchWithAccessToken('/api/positions')
+    await Promise.resolve()
+    expect(requester).toHaveBeenCalledTimes(1)
+    resolvePrompt('shared-token')
+    await Promise.all([first, second])
+
+    expect(requester).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(storage.get('tongstock.access_token')).toBe('shared-token')
   })
 })
 
