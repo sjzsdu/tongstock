@@ -1039,6 +1039,7 @@ export interface TradeInfo {
   name: string;
   action: 'buy' | 'sell';
   price: number;
+  quantity: number;
   signal: string;
   ktype: string;
   reason: string;

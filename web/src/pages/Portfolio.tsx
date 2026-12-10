@@ -4,6 +4,7 @@ import { ShoppingCartOutlined, ArrowUpOutlined, ArrowDownOutlined, CalendarOutli
 import { Alert, Button, Card, Empty, Flex, Space, Statistic, Tag, Typography, message } from 'antd';
 import { api, type PositionDecision, type TradeInfo } from '../api/client';
 import type { QuoteItem } from '../types/api';
+import { positionMetrics, portfolioSummary } from '../lib/portfolioPnL';
 
 const { Paragraph, Text, Title } = Typography;
 
@@ -61,7 +62,8 @@ export default function Portfolio() {
         ktype: position.ktype,
       });
 
-      const profit = ((quote.Price - position.price) / position.price * 100).toFixed(2);
+      const metrics = positionMetrics(position, quote);
+      const profit = (metrics.profitPct ?? 0).toFixed(2);
       const profitText = parseFloat(profit) >= 0 ? `+${profit}%` : `${profit}%`;
       messageApi.success(`卖出成功 @ ${quote.Price.toFixed(2)} (${profitText})`);
       await loadPositions();
@@ -76,13 +78,7 @@ export default function Portfolio() {
     void loadPositions();
   }, [loadPositions]);
 
-  const totalCost = positions.reduce((sum, p) => sum + p.price, 0);
-  const currentValue = positions.reduce((sum, p) => {
-    const quote = quotes[p.code];
-    return sum + (quote?.Price || p.price);
-  }, 0);
-  const totalProfit = currentValue - totalCost;
-  const totalProfitPct = totalCost > 0 ? (totalProfit / totalCost * 100) : 0;
+  const { totalCost, currentValue, totalProfit, totalProfitPct, noQuoteCount } = portfolioSummary(positions, quotes);
 
   const profitableCount = positions.filter((p) => {
     const quote = quotes[p.code];
@@ -149,6 +145,11 @@ export default function Portfolio() {
                 valueStyle={{ color: '#1677ff' }}
               />
             </Flex>
+            {noQuoteCount > 0 && (
+              <Text type="secondary" style={{ display: 'block', marginTop: 4 }}>
+                {noQuoteCount} 只无实时行情，市值按成本计
+              </Text>
+            )}
           </Card>
         ) : null}
 
@@ -175,11 +176,9 @@ export default function Portfolio() {
         ) : (
           <Flex wrap="wrap" gap={16}>
             {positions.map((position) => {
-              const quote = quotes[position.code];
-              const currentPrice = quote?.Price || position.price;
-              const profit = currentPrice - position.price;
-              const profitPct = (profit / position.price * 100);
-              const isProfit = profit >= 0;
+              const metrics = positionMetrics(position, quotes[position.code]);
+              const { quantity, hasQuote, quotePrice, profit, profitPct } = metrics;
+              const isProfit = (profit ?? 0) >= 0;
 
               return (
                 <Card
@@ -208,26 +207,36 @@ export default function Portfolio() {
                       <Text code style={{ fontSize: 14, flexShrink: 0 }}>{position.code}</Text>
                       <Text strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 160 }}>{position.name}</Text>
                     </Space>
-                    <Tag color={isProfit ? 'red' : 'green'} style={{ flexShrink: 0 }}>
-                      {isProfit ? <ArrowUpOutlined /> : <ArrowDownOutlined />}
-                      {isProfit ? `+${profitPct.toFixed(2)}%` : `${profitPct.toFixed(2)}%`}
-                    </Tag>
+                    {hasQuote ? (
+                      <Tag color={isProfit ? 'red' : 'green'} style={{ flexShrink: 0 }}>
+                        {isProfit ? <ArrowUpOutlined /> : <ArrowDownOutlined />}
+                        {isProfit ? `+${(profitPct ?? 0).toFixed(2)}%` : `${(profitPct ?? 0).toFixed(2)}%`}
+                      </Tag>
+                    ) : (
+                      <Tag style={{ flexShrink: 0 }}>无实时行情</Tag>
+                    )}
                   </Flex>
 
                   <Flex justify="space-between" style={{ marginBottom: 8 }}>
-                    <Text type="secondary" style={{ width: 80 }}>买入成本</Text>
+                    <Text type="secondary" style={{ width: 80 }}>买入单价</Text>
                     <Text style={{ fontVariantNumeric: 'tabular-nums', textAlign: 'right', flex: 1 }}>¥{position.price.toFixed(2)}</Text>
                   </Flex>
                   <Flex justify="space-between" style={{ marginBottom: 8 }}>
+                    <Text type="secondary" style={{ width: 80 }}>持仓股数</Text>
+                    <Text style={{ fontVariantNumeric: 'tabular-nums', textAlign: 'right', flex: 1 }}>
+                      {quantity > 0 ? `${quantity} 股` : '数量未知'}
+                    </Text>
+                  </Flex>
+                  <Flex justify="space-between" style={{ marginBottom: 8 }}>
                     <Text type="secondary" style={{ width: 80 }}>当前价格</Text>
-                    <Text strong style={{ fontVariantNumeric: 'tabular-nums', textAlign: 'right', flex: 1, color: isProfit ? '#ef4444' : '#22c55e' }}>
-                      ¥{currentPrice.toFixed(2)}
+                    <Text strong style={{ fontVariantNumeric: 'tabular-nums', textAlign: 'right', flex: 1, color: hasQuote ? (isProfit ? '#ef4444' : '#22c55e') : undefined }}>
+                      {hasQuote ? `¥${(quotePrice ?? 0).toFixed(2)}` : '—'}
                     </Text>
                   </Flex>
                   <Flex justify="space-between" style={{ marginBottom: 12 }}>
                     <Text type="secondary" style={{ width: 80 }}>盈亏金额</Text>
-                    <Text style={{ fontVariantNumeric: 'tabular-nums', textAlign: 'right', flex: 1, color: isProfit ? '#ef4444' : '#22c55e' }}>
-                      {isProfit ? '+' : ''}¥{profit.toFixed(2)}
+                    <Text style={{ fontVariantNumeric: 'tabular-nums', textAlign: 'right', flex: 1, color: hasQuote ? (isProfit ? '#ef4444' : '#22c55e') : undefined }}>
+                      {profit !== null ? `${isProfit ? '+' : ''}¥${profit.toFixed(2)}` : '—'}
                     </Text>
                   </Flex>
 
