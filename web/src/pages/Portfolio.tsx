@@ -1,8 +1,10 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShoppingCartOutlined, ArrowUpOutlined, ArrowDownOutlined, CalendarOutlined, TagOutlined, MessageOutlined, MinusCircleOutlined } from '@ant-design/icons';
+import { ShoppingCartOutlined, ArrowUpOutlined, ArrowDownOutlined, CalendarOutlined, TagOutlined, MessageOutlined, MinusCircleOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Empty, Flex, Space, Statistic, Tag, Typography, message } from 'antd';
 import { api, type PositionDecision, type TradeInfo } from '../api/client';
+import PageLoading from '../components/PageLoading';
+import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
 import type { QuoteItem } from '../types/api';
 
 const { Paragraph, Text, Title } = Typography;
@@ -15,27 +17,44 @@ export default function Portfolio() {
   const [loading, setLoading] = useState(true);
   const [sellingCode, setSellingCode] = useState<string | null>(null);
   const [decisions, setDecisions] = useState<PositionDecision[]>([]);
+  const [failure, setFailure] = useState<ReadFailure | null>(null);
+  const [decisionFailed, setDecisionFailed] = useState(false);
+  const [quoteFailed, setQuoteFailed] = useState(false);
 
   const loadPositions = useCallback(async () => {
     setLoading(true);
+    setFailure(null);
+    setDecisionFailed(false);
+    setQuoteFailed(false);
+    void api.positionDecisionToday()
+      .then((run) => setDecisions(run.decisions || []))
+      .catch(() => {
+        setDecisions([]);
+        setDecisionFailed(true);
+      });
     try {
-      void api.positionDecisionToday().then((run) => setDecisions(run.decisions || [])).catch(() => setDecisions([]));
       const response = await api.tradePositions();
       const pos = response.positions || [];
       setPositions(pos);
-
       if (pos.length > 0) {
-        const codes = pos.map((p) => p.code).join(',');
-        const quoteResponse = await api.quotes(codes);
-        const quoteMap: Record<string, QuoteItem> = {};
-        for (const q of quoteResponse) {
-          quoteMap[q.Code] = q;
+        try {
+          const codes = pos.map((p) => p.code).join(',');
+          const quoteResponse = await api.quotes(codes);
+          const quoteMap: Record<string, QuoteItem> = {};
+          for (const q of quoteResponse) {
+            quoteMap[q.Code] = q;
+          }
+          setQuotes(quoteMap);
+        } catch {
+          // 行情失败只是降级：价格回落到买入成本，持仓列表照常显示。
+          setQuoteFailed(true);
         }
-        setQuotes(quoteMap);
+      } else {
+        setQuotes({});
       }
-    } catch {
-      setPositions([]);
-      setQuotes({});
+    } catch (error) {
+      // 读取失败保留已有持仓与行情，绝不能把错误渲染成「暂无持仓」。
+      setFailure(describeReadFailure(error, '持仓'));
     } finally {
       setLoading(false);
     }
@@ -107,6 +126,16 @@ export default function Portfolio() {
 
         {decisions.length > 0 && <Card title="AI 风险处置队列"><Space direction="vertical" style={{display:'flex'}}>{decisions.map((d)=><Alert key={d.code} type={d.action==='exit'?'error':d.action==='reduce'?'warning':'info'} showIcon message={`${d.code} ${d.name} · ${d.action}`} description={`${d.explanation}；最迟 ${d.deadline}${d.inferred?'；该持仓没有原始方法血缘，依据为推断':''}${d.constraint?`；${d.constraint}`:''}`}/>)}</Space></Card>}
 
+        {decisionFailed && (
+          <Alert
+            type="warning"
+            showIcon
+            message="风险处置队列读取失败"
+            description="AI 风险队列暂不可用；持仓列表与行情不受影响，可重试重新读取。"
+            action={<Button size="small" onClick={() => void loadPositions()}>重试</Button>}
+          />
+        )}
+
         {positions.length > 0 ? (
           <Card>
             <Flex wrap="wrap" gap={24}>
@@ -152,11 +181,32 @@ export default function Portfolio() {
           </Card>
         ) : null}
 
+        {quoteFailed && (
+          <Alert
+            type="warning"
+            showIcon
+            message="行情读取失败"
+            description="当前价格显示为买入成本，持仓列表仍可查看。"
+          />
+        )}
+
         {loading ? (
+          <Card><PageLoading tip="正在读取持仓…" /></Card>
+        ) : failure ? (
           <Card>
-            <Flex justify="center" align="center" style={{ minHeight: 200 }}>
-              <Text type="secondary">加载中...</Text>
-            </Flex>
+            <Alert
+              type="error"
+              showIcon
+              message={failure.title}
+              description={
+                <Space direction="vertical" size={8}>
+                  <Text>{failure.detail}</Text>
+                  <Button icon={<ReloadOutlined />} onClick={() => void loadPositions()}>
+                    重试
+                  </Button>
+                </Space>
+              }
+            />
           </Card>
         ) : positions.length === 0 ? (
           <Card>
