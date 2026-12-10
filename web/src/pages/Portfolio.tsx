@@ -1,12 +1,51 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShoppingCartOutlined, ArrowUpOutlined, ArrowDownOutlined, CalendarOutlined, TagOutlined, MessageOutlined, MinusCircleOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Empty, Flex, Space, Statistic, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Empty, Flex, Modal, Space, Statistic, Tag, Typography, message } from 'antd';
 import { api, type PositionDecision, type TradeInfo } from '../api/client';
 import type { QuoteItem } from '../types/api';
 import { positionMetrics, portfolioSummary } from '../lib/portfolioPnL';
 
 const { Paragraph, Text, Title } = Typography;
+
+const formatAmount = (value: number) =>
+  value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** 卖出确认框正文：把名称、代码、股数、现价、预计金额和不可撤销提示摆在一起，供提交前复核。 */
+export function SellConfirmContent({ position, quote, quantity }: {
+  position: TradeInfo;
+  quote: QuoteItem;
+  quantity?: number;
+}) {
+  const hasQuantity = typeof quantity === 'number' && Number.isFinite(quantity) && quantity > 0;
+  const estimated = hasQuantity ? quote.Price * quantity : null;
+
+  return (
+    <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+      <Flex justify="space-between">
+        <Text type="secondary">股票</Text>
+        <Text strong>{position.name}（{position.code}）</Text>
+      </Flex>
+      <Flex justify="space-between">
+        <Text type="secondary">卖出股数</Text>
+        <Text>{hasQuantity ? `${quantity} 股` : '数量未知'}</Text>
+      </Flex>
+      <Flex justify="space-between">
+        <Text type="secondary">当前价格</Text>
+        <Text>¥{quote.Price.toFixed(2)}</Text>
+      </Flex>
+      <Flex justify="space-between">
+        <Text type="secondary">预计金额</Text>
+        <Text>{estimated !== null ? `¥${formatAmount(estimated)}` : '—（数量未知，无法预估）'}</Text>
+      </Flex>
+      <Alert
+        type="warning"
+        showIcon
+        title="卖出后将立即提交模拟成交，交易记录不可撤销。请确认股数与金额无误。"
+      />
+    </Space>
+  );
+}
 
 export default function Portfolio() {
   const navigate = useNavigate();
@@ -15,6 +54,8 @@ export default function Portfolio() {
   const [quotes, setQuotes] = useState<Record<string, QuoteItem>>({});
   const [loading, setLoading] = useState(true);
   const [sellingCode, setSellingCode] = useState<string | null>(null);
+  const sellingRef = useRef(false);
+  const [pendingSell, setPendingSell] = useState<TradeInfo | null>(null);
   const [decisions, setDecisions] = useState<PositionDecision[]>([]);
 
   const loadPositions = useCallback(async () => {
@@ -42,8 +83,9 @@ export default function Portfolio() {
     }
   }, []);
 
-  const handleSell = async (position: TradeInfo) => {
-    if (sellingCode) return;
+  // 点击「卖出」只打开确认框，不提交任何交易请求。
+  const handleSell = (position: TradeInfo) => {
+    if (sellingRef.current) return;
 
     const metrics = positionMetrics(position, quotes[position.code]);
     if (!metrics.hasQuote) {
@@ -55,6 +97,27 @@ export default function Portfolio() {
       return;
     }
 
+    setPendingSell(position);
+  };
+
+  // 只有用户在确认框点「确认卖出」后才真正提交；提交中重复点击不重复提交。
+  const confirmSell = async () => {
+    if (!pendingSell || sellingRef.current) return;
+    const position = pendingSell;
+    const metrics = positionMetrics(position, quotes[position.code]);
+    if (!metrics.hasQuote) {
+      messageApi.error('无法获取当前价格');
+      setPendingSell(null);
+      return;
+    }
+    if (!metrics.quantityKnown) {
+      messageApi.error('持仓数量未知，无法卖出');
+      setPendingSell(null);
+      return;
+    }
+
+    // 同步加锁，避免同一 tick 内二次点击重复提交。
+    sellingRef.current = true;
     setSellingCode(position.code);
     try {
       await api.tradeCreate({
@@ -71,9 +134,11 @@ export default function Portfolio() {
       const profitText = profitPct === null ? '盈亏未知' : `${profitPct >= 0 ? '+' : ''}${profitPct.toFixed(2)}%`;
       messageApi.success(`卖出成功 @ ${metrics.quotePrice!.toFixed(2)} (${profitText})`);
       await loadPositions();
+      setPendingSell(null);
     } catch {
       messageApi.error('卖出失败');
     } finally {
+      sellingRef.current = false;
       setSellingCode(null);
     }
   };
@@ -206,7 +271,7 @@ export default function Portfolio() {
                         handleSell(position);
                       }}
                       loading={sellingCode === position.code}
-                      disabled={!quantityKnown}
+                      disabled={!hasQuote || !quantityKnown}
                     >
                       卖出
                     </Button>,
@@ -243,9 +308,13 @@ export default function Portfolio() {
                   </Flex>
                   <Flex justify="space-between" style={{ marginBottom: 8 }}>
                     <Text type="secondary" style={{ width: 80 }}>当前价格</Text>
-                    <Text strong style={{ fontVariantNumeric: 'tabular-nums', textAlign: 'right', flex: 1, color: hasQuote ? (isProfit ? '#ef4444' : '#22c55e') : undefined }}>
-                      {hasQuote ? `¥${(quotePrice ?? 0).toFixed(2)}` : '—'}
-                    </Text>
+                    {hasQuote ? (
+                      <Text strong style={{ fontVariantNumeric: 'tabular-nums', textAlign: 'right', flex: 1, color: isProfit ? '#ef4444' : '#22c55e' }}>
+                        ¥{(quotePrice ?? 0).toFixed(2)}
+                      </Text>
+                    ) : (
+                      <Text type="secondary" style={{ textAlign: 'right', flex: 1 }}>无法获取当前价格</Text>
+                    )}
                   </Flex>
                   <Flex justify="space-between" style={{ marginBottom: 12 }}>
                     <Text type="secondary" style={{ width: 80 }}>盈亏金额</Text>
@@ -295,6 +364,27 @@ export default function Portfolio() {
           </Card>
         )}
       </Space>
+
+      <Modal
+        title="确认卖出"
+        open={pendingSell !== null}
+        onOk={confirmSell}
+        onCancel={() => setPendingSell(null)}
+        okText="确认卖出"
+        cancelText="取消"
+        okButtonProps={{ danger: true }}
+        confirmLoading={sellingCode !== null}
+        maskClosable={!sellingCode}
+        closable={!sellingCode}
+      >
+        {pendingSell && quotes[pendingSell.code] && (
+          <SellConfirmContent
+            position={pendingSell}
+            quote={quotes[pendingSell.code]}
+            quantity={pendingSell.quantity}
+          />
+        )}
+      </Modal>
     </>
   );
 }
