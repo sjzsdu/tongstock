@@ -11,6 +11,7 @@ function position(code: string, quantity: number, price: number, averageCost = p
     action: 'buy',
     price,
     quantity,
+    quantity_known: quantity > 0,
     average_cost: averageCost,
     signal: '',
     ktype: 'day',
@@ -117,6 +118,15 @@ describe('positionMetrics', () => {
     expect(metrics.quantityKnown).toBe(false);
     expect(metrics.hasQuote).toBe(true);
     expect(metrics.cost).toBe(0);
+    expect(metrics.profit).toBeNull();
+  });
+
+  it('后端标记未知时即使 quantity 有值也不拼出精确成本', () => {
+    const mixed: TradeInfo = { ...position('600000', 1000, 30), quantity_known: false };
+    const metrics = positionMetrics(mixed, quote('600000', 37.94));
+    expect(metrics.quantityKnown).toBe(false);
+    expect(metrics.cost).toBe(0);
+    expect(metrics.marketValue).toBe(0);
     expect(metrics.profit).toBeNull();
   });
 });

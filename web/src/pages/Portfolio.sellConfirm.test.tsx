@@ -11,6 +11,7 @@ const position: TradeInfo = {
   action: 'buy',
   price: 1500,
   quantity: 100,
+  quantity_known: true,
   average_cost: 1500,
   signal: 'test',
   ktype: 'day',

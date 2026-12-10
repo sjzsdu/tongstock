@@ -1040,6 +1040,7 @@ export interface TradeInfo {
   action: 'buy' | 'sell';
   price: number;
   quantity: number;
+  quantity_known: boolean;
   average_cost: number;
   signal: string;
   ktype: string;

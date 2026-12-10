@@ -5,6 +5,8 @@ import type { ScreenResult } from '../types/api';
 
 interface UseTradeReturn {
   trades: Record<string, TradeInfo>;
+  /** 按代码汇总的净持仓，数量未知的持仓 quantity_known 为 false */
+  positions: Record<string, TradeInfo>;
   tradingLoading: boolean;
   loadTrades: (codes: string[]) => Promise<void>;
   handleBuy: (result: ScreenResult) => { canBuy: boolean; reason?: string };
@@ -14,7 +16,19 @@ interface UseTradeReturn {
 
 export function useTrade(): UseTradeReturn {
   const [trades, setTrades] = useState<Record<string, TradeInfo>>({});
+  const [positions, setPositions] = useState<Record<string, TradeInfo>>({});
   const [tradingLoading, setTradingLoading] = useState(false);
+
+  const loadPositions = useCallback(async () => {
+    try {
+      const response = await api.tradePositions();
+      const byCode: Record<string, TradeInfo> = {};
+      for (const position of response.positions || []) byCode[position.code] = position;
+      setPositions(byCode);
+    } catch {
+      setPositions({});
+    }
+  }, []);
 
   const loadTrades = useCallback(async (codes: string[]) => {
     if (codes.length === 0) return;
@@ -24,7 +38,8 @@ export function useTrade(): UseTradeReturn {
     } catch {
       setTrades({});
     }
-  }, []);
+    void loadPositions();
+  }, [loadPositions]);
 
   const handleBuy = useCallback((result: ScreenResult) => {
     const currentTrade = trades[result.code];
@@ -43,12 +58,17 @@ export function useTrade(): UseTradeReturn {
     if (!currentTrade || currentTrade.action !== 'buy') {
       return { canSell: false, reason: '未持有该股票' };
     }
+    // 数量来自 /api/trades/positions 的净股数，不用单笔成交数量冒充持仓。
+    const position = positions[result.code];
+    if (!position || !position.quantity_known || position.quantity <= 0) {
+      return { canSell: false, reason: '持仓数量未知，无法卖出' };
+    }
     const close = result.last?.Close || 0;
     if (close <= 0) {
       return { canSell: false, reason: '无法获取当前价格' };
     }
     return { canSell: true };
-  }, [trades]);
+  }, [trades, positions]);
 
   const confirmTrade = useCallback(async (
     result: ScreenResult,
@@ -57,6 +77,12 @@ export function useTrade(): UseTradeReturn {
     reason: string,
     quantity: number
   ): Promise<{ success: boolean; message: string }> => {
+    if (action === 'sell') {
+      const position = positions[result.code];
+      if (!position || !position.quantity_known || position.quantity <= 0) {
+        return { success: false, message: '持仓数量未知，无法卖出' };
+      }
+    }
     const close = result.last?.Close || 0;
     setTradingLoading(true);
     try {
@@ -76,9 +102,9 @@ export function useTrade(): UseTradeReturn {
         await loadTrades([result.code]);
         return { success: true, message: `买入成功 @ ${close.toFixed(2)}` };
       } else {
-        const currentTrade = trades[result.code];
-        const profit = ((close - currentTrade.price) / currentTrade.price * 100).toFixed(2);
-        const profitText = parseFloat(profit) >= 0 ? `+${profit}%` : `${profit}%`;
+        const position = positions[result.code];
+        const profitPct = position.average_cost > 0 ? (close - position.average_cost) / position.average_cost * 100 : null;
+        const profitText = profitPct === null ? '盈亏未知' : `${profitPct >= 0 ? '+' : ''}${profitPct.toFixed(2)}%`;
         await loadTrades([result.code]);
         return { success: true, message: `卖出成功 @ ${close.toFixed(2)} (${profitText})` };
       }
@@ -87,7 +113,7 @@ export function useTrade(): UseTradeReturn {
     } finally {
       setTradingLoading(false);
     }
-  }, [trades, loadTrades]);
+  }, [positions, loadTrades]);
 
-  return { trades, tradingLoading, loadTrades, handleBuy, handleSell, confirmTrade };
+  return { trades, positions, tradingLoading, loadTrades, handleBuy, handleSell, confirmTrade };
 }

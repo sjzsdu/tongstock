@@ -34,7 +34,8 @@ export interface PortfolioSummary {
 }
 
 export function positionMetrics(position: TradeInfo, quote?: QuoteItem): PositionMetrics {
-  const quantityKnown = positive(position.quantity) > 0;
+  // 后端显式标记未知时按未知处理；旧响应缺字段时退回按股数判断。
+  const quantityKnown = position.quantity_known !== false && positive(position.quantity) > 0;
   const quantity = quantityKnown ? position.quantity : 0;
   // 持仓成本用后端汇总的加权成本；历史记录没有该字段时回退到成交价。
   const costPrice = positive(position.average_cost ?? position.price);

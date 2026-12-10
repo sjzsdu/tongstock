@@ -48,7 +48,7 @@ export default function Screen() {
   // Hooks
   const { preloadCodesCache } = useCodesCache();
   const { stockList, setStockList, addCodes, removeCode, syncWatchlistDaily } = useWatchlist();
-  const { trades, tradingLoading, loadTrades, handleBuy, handleSell, confirmTrade } = useTrade();
+  const { trades, positions, tradingLoading, loadTrades, handleBuy, handleSell, confirmTrade } = useTrade();
   const {
     sourceTab,
     setSourceTab,
@@ -166,7 +166,9 @@ export default function Screen() {
     setCurrentTradeAction('sell');
     setCurrentTradeStock(result);
     setTradeReason('');
-    setTradeQuantity(trades[result.code]?.quantity || 100);
+    // 卖出默认股数取净持仓，不用单笔成交数量冒充持仓。
+    const position = positions[result.code];
+    setTradeQuantity(position?.quantity_known && position.quantity > 0 ? position.quantity : 100);
     setShowTradeModal(true);
   };
 
