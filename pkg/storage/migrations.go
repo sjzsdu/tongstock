@@ -29,8 +29,9 @@ CREATE TABLE IF NOT EXISTS watchlist (
 );
 CREATE TABLE IF NOT EXISTS trades (
 	id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
-	action TEXT NOT NULL, price REAL NOT NULL, signal TEXT NOT NULL DEFAULT '',
-	ktype TEXT NOT NULL DEFAULT 'day', reason TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
+	action TEXT NOT NULL, price REAL NOT NULL, quantity INTEGER NOT NULL DEFAULT 0,
+	signal TEXT NOT NULL DEFAULT '', ktype TEXT NOT NULL DEFAULT 'day',
+	reason TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS stockpool (
 	id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
@@ -1151,6 +1152,10 @@ CREATE INDEX IF NOT EXISTS idx_forward_observation_eval ON forward_observation_e
 CREATE TRIGGER IF NOT EXISTS trg_forward_observation_immutable BEFORE UPDATE ON forward_observation BEGIN SELECT RAISE(ABORT,'observation contract is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS trg_forward_observation_evaluation_immutable BEFORE UPDATE ON forward_observation_evaluation BEGIN SELECT RAISE(ABORT,'observation evaluations are append-only'); END;
 `},
+	{version: 29, name: "trade_quantity", sql: `SELECT 1;`, after: func(tx *sql.Tx) error {
+		// 历史成交没有股数，默认 0 表示未知；前端据此标注，不编造数量。
+		return ensureSQLiteColumn(tx, "trades", "quantity", `INTEGER NOT NULL DEFAULT 0`)
+	}},
 }
 
 // Migrate upgrades the SQLite database transactionally. Store constructors

@@ -183,7 +183,7 @@ func TestPortfolioClosedStoreErrorContract(t *testing.T) {
 	})
 	t.Run("trade create persistence failure", func(t *testing.T) {
 		assertLegacyErrorGolden(t,
-			doLegacyErrorRequest(t, router, http.MethodPost, "/api/trades", `{"code":"600000","action":"buy","price":10}`),
+			doLegacyErrorRequest(t, router, http.MethodPost, "/api/trades", `{"code":"600000","action":"buy","price":10,"quantity":100}`),
 			http.StatusInternalServerError)
 	})
 	t.Run("trade list failure", func(t *testing.T) {
@@ -231,7 +231,7 @@ func TestPortfolioNilTradingStoreErrorContract(t *testing.T) {
 
 	t.Run("trade create store not initialized", func(t *testing.T) {
 		assertLegacyErrorGolden(t,
-			doLegacyErrorRequest(t, router, http.MethodPost, "/api/trades", `{"code":"600000","action":"buy","price":10}`),
+			doLegacyErrorRequest(t, router, http.MethodPost, "/api/trades", `{"code":"600000","action":"buy","price":10,"quantity":100}`),
 			http.StatusInternalServerError)
 	})
 	t.Run("trade list store not initialized", func(t *testing.T) {

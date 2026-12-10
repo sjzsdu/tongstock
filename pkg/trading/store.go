@@ -1,6 +1,7 @@
 package trading
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -15,18 +16,22 @@ const (
 	TradeSell TradeAction = "sell"
 )
 
+const tradeColumns = `id, code, name, action, price, quantity, signal, ktype, reason, created_at`
+
 type Trade struct {
 	ID     int64       `json:"id"`
 	Code   string      `json:"code"`
 	Name   string      `json:"name"`
 	Action TradeAction `json:"action"`
 	Price  float64     `json:"price"`
-	// Quantity 持仓股数，由账本前向运行补全；交易记录本身不存储该字段。
-	Quantity  int       `json:"quantity"`
-	Signal    string    `json:"signal"`
-	Ktype     string    `json:"ktype"`
-	Reason    string    `json:"reason"`
-	CreatedAt time.Time `json:"created_at"`
+	// Quantity 为该笔成交股数；历史记录为 0，表示未知。
+	Quantity int `json:"quantity"`
+	// AverageCost 为持仓汇总后的买入加权成本，仅由 GetAllPositions 填充，不落库。
+	AverageCost float64   `json:"average_cost,omitempty"`
+	Signal      string    `json:"signal"`
+	Ktype       string    `json:"ktype"`
+	Reason      string    `json:"reason"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type Store struct {
@@ -50,25 +55,18 @@ func (s *Store) Create(trade Trade) (int64, error) {
 	case storage.Postgres:
 		var id int64
 		err := s.s.DB().QueryRow(`
-			INSERT INTO trades (code, name, action, price, signal, ktype, reason, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			INSERT INTO trades (code, name, action, price, quantity, signal, ktype, reason, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			RETURNING id
-		`, trade.Code, trade.Name, trade.Action, trade.Price, trade.Signal, trade.Ktype, trade.Reason, now).Scan(&id)
+		`, trade.Code, trade.Name, trade.Action, trade.Price, trade.Quantity,
+			trade.Signal, trade.Ktype, trade.Reason, now).Scan(&id)
 		return id, err
-	case storage.MySQL:
-		result, err := s.s.DB().Exec(`
-			INSERT INTO trades (code, name, action, price, signal, ktype, reason, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		`, trade.Code, trade.Name, trade.Action, trade.Price, trade.Signal, trade.Ktype, trade.Reason, now)
-		if err != nil {
-			return 0, err
-		}
-		return result.LastInsertId()
 	default:
 		result, err := s.s.DB().Exec(`
-			INSERT INTO trades (code, name, action, price, signal, ktype, reason, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		`, trade.Code, trade.Name, trade.Action, trade.Price, trade.Signal, trade.Ktype, trade.Reason, now)
+			INSERT INTO trades (code, name, action, price, quantity, signal, ktype, reason, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, trade.Code, trade.Name, trade.Action, trade.Price, trade.Quantity,
+			trade.Signal, trade.Ktype, trade.Reason, now)
 		if err != nil {
 			return 0, err
 		}
@@ -76,8 +74,19 @@ func (s *Store) Create(trade Trade) (int64, error) {
 	}
 }
 
+func scanTrade(rows *sql.Rows) (Trade, error) {
+	var t Trade
+	var createdAt int64
+	if err := rows.Scan(&t.ID, &t.Code, &t.Name, &t.Action, &t.Price, &t.Quantity,
+		&t.Signal, &t.Ktype, &t.Reason, &createdAt); err != nil {
+		return Trade{}, err
+	}
+	t.CreatedAt = time.Unix(createdAt, 0)
+	return t, nil
+}
+
 func (s *Store) GetAll() ([]Trade, error) {
-	rows, err := s.s.DB().Query(`SELECT id, code, name, action, price, signal, ktype, reason, created_at FROM trades ORDER BY created_at DESC`)
+	rows, err := s.s.DB().Query(`SELECT ` + tradeColumns + ` FROM trades ORDER BY created_at DESC, id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -85,19 +94,17 @@ func (s *Store) GetAll() ([]Trade, error) {
 
 	var trades []Trade
 	for rows.Next() {
-		var t Trade
-		var createdAt int64
-		if err := rows.Scan(&t.ID, &t.Code, &t.Name, &t.Action, &t.Price, &t.Signal, &t.Ktype, &t.Reason, &createdAt); err != nil {
+		t, err := scanTrade(rows)
+		if err != nil {
 			return nil, err
 		}
-		t.CreatedAt = time.Unix(createdAt, 0)
 		trades = append(trades, t)
 	}
 	return trades, rows.Err()
 }
 
 func (s *Store) GetByCode(code string) ([]Trade, error) {
-	rows, err := s.s.DB().Query(`SELECT id, code, name, action, price, signal, ktype, reason, created_at FROM trades WHERE code = ? ORDER BY created_at DESC`, code)
+	rows, err := s.s.DB().Query(`SELECT `+tradeColumns+` FROM trades WHERE code = ? ORDER BY created_at DESC, id DESC`, code)
 	if err != nil {
 		return nil, err
 	}
@@ -105,12 +112,10 @@ func (s *Store) GetByCode(code string) ([]Trade, error) {
 
 	var trades []Trade
 	for rows.Next() {
-		var t Trade
-		var createdAt int64
-		if err := rows.Scan(&t.ID, &t.Code, &t.Name, &t.Action, &t.Price, &t.Signal, &t.Ktype, &t.Reason, &createdAt); err != nil {
+		t, err := scanTrade(rows)
+		if err != nil {
 			return nil, err
 		}
-		t.CreatedAt = time.Unix(createdAt, 0)
 		trades = append(trades, t)
 	}
 	return trades, rows.Err()
@@ -133,7 +138,7 @@ func (s *Store) GetLatestByCodes(codes []string) (map[string]Trade, error) {
 		args[i] = code
 	}
 
-	query := fmt.Sprintf(`SELECT id, code, name, action, price, signal, ktype, reason, created_at FROM trades WHERE code IN (%s) ORDER BY created_at DESC`,
+	query := fmt.Sprintf(`SELECT `+tradeColumns+` FROM trades WHERE code IN (%s) ORDER BY created_at DESC, id DESC`,
 		strings.Join(placeholders, ","))
 
 	rows, err := s.s.DB().Query(query, args...)
@@ -144,12 +149,10 @@ func (s *Store) GetLatestByCodes(codes []string) (map[string]Trade, error) {
 
 	latest := make(map[string]Trade)
 	for rows.Next() {
-		var t Trade
-		var createdAt int64
-		if err := rows.Scan(&t.ID, &t.Code, &t.Name, &t.Action, &t.Price, &t.Signal, &t.Ktype, &t.Reason, &createdAt); err != nil {
+		t, err := scanTrade(rows)
+		if err != nil {
 			return nil, err
 		}
-		t.CreatedAt = time.Unix(createdAt, 0)
 		if _, exists := latest[t.Code]; !exists {
 			latest[t.Code] = t
 		}
@@ -179,28 +182,68 @@ func (s *Store) GetCurrentPosition(code string) (*Trade, error) {
 	return position, nil
 }
 
+// positionAggregate 按代码汇总用户自己的成交记录。
+// cost 为剩余股数对应的累计买入成本；数量未知的历史记录不参与金额计算。
+type positionAggregate struct {
+	trade    Trade
+	quantity int
+	cost     float64
+}
+
+// GetAllPositions 按代码汇总未平仓持仓：净股数 + 买入加权成本。
+// 数量来自 trades 表本身，不引用任何模拟账本；历史数量为 0 的记录保留但标记为未知。
 func (s *Store) GetAllPositions() ([]Trade, error) {
 	trades, err := s.GetAll()
 	if err != nil {
 		return nil, err
 	}
 
-	// GetAll returns trades ordered by created_at DESC (newest first).
-	// For position calculation we need chronological order (oldest first)
-	// so that sells correctly cancel prior buys.
-	positions := make(map[string]Trade)
+	// GetAll 按 created_at DESC 返回；按时间正序回放才能正确抵扣买入。
+	aggregates := make(map[string]*positionAggregate)
 	for i := len(trades) - 1; i >= 0; i-- {
 		t := trades[i]
-		if t.Action == TradeBuy {
-			positions[t.Code] = t
-		} else if t.Action == TradeSell {
-			delete(positions, t.Code)
+		agg, exists := aggregates[t.Code]
+		switch t.Action {
+		case TradeBuy:
+			if t.Quantity <= 0 {
+				// 历史记录没有股数：保留持仓展示，但数量与金额均未知。
+				if !exists {
+					aggregates[t.Code] = &positionAggregate{trade: t}
+				}
+				continue
+			}
+			if !exists {
+				agg = &positionAggregate{trade: t}
+				aggregates[t.Code] = agg
+			}
+			agg.quantity += t.Quantity
+			agg.cost += t.Price * float64(t.Quantity)
+			agg.trade = t // 展示用元信息取最近一笔买入
+		case TradeSell:
+			if !exists {
+				continue
+			}
+			// 历史卖出无股数时沿用旧口径：视为清仓。
+			if t.Quantity <= 0 || t.Quantity >= agg.quantity {
+				delete(aggregates, t.Code)
+				continue
+			}
+			if agg.quantity > 0 {
+				agg.cost *= float64(agg.quantity-t.Quantity) / float64(agg.quantity)
+			}
+			agg.quantity -= t.Quantity
 		}
 	}
 
-	result := make([]Trade, 0, len(positions))
-	for _, p := range positions {
-		result = append(result, p)
+	result := make([]Trade, 0, len(aggregates))
+	for _, agg := range aggregates {
+		trade := agg.trade
+		trade.Quantity = agg.quantity
+		trade.AverageCost = 0
+		if agg.quantity > 0 {
+			trade.AverageCost = agg.cost / float64(agg.quantity)
+		}
+		result = append(result, trade)
 	}
 	return result, nil
 }
