@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"github.com/gin-gonic/gin"
+	"github.com/sjzsdu/tongstock/internal/ledger"
 	"github.com/sjzsdu/tongstock/pkg/history"
 	"github.com/sjzsdu/tongstock/pkg/stockinfo"
 	"github.com/sjzsdu/tongstock/pkg/stockpool"
@@ -455,6 +456,24 @@ func (s *Server) handleTradeList(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"trades": trades})
 }
 
+// latestPositionQuantities 从账本前向运行中取每个代码最近一次已知的持仓数量。
+// runs 需按创建时间从新到旧排列（SignalLedger.ListRuns 的顺序），第一次命中的即为最新。
+func latestPositionQuantities(runs []*ledger.ForwardRun) map[string]int {
+	quantities := make(map[string]int)
+	for _, run := range runs {
+		if run == nil {
+			continue
+		}
+		for code, position := range run.Positions {
+			if _, known := quantities[code]; known || position.Quantity <= 0 {
+				continue
+			}
+			quantities[code] = position.Quantity
+		}
+	}
+	return quantities
+}
+
 func (s *Server) handleTradePositions(c *gin.Context) {
 	if s.tradingDB == nil {
 		code, message := statusError(http.StatusInternalServerError)
@@ -467,6 +486,16 @@ func (s *Server) handleTradePositions(c *gin.Context) {
 		code, message := statusError(http.StatusInternalServerError)
 		WriteError(c, http.StatusInternalServerError, code, message)
 		return
+	}
+
+	var quantities map[string]int
+	if s.ledger != nil {
+		quantities = latestPositionQuantities(s.ledger.ListRuns(0))
+	} else {
+		quantities = map[string]int{}
+	}
+	for i := range positions {
+		positions[i].Quantity = quantities[positions[i].Code]
 	}
 	c.JSON(http.StatusOK, gin.H{"positions": positions})
 }

@@ -16,15 +16,17 @@ const (
 )
 
 type Trade struct {
-	ID        int64       `json:"id"`
-	Code      string      `json:"code"`
-	Name      string      `json:"name"`
-	Action    TradeAction `json:"action"`
-	Price     float64     `json:"price"`
-	Signal    string      `json:"signal"`
-	Ktype     string      `json:"ktype"`
-	Reason    string      `json:"reason"`
-	CreatedAt time.Time   `json:"created_at"`
+	ID     int64       `json:"id"`
+	Code   string      `json:"code"`
+	Name   string      `json:"name"`
+	Action TradeAction `json:"action"`
+	Price  float64     `json:"price"`
+	// Quantity 持仓股数，由账本前向运行补全；交易记录本身不存储该字段。
+	Quantity  int       `json:"quantity"`
+	Signal    string    `json:"signal"`
+	Ktype     string    `json:"ktype"`
+	Reason    string    `json:"reason"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type Store struct {
