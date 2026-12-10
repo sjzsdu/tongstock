@@ -9,7 +9,7 @@ interface UseTradeReturn {
   loadTrades: (codes: string[]) => Promise<void>;
   handleBuy: (result: ScreenResult) => { canBuy: boolean; reason?: string };
   handleSell: (result: ScreenResult) => { canSell: boolean; reason?: string };
-  confirmTrade: (result: ScreenResult, action: 'buy' | 'sell', ktype: string, reason: string) => Promise<{ success: boolean; message: string }>;
+  confirmTrade: (result: ScreenResult, action: 'buy' | 'sell', ktype: string, reason: string, quantity: number) => Promise<{ success: boolean; message: string }>;
 }
 
 export function useTrade(): UseTradeReturn {
@@ -54,7 +54,8 @@ export function useTrade(): UseTradeReturn {
     result: ScreenResult,
     action: 'buy' | 'sell',
     ktype: string,
-    reason: string
+    reason: string,
+    quantity: number
   ): Promise<{ success: boolean; message: string }> => {
     const close = result.last?.Close || 0;
     setTradingLoading(true);
@@ -65,6 +66,7 @@ export function useTrade(): UseTradeReturn {
         name: result.name || '',
         action,
         price: close,
+        quantity,
         signal: signalStr,
         ktype,
         reason,
