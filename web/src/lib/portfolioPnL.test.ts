@@ -3,7 +3,7 @@ import { positionMetrics, portfolioSummary } from './portfolioPnL';
 import type { TradeInfo } from '../api/client';
 import type { QuoteItem } from '../types/api';
 
-function position(code: string, quantity: number, price: number): TradeInfo {
+function position(code: string, quantity: number, price: number, averageCost = price): TradeInfo {
   return {
     id: 1,
     code,
@@ -11,6 +11,7 @@ function position(code: string, quantity: number, price: number): TradeInfo {
     action: 'buy',
     price,
     quantity,
+    average_cost: averageCost,
     signal: '',
     ktype: 'day',
     reason: '',
@@ -54,6 +55,7 @@ describe('portfolioSummary', () => {
     expect(summary.totalProfit).toBeCloseTo(4528, 2);
     expect(summary.totalProfitPct).toBeCloseTo(5.49, 2);
     expect(summary.noQuoteCount).toBe(1);
+    expect(summary.unknownQuantityCount).toBe(0);
   });
 
   it('空仓不产生 NaN / Infinity', () => {
@@ -65,8 +67,17 @@ describe('portfolioSummary', () => {
     expect(summary.totalProfitPct).toBe(0);
   });
 
-  it('数量缺失或成本价非法时不产生 NaN / Infinity', () => {
-    const broken = [position('600000', 0, 0), position('000001', -5, 10)];
+  it('数量未知时显式计数，不静默按 0 参与统计', () => {
+    const unknown = [position('600000', 0, 32.10, 32.10)];
+    const summary = portfolioSummary(unknown, { '600000': quote('600000', 37.94) });
+    expect(summary.unknownQuantityCount).toBe(1);
+    expect(summary.totalCost).toBe(0);
+    expect(summary.totalProfit).toBe(0);
+    expect(summary.totalProfitPct).toBe(0);
+  });
+
+  it('非法价格不产生 NaN / Infinity', () => {
+    const broken = [position('600000', 100, 0, 0), position('000001', -5, 10, 10)];
     const summary = portfolioSummary(broken, { '600000': quote('600000', 12) });
     expect(summary.totalCost).toBe(0);
     expect(Number.isFinite(summary.currentValue)).toBe(true);
@@ -91,5 +102,21 @@ describe('positionMetrics', () => {
     expect(metrics.marketValue).toBeCloseTo(45528, 2);
     expect(metrics.profit).toBeCloseTo(7008, 2);
     expect(metrics.profitPct).toBeCloseTo(18.19, 2);
+  });
+
+  it('成本用加权成本而不是最近一笔成交价', () => {
+    const metrics = positionMetrics(position('600000', 2000, 40, 35), quote('600000', 42));
+    expect(metrics.costPrice).toBe(35);
+    expect(metrics.cost).toBeCloseTo(70000, 2);
+    expect(metrics.marketValue).toBeCloseTo(84000, 2);
+    expect(metrics.profit).toBeCloseTo(14000, 2);
+  });
+
+  it('数量未知但有行情时，盈亏金额为空而非 0', () => {
+    const metrics = positionMetrics(position('600000', 0, 32.10), quote('600000', 37.94));
+    expect(metrics.quantityKnown).toBe(false);
+    expect(metrics.hasQuote).toBe(true);
+    expect(metrics.cost).toBe(0);
+    expect(metrics.profit).toBeNull();
   });
 });

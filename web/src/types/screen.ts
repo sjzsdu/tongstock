@@ -20,6 +20,7 @@ export interface TradeInfo {
   action: 'buy' | 'sell';
   price: number;
   quantity: number;
+  average_cost: number;
   signal: string;
   ktype: string;
   reason: string;

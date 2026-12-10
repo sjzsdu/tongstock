@@ -473,7 +473,7 @@ export const api = {
   stockCompare: (code: string) =>
     fetchJSON<StockCompareResponse>(`/api/stock/compare?code=${code}`),
 
-  tradeCreate: (data: { code: string; name?: string; action: 'buy' | 'sell'; price: number; signal?: string; ktype?: string; reason?: string }) =>
+  tradeCreate: (data: { code: string; name?: string; action: 'buy' | 'sell'; price: number; quantity: number; signal?: string; ktype?: string; reason?: string }) =>
     fetchJSON<{ id: number; code: string; action: string }>('/api/trades', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -1040,6 +1040,7 @@ export interface TradeInfo {
   action: 'buy' | 'sell';
   price: number;
   quantity: number;
+  average_cost: number;
   signal: string;
   ktype: string;
   reason: string;
