@@ -120,8 +120,12 @@ window.MOCK = {
         { label: '买入', value: '2', tone: 'buy' },
         { label: '观察', value: '4', tone: 'watch' },
         { label: '名额已满降级', value: '1', tone: 'warning' },
-        { label: '回避 / 数据不足', value: '7', tone: 'neutral' },
-        { label: '候选总数', value: '14', tone: 'neutral' },
+      ],
+      runDetails: [
+        { label: '候选总数', value: '14' },
+        { label: '扫描股票', value: '5,214' },
+        { label: '可用方法', value: '4' },
+        { label: '快照', value: 'snap-20261209-4f2a' },
       ],
       groups: [
         {
@@ -153,8 +157,13 @@ window.MOCK = {
       stats: [
         { label: '买入', value: '0', tone: 'buy' },
         { label: '观察', value: '0', tone: 'watch' },
-        { label: '回避 / 数据不足', value: '0', tone: 'neutral' },
-        { label: '候选总数', value: '0', tone: 'neutral' },
+        { label: '名额已满降级', value: '0', tone: 'warning' },
+      ],
+      runDetails: [
+        { label: '候选总数', value: '0' },
+        { label: '扫描股票', value: '5,214' },
+        { label: '可用方法', value: '4' },
+        { label: '快照', value: 'snap-20261209-4f2a' },
       ],
       blocked: {
         label: '本次筛选没有产生候选：数据不足（512 条）',

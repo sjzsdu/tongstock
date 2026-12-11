@@ -268,7 +268,13 @@
         <div class="small muted">${esc(s.label)}</div>
         <div class="num" style="font-size:20px;font-weight:600">${esc(s.value)}</div>
       </div>`).join('')}
-    </div></div>`;
+    </div></div>
+    <details class="details"><summary>运行详情</summary><div class="body">
+      ${(d.runDetails || []).map((r) => `<div>
+        <div class="tiny dim">${esc(r.label)}</div>
+        <div class="num small">${esc(r.value)}</div>
+      </div>`).join('')}
+    </div></details>`;
 
     const exclusions = `<div class="card">
       <div class="card-head"><h2>未入选记录（${d.exclusions.reduce((n, e) => n + e.count, 0)}）</h2></div>
@@ -291,8 +297,7 @@
     }
 
     return `${head}${stats}
-      ${alertBlock({ tone: 'info', title: '按方法分组：每个方法本次最多 2 只买入候选',
-        desc: '每组只列出该方法的买入名额归属与它截断降级的项；同一只票被多个方法保留时会各出现一次。' })}
+      ${alertBlock({ tone: 'info', title: `按方法分组：每个方法本次最多 2 只买入候选 · 共 ${d.groups.reduce((n, g) => n + g.kept.length, 0)} 只、来自 ${d.groups.length} 个方法` })}
       ${d.groups.map((g) => `
         <div class="card">
           <div class="card-head">

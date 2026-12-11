@@ -334,3 +334,25 @@ body.narrow .table .explain { max-width: 220px; }
   .hero-search .btn { width: 100%; justify-content: center; }
   .switcher { max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; border-radius: 16px; }
 }
+
+/* ---------- 折叠的运行详情（第 2 步） ---------- */
+details.details {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+details.details summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 10px 16px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+details.details summary::-webkit-details-marker { display: none; }
+details.details summary::before { content: "▸ "; color: var(--primary); }
+details.details[open] summary::before { content: "▾ "; }
+details.details .body {
+  display: flex; flex-wrap: wrap; gap: 28px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--border);
+}

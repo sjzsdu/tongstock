@@ -65,7 +65,23 @@ CSS 侧通过 `main.tsx:22-24` 注入 `--price-up` / `--price-down` / `--price-f
 | 卖出/危险 | 「卖出」按钮 `danger` | `web/src/pages/Portfolio.tsx:191-193` |
 | 错误/阻断 | 系统状态 `blocked`、`Alert type="error"` | `SystemHealthPanel.tsx:9` |
 
-在「买入红、卖出也红」的页面里，红色不指示方向，只指示「与钱有关」。详见 `design/60-decisions/ADR-0001-semantic-color-layers.md`。
+在「买入红、卖出也红」的页面里，红色不指示方向，只指示「与钱有关」。详见 `design/60-decisions/ADR-0001-semantic-color-layer.md`。
+
+### 1.5 新增动作色与状态色（ADR-0001 已批准，第 2 步落地）
+
+| Token | 值 | 用途 |
+|---|---|---|
+| `--action-buy` | `#1677ff` | 买入标签实心，文字 `#fff` |
+| `--action-watch` | `#f59e0b` | 观察标签描边 |
+| `--action-avoid` | `#94a3b8` | 回避标签描边 |
+| `--action-insufficient` | `#64748b` | 数据不足虚线描边 |
+| `--action-downgrade` | `#f59e0b` | 名额已满降级，带信息图标 |
+| `--status-ok` | `#22c55e` | 正常 / 新鲜 |
+| `--status-attention` | `#f59e0b` | 关注 / 滞后 |
+| `--status-blocked` | `#ef4444` | 阻断 / 失败 |
+| `--status-neutral` | `#94a3b8` | 无数据 / 关闭 |
+
+规则：`--price-up` 只用于涨跌与盈亏；危险操作靠按钮形态 + 确认框，不用红色标签表达。
 
 ---
 
@@ -228,7 +244,7 @@ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 | 间距 token | 页面留白靠个案决定 | 未定义 |
 | 字阶 token | 17 种字号，层级不稳定 | 未定义 |
 | z-index 分层 | 全屏视图被进度条覆盖 | 未定义 |
-| 状态色与行情色分离 | 红色四义 | 待决策（ADR-0001） |
+| 状态色与行情色分离 | 红色四义 | ADR-0001 已批准，第 2 步落地 |
 | `prefers-reduced-motion` | 无限动画不可关闭 | 未实现 |
 | 中文回退字体 | 跨平台字重/字宽漂移 | 未定义 |
 | 暗色单一主题 | 强光环境可用性 | 未定义（多数财经工具需要浅色） |
