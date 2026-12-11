@@ -554,6 +554,25 @@
           "summary"
         ]
       },
+      "ObservationMethodSummary": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "concluded_complete": {
+            "type": "integer"
+          },
+          "hit_complete": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "concluded_complete",
+          "hit_complete"
+        ]
+      },
       "ForwardObservationCreate": {
         "type": "object",
         "properties": {
@@ -6290,6 +6309,51 @@
             "$ref": "#/components/responses/Error"
           },
           "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/forward/observations/method-summary": {
+      "get": {
+        "operationId": "getApiForwardObservationsMethodSummary",
+        "summary": "某方法最近 N 次走势验证的命中率概览",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "method_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "最近样本数与已完成窗口的命中统计",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationMethodSummary"
+                }
+              }
+            }
+          },
+          "400": {
             "$ref": "#/components/responses/Error"
           },
           "500": {

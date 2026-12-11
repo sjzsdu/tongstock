@@ -23,6 +23,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { api, type SelectionCandidate, type SelectionRun } from '../api/client';
 import DecisionEmpty from '../components/DecisionEmpty';
 import ObservationCreateButton from '../components/ObservationCreateButton';
+import ReviewSummary from '../components/ReviewSummary';
 import { formatDateTime } from '../lib/datetime';
 import { evidenceLevel, exclusionReasonLabel, formatPercent } from '../lib/methodPresentation';
 import {
@@ -151,6 +152,15 @@ export default function SelectionResult() {
   );
   const flat = useMemo(() => (run ? flatViewNote(run) : undefined), [run]);
   const truncatedCount = useMemo(() => candidates.filter(isTruncatedDowngrade).length, [candidates]);
+  // 复盘区取本次运行的方法：单方法运行用指定方法，多方法用首个候选的触发方法。
+  const reviewMethod = useMemo(() => {
+    const triggers = candidates.flatMap((c) => c.triggers ?? []);
+    const requestedID = run?.requested_method_ids?.length === 1 ? run.requested_method_ids[0] : undefined;
+    const trigger = requestedID ? triggers.find((t) => t.method_id === requestedID) : triggers[0];
+    return trigger?.method_id
+      ? { id: trigger.method_id, name: trigger.method_name || trigger.method_id }
+      : undefined;
+  }, [candidates, run]);
 
   const stats = useMemo(() => {
     const counts: Record<string, number> = { ...(run?.action_counts ?? {}) };
@@ -316,7 +326,7 @@ export default function SelectionResult() {
           </Text>
         ),
       },
-      {title:'走势验证',key:'observation',width:135,render:(_,c) => run && <ObservationCreateButton runID={run.id} candidate={c} defaultMethodID={groupMethodId} />},
+      {title:'走势验证',key:'observation',width:135,render:(_,c) => run && <ObservationCreateButton runID={run.id} candidate={c} defaultMethodID={groupMethodId} label="跟踪这只" link />},
       {
         title: '操作',
         key: 'watch',
@@ -715,6 +725,10 @@ export default function SelectionResult() {
           />
         )}
       </Card>
+
+      {reviewMethod && (
+        <ReviewSummary methodID={reviewMethod.id} methodName={reviewMethod.name} limit={30} />
+      )}
 
       <Text type="secondary" style={{ fontSize: 12 }}>
         触发事实是方法规则在该快照上的机器判定，历史胜率不代表未来收益，结果不是投资建议。

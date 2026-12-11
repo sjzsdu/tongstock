@@ -331,3 +331,68 @@ func TestObservationOutcomeBasisConsistency(t *testing.T) {
 		t.Fatalf("close_lte comparator should evaluate: %+v", result)
 	}
 }
+
+func TestObservationMethodSummaryFiltersMethodAndRecentLimit(t *testing.T) {
+	store, err := storage.New(storage.Config{Driver: "sqlite3", DSN: filepath.Join(t.TempDir(), "method-summary.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err = store.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	f := &marketsnapshot.FeatureSnapshot{ID: "f", MarketSnapshotID: "m", SnapshotDate: "2026-11-02", Status: marketsnapshot.StatusReady, LeakChecked: true, FeatureIDs: []string{"close"}, Values: map[string]map[string]float64{
+		"600000": {"close": 10}, "600001": {"close": 10}, "600002": {"close": 10},
+	}}
+	f.ContentHash, _ = marketsnapshot.ComputeFeatureContentHash(f)
+	c := observationFixture()
+	method := &methodregistry.Method{Versions: []methodregistry.MethodVersion{
+		{ID: "v-a", Method: &methods.CompiledMethod{Outcome: c.Outcome}},
+		{ID: "v-b", Method: &methods.CompiledMethod{Outcome: c.Outcome}},
+	}}
+	run := &selection.Run{ID: "r", SnapshotID: "m", FeatureSnapshotID: "f", SnapshotDate: f.SnapshotDate, Candidates: []selection.Candidate{
+		{Code: "600000", Triggers: []selection.Trigger{{MethodID: "method-a", MethodVersionID: "v-a", MethodName: "方法A"}}},
+		{Code: "600002", Triggers: []selection.Trigger{{MethodID: "method-a", MethodVersionID: "v-a", MethodName: "方法A"}}},
+		{Code: "600001", Triggers: []selection.Trigger{{MethodID: "method-b", MethodVersionID: "v-b", MethodName: "方法B"}}},
+	}}
+	service, _ := NewObservationService(store, observationRunFixture{run}, observationMethodFixture{method}, observationFeatureFixture{f})
+	service.now = func() time.Time { return observationTime("2026-11-05 16:00") }
+	for _, code := range []string{"600000", "600001", "600002"} {
+		for _, bar := range observationBars() {
+			if _, err = store.DB().Exec(`INSERT INTO kline(code,ktype,date,open,high,low,close,volume,amount)VALUES(?,9,?,?,?,?,?,?,1)`, code, compactObservationDate(bar.Date), bar.Open, bar.High, bar.Low, bar.Close, bar.Volume); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err = store.DB().Exec(`INSERT INTO cache(bucket,key,value,created_at,expires_at)VALUES('xdxr',?,'[]',?,0)`, code, service.now().Unix()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ code, methodID string }{{"600000", "method-a"}, {"600002", "method-a"}, {"600001", "method-b"}} {
+		if _, err = service.Create(context.Background(), "r", tc.code, tc.methodID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err = service.Refresh(context.Background(), "", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	a, err := service.MethodSummary(context.Background(), "method-a", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a["total"] != 2 || a["concluded_complete"] != 2 || a["hit_complete"] != 2 {
+		t.Fatalf("method-a summary %+v", a)
+	}
+	b, err := service.MethodSummary(context.Background(), "method-b", 30)
+	if err != nil || b["total"] != 1 || b["hit_complete"] != 1 {
+		t.Fatalf("method-b summary %+v %v", b, err)
+	}
+	limited, err := service.MethodSummary(context.Background(), "method-a", 1)
+	if err != nil || limited["total"] != 1 || limited["concluded_complete"] != 1 {
+		t.Fatalf("recent limit must cap sample size %+v %v", limited, err)
+	}
+	missing, err := service.MethodSummary(context.Background(), "no-such-method", 30)
+	if err != nil || missing["total"] != 0 || missing["concluded_complete"] != 0 {
+		t.Fatalf("unknown method must be empty, not 0%% %+v %v", missing, err)
+	}
+}
