@@ -196,6 +196,11 @@ body {
   border-color: var(--status-neutral);
   color: var(--status-neutral);
 }
+.status-tag-info.ant-tag {
+  background: transparent;
+  border-color: var(--status-info);
+  color: var(--status-info);
+}
 
 /* 统计数字沿用动作色，不再用 antd 预设红/橙硬编码 */
 .stat-action-buy .ant-statistic-content {
@@ -223,7 +228,7 @@ body {
   right: 0;
   height: 3px;
   z-index: 2000;
-  background: linear-gradient(90deg, #1677ff 0%, #4c9aff 50%, #1677ff 100%);
+  background: linear-gradient(90deg, var(--status-info) 0%, #4c9aff 50%, var(--status-info) 100%);
   background-size: 50% 100%;
   animation: revalidate-slide 1.2s linear infinite;
 }
@@ -328,7 +333,7 @@ body {
 .markdown-body h1 {
   font-size: 15px;
   padding-left: 8px;
-  border-left: 3px solid #1677ff;
+  border-left: 3px solid var(--status-info);
 }
 .markdown-body h2 {
   font-size: 14.5px;
