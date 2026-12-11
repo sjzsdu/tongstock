@@ -9,6 +9,7 @@ import ChartToolbar from '../../components/charts/ChartToolbar';
 import StockCompareView from '../../components/StockCompareView';
 import AgentChatPanel from '../../components/AgentChatPanel';
 import ParadigmResultDrawer from '../../components/ParadigmResultDrawer';
+import DecisionEmpty from '../../components/DecisionEmpty';
 import { StockInfoHeader } from '../../components/stock/StockInfoHeader';
 import { StockStatistics } from '../../components/stock/StockStatistics';
 import { SignalTabContent } from '../../components/stock/SignalTabContent';
@@ -232,24 +233,17 @@ export default function StockDetail() {
         )}
 
         {!showInitialLoading && !showTabs && (
-          <Card>
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={
-                <Space direction="vertical" size={4}>
-                  <Typography.Text strong>
-                    {detailStatus === 'not_found' ? '未找到该股票' : '该股票暂无可展示的数据'}
-                  </Typography.Text>
-                  <Typography.Text type="secondary">{detailError || '请重新搜索并选择一个有效的股票。'}</Typography.Text>
-                </Space>
-              }
-            >
-              <Space>
-                <Button type="primary" onClick={() => navigate('/stock/choose')}>重新搜索</Button>
-                <Button onClick={() => navigate('/')}>返回首页</Button>
-              </Space>
-            </Empty>
-          </Card>
+          <DecisionEmpty
+            // 「未找到 / 暂无数据」不是合法的无候选结果，用 attention 而不是绿色；
+            // 原始错误文案仍作为证据展示，不会被空态吞掉。
+            tone="attention"
+            title={detailStatus === 'not_found' ? '未找到该股票' : '该股票暂无可展示的数据'}
+            description={detailError || '请重新搜索并选择一个有效的股票。'}
+            actions={[
+              { label: '重新搜索', primary: true, onClick: () => navigate('/stock/choose') },
+              { label: '返回首页', onClick: () => navigate('/') },
+            ]}
+          />
         )}
 
         {showTabs && (
