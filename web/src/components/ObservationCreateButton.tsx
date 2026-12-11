@@ -8,9 +8,11 @@ interface Props {
   candidate: SelectionCandidate;
   defaultMethodID?: string;
   methodCards?: Record<string, MethodCard>;
+  label?: string;
+  link?: boolean;
 }
 
-export default function ObservationCreateButton({ runID, candidate, defaultMethodID, methodCards }: Props) {
+export default function ObservationCreateButton({ runID, candidate, defaultMethodID, methodCards, label = '加入走势验证', link = false }: Props) {
   const [open, setOpen] = useState(false);
   const [methodID, setMethodID] = useState(defaultMethodID || candidate.triggers[0]?.method_id);
   const [busy, setBusy] = useState(false);
@@ -36,8 +38,14 @@ export default function ObservationCreateButton({ runID, candidate, defaultMetho
 
   return (
     <>
-      <Button size="small" disabled={!runID || !eligible.length || targetMissing} onClick={() => setOpen(true)}>
-        加入走势验证
+      <Button
+        size="small"
+        type={link ? 'link' : undefined}
+        aria-label={`${label} ${candidate.code}`}
+        disabled={!runID || !eligible.length || targetMissing}
+        onClick={() => setOpen(true)}
+      >
+        {label}
       </Button>
       <Modal
         cancelText="取消"
