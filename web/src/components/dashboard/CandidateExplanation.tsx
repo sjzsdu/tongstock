@@ -93,7 +93,7 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
                 <div><Text type="secondary" style={TINY}>非胜率</Text></div>
               </Col>
             </Row>
-            <Paragraph ellipsis={{ rows: 2, tooltip: explanation }} style={{ margin: 0 }}>{explanation}</Paragraph>
+            <Paragraph tabIndex={0} ellipsis={{ rows: 2, tooltip: explanation }} style={{ margin: 0 }}>{explanation}</Paragraph>
             <Row gutter={[16, 4]}>
               <Col xs={24} md={14}>
                 <Space direction="vertical" size={2} style={{ display: 'flex' }}>

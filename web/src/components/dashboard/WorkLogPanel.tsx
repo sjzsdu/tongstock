@@ -1,12 +1,13 @@
 import { Card, Col, Row, Space, Statistic, Typography } from 'antd';
 import type { DashboardWorkLog } from '../../api/client';
+import { STATUS_COLOR } from '../../lib/palette';
 
 const { Text } = Typography;
 
 const TONE_COLOR: Record<string, string> = {
   neutral: '#1677ff',
-  positive: '#52c41a',
-  warning: '#faad14',
+  positive: STATUS_COLOR.ok,
+  warning: STATUS_COLOR.attention,
 };
 
 /**

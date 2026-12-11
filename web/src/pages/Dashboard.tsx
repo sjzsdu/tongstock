@@ -16,7 +16,11 @@ import {
   message,
 } from 'antd';
 import {
+  CloudSyncOutlined,
   DashboardOutlined,
+  ExperimentOutlined,
+  FileSearchOutlined,
+  PlayCircleOutlined,
   RadarChartOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
@@ -27,15 +31,16 @@ import {
 } from '@ant-design/icons';
 import {
   api,
+  type ActionKind,
   type DashboardAction,
-  type DashboardHealth,
   type DashboardToday,
   type MethodSeedResult,
   type PositionDecisionRun,
 } from '../api/client';
 import SystemHealthPanel from '../components/dashboard/SystemHealthPanel';
 import WorkLogPanel from '../components/dashboard/WorkLogPanel';
-import EmptyStatePanel, { ExclusionBreakdown } from '../components/dashboard/EmptyStatePanel';
+import { ExclusionBreakdown } from '../components/dashboard/EmptyStatePanel';
+import DecisionEmpty from '../components/DecisionEmpty';
 import OnboardingWizard from '../components/dashboard/OnboardingWizard';
 import MethodMechanismDiagram from '../components/dashboard/MethodMechanismDiagram';
 import PageLoading from '../components/PageLoading';
@@ -43,23 +48,23 @@ import CandidateExplanation from '../components/dashboard/CandidateExplanation';
 import DecisionSummary from '../components/dashboard/DecisionSummary';
 import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
 import { resolveSearchAction, SEARCH_HINT } from '../lib/dashboardSearch';
+import { STATUS_COLOR } from '../lib/palette';
+import { OVERALL_LABEL } from '../lib/systemStatus';
 
 const { Text, Title } = Typography;
+
+/** 后端动作类型的图标，空态按钮复用。 */
+const ACTION_ICON: Record<ActionKind, React.ReactNode> = {
+  sync: <CloudSyncOutlined />,
+  seed_methods: <SafetyCertificateOutlined />,
+  run_selection: <PlayCircleOutlined />,
+  view_exclusions: <FileSearchOutlined />,
+  research: <ExperimentOutlined />,
+};
 
 const ONBOARDING_KEY = 'tongstock.onboarding.done';
 const MARKET_SYNC_DATE_KEY = 'tongstock.market.sync.date';
 const MARKET_REBUILD_DATE_KEY = 'tongstock.market.rebuild.date';
-
-const SYSTEM_STATUS_LABEL: Record<DashboardHealth['overall'], string> = {
-  ok: '系统正常',
-  attention: '需要关注',
-  blocked: '存在阻断',
-};
-const SYSTEM_STATUS_COLOR: Record<DashboardHealth['overall'], string> = {
-  ok: '#52c41a',
-  attention: '#faad14',
-  blocked: '#ff4d4f',
-};
 
 let marketSyncPromise: Promise<Awaited<ReturnType<typeof api.syncDaily>> | null> | null = null;
 let marketRebuildPromise: Promise<Awaited<ReturnType<typeof api.onboardingRun>>> | null = null;
@@ -214,7 +219,8 @@ export default function Dashboard() {
 
   const searchAction = resolveSearchAction(question);
   const flatAnswer = answer.replace(/\s+/g, ' ').trim();
-  const answerSummary = flatAnswer.length > 72 ? `${flatAnswer.slice(0, 72)}…` : flatAnswer;
+  const answerTruncated = flatAnswer.length > 72;
+  const answerSummary = answerTruncated ? `${flatAnswer.slice(0, 72)}…` : flatAnswer;
 
   const refreshDashboardData = useCallback(async () => {
     const [todayResult, positionsResult, namesResult] = await Promise.allSettled([
@@ -410,14 +416,16 @@ export default function Dashboard() {
                   <Text strong>AI 研究结果</Text>
                 </Space>
                 <Text type={answerExpanded ? undefined : 'secondary'}>{answerExpanded ? answer : answerSummary}</Text>
-                <Button
-                  type="link"
-                  size="small"
-                  style={{ alignSelf: 'flex-start', paddingLeft: 0 }}
-                  onClick={() => setAnswerExpanded((v) => !v)}
-                >
-                  {answerExpanded ? '收起全文' : '展开全文'}
-                </Button>
+                {answerTruncated && (
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ alignSelf: 'flex-start', paddingLeft: 0 }}
+                    onClick={() => setAnswerExpanded((v) => !v)}
+                  >
+                    {answerExpanded ? '收起全文' : '展开全文'}
+                  </Button>
+                )}
               </Space>
             </Card>
           )}
@@ -455,8 +463,28 @@ export default function Dashboard() {
 
           {seedResult && <SeedResultAlert result={seedResult} onDismiss={() => setSeedResult(undefined)} />}
 
-          {/* 3・今日候选；空态替换候选区，不与候选卡并排 */}
-          {hasCandidates ? (
+          {/* 3・今日候选；无候选时由统一空态 DecisionEmpty 占据该位置，不与候选卡并排 */}
+          {!hasCandidates ? (
+            <DecisionEmpty
+              reason={today.empty_state.reason}
+              title={today.empty_state.title}
+              description={today.empty_state.message}
+              detail={
+                showExclusions && selection ? (
+                  <ExclusionBreakdown counts={selection.exclusion_counts} samples={selection.sample_exclusions} />
+                ) : undefined
+              }
+              actions={today.empty_state.actions.map((action, idx) => ({
+                key: `${action.kind}-${idx}`,
+                label: action.label,
+                icon: ACTION_ICON[action.kind],
+                primary: action.primary,
+                loading: busy === action.kind,
+                disabled: Boolean(busy) && busy !== action.kind,
+                onClick: () => void handleAction(action),
+              }))}
+            />
+          ) : selection ? (
             <Card
               title={`今日候选 · ${selection?.snapshot_date}`}
               extra={
@@ -482,23 +510,13 @@ export default function Dashboard() {
               }
             >
               <CandidateExplanation
-                selectionRunID={selection?.run_id}
+                selectionRunID={selection.run_id}
                 candidates={candidates}
                 stockNames={stockNames}
                 onStock={(code) => navigate(`/stock/${code}`)}
               />
             </Card>
-          ) : (
-            <EmptyStatePanel
-              empty={today.empty_state}
-              busyKind={busy}
-              onAction={(a) => void handleAction(a)}
-            />
-          )}
-
-          {showExclusions && selection && (
-            <ExclusionBreakdown counts={selection.exclusion_counts} samples={selection.sample_exclusions} />
-          )}
+          ) : null}
 
           {/* 4・持仓卖出判断 */}
           {degraded.includes('持仓判断') ? (
@@ -516,7 +534,7 @@ export default function Dashboard() {
               title="持仓卖出判断"
               extra={
                 <Space>
-                  {urgent.length > 0 && <Tag color="red">{urgent.length} 个需处理</Tag>}
+                  {urgent.length > 0 && <Tag className="status-tag-attention">{urgent.length} 个需处理</Tag>}
                   <Button onClick={() => navigate('/portfolio')}>查看持仓</Button>
                 </Space>
               }
@@ -532,7 +550,8 @@ export default function Dashboard() {
                           <b>
                             {d.code} {d.name}
                           </b>
-                          <Tag color={d.action === 'exit' ? 'red' : d.action === 'reduce' ? 'orange' : 'blue'}>
+                          {/* 卖出/减仓是「需处理」的状态，用橙色描边；红色只留给涨跌与 danger 按钮 */}
+                          <Tag className={d.action === 'exit' || d.action === 'reduce' ? 'status-tag-attention' : 'status-tag-neutral'}>
                             {d.action}
                           </Tag>
                           {d.inferred && <Tag>推断依据</Tag>}
@@ -563,16 +582,16 @@ export default function Dashboard() {
                         width: 8,
                         height: 8,
                         borderRadius: '50%',
-                        background: SYSTEM_STATUS_COLOR[today.health.overall],
+                        background: STATUS_COLOR[today.health.overall],
                       }}
                     />
                     <Text strong>系统状态</Text>
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      {SYSTEM_STATUS_LABEL[today.health.overall]} · 展开查看数据新鲜度、方法与持仓信号
+                      {OVERALL_LABEL[today.health.overall]} · 展开查看数据新鲜度、方法与持仓信号
                     </Text>
                   </Space>
                 ),
-                children: <SystemHealthPanel health={today.health} data={today.data} asOf={today.as_of} />,
+                children: <SystemHealthPanel health={today.health} data={today.data} asOf={today.as_of} embedded />,
               },
             ]}
           />

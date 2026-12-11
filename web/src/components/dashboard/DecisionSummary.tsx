@@ -21,7 +21,9 @@ export default function DecisionSummary({
   urgentCount: number;
 }) {
   const { data, methods, selection } = today;
-  const methodCount = selection?.eligible_methods ?? methods.verified;
+  // 有选股运行时显示本轮「通过资格方法」；没有运行只能如实显示「已验证方法」，不混用语义。
+  const methodCount = selection ? selection.eligible_methods : methods.verified;
+  const methodLabel = selection ? '通过资格方法' : '已验证方法';
   const dataDate = data.latest_kline_date || today.as_of || '暂无';
 
   return (
@@ -42,7 +44,7 @@ export default function DecisionSummary({
         </Col>
         <Col>
           <Space direction="vertical" size={0}>
-            <Text type="secondary" style={LABEL_STYLE}>通过资格方法</Text>
+            <Text type="secondary" style={LABEL_STYLE}>{methodLabel}</Text>
             <Space align="baseline" size={6}>
               <Text strong style={NUMBER_STYLE} data-testid="summary-methods">{methodCount}</Text>
               <Text type="secondary">个</Text>

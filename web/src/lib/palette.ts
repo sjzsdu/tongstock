@@ -12,6 +12,26 @@ export const PRICE_PALETTE = {
   prevClose: '#f59e0b',
 } as const;
 
+// 动作色（ADR-0001 层 2）：「系统建议你做什么」，与涨跌无关。
+// 买入蓝实心 / 观察橙描边 / 回避灰描边 / 数据不足灰虚线 / 名额已满降级橙描边。
+// 禁止借用 PRICE_PALETTE.up 表达买入或卖出。
+export const ACTION_COLOR = {
+  buy: '#1677ff',
+  watch: '#f59e0b',
+  avoid: '#94a3b8',
+  insufficient: '#64748b',
+  downgrade: '#f59e0b',
+} as const;
+
+// 状态色（ADR-0001 层 3）：系统 / 数据健康，不与钱相关。
+// 与主题 token 一致（colorSuccess / colorWarning / colorError）。
+export const STATUS_COLOR = {
+  ok: '#22c55e',
+  attention: '#f59e0b',
+  blocked: '#ef4444',
+  neutral: '#94a3b8',
+} as const;
+
 /** 按涨跌值取价格语义色：>0 红、<0 绿、0 平盘灰 */
 export function priceColor(value: number): string {
   if (value > 0) return PRICE_PALETTE.up;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Alert, Button, Card, Collapse, Space, Steps, Tag, Typography, message } from 'antd';
 import { CheckCircleOutlined, CloseCircleOutlined, MinusCircleOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { api, type OnboardingResult, type OnboardingStep } from '../../api/client';
+import { STATUS_COLOR } from '../../lib/palette';
 import MethodMechanismDiagram from './MethodMechanismDiagram';
 
 const { Text, Paragraph } = Typography;
@@ -15,10 +16,10 @@ const GUIDE_STEPS = [
 ];
 
 const STEP_ICON: Record<OnboardingStep['status'], React.ReactNode> = {
-  done: <CheckCircleOutlined style={{ color: '#52c41a' }} />,
-  skipped: <MinusCircleOutlined style={{ color: '#8c8c8c' }} />,
-  blocked: <CloseCircleOutlined style={{ color: '#faad14' }} />,
-  failed: <CloseCircleOutlined style={{ color: '#ff4d4f' }} />,
+  done: <CheckCircleOutlined style={{ color: STATUS_COLOR.ok }} />,
+  skipped: <MinusCircleOutlined style={{ color: STATUS_COLOR.neutral }} />,
+  blocked: <CloseCircleOutlined style={{ color: STATUS_COLOR.attention }} />,
+  failed: <CloseCircleOutlined style={{ color: STATUS_COLOR.blocked }} />,
 };
 
 const STEP_TAG: Record<OnboardingStep['status'], { color: string; label: string }> = {

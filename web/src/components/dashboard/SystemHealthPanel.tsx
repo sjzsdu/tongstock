@@ -1,25 +1,21 @@
 import { Card, Space, Tooltip, Typography } from 'antd';
 import type { DashboardDataStatus, DashboardHealth, DashboardSignal } from '../../api/client';
+import { STATUS_COLOR } from '../../lib/palette';
+import { OVERALL_LABEL } from '../../lib/systemStatus';
 
 const { Text } = Typography;
 
-/** 信号灯颜色：ok=绿 / attention=橙 / blocked=红。 */
+/** 信号灯颜色：ok=绿 / attention=橙 / blocked=红，唯一来源 STATUS_COLOR。 */
 const DOT_COLOR: Record<DashboardSignal['status'], string> = {
-  ok: '#52c41a',
-  attention: '#faad14',
-  blocked: '#ff4d4f',
-};
-
-const OVERALL_LABEL: Record<DashboardHealth['overall'], string> = {
-  ok: '系统正常',
-  attention: '需要关注',
-  blocked: '存在阻断',
+  ok: STATUS_COLOR.ok,
+  attention: STATUS_COLOR.attention,
+  blocked: STATUS_COLOR.blocked,
 };
 
 const OVERALL_COLOR: Record<DashboardHealth['overall'], string> = {
-  ok: '#52c41a',
-  attention: '#faad14',
-  blocked: '#ff4d4f',
+  ok: STATUS_COLOR.ok,
+  attention: STATUS_COLOR.attention,
+  blocked: STATUS_COLOR.blocked,
 };
 
 /**
@@ -29,12 +25,18 @@ const OVERALL_COLOR: Record<DashboardHealth['overall'], string> = {
  * 让用户第一眼就知道系统处于什么状态，才敢开始操作。
  * 所有数值都来自后端聚合的真实事实，不在这里臆造任何指标。
  */
-export default function SystemHealthPanel({ health, data, asOf }: { health: DashboardHealth; data: DashboardDataStatus; asOf: string }) {
+export default function SystemHealthPanel({ health, data, asOf, embedded = false }: {
+  health: DashboardHealth;
+  data: DashboardDataStatus;
+  asOf: string;
+  /** 嵌在折叠面板里时去掉卡头，避免与折叠头形成两层「系统状态」标题。 */
+  embedded?: boolean;
+}) {
   const observedAt = Number.isNaN(Date.parse(asOf)) ? asOf : new Date(asOf).toLocaleString('zh-CN', { hour12: false });
   return (
     <Card
       size="small"
-      title={
+      title={embedded ? undefined : (
         <Space size={8}>
           <span
             style={{
@@ -50,8 +52,13 @@ export default function SystemHealthPanel({ health, data, asOf }: { health: Dash
             {OVERALL_LABEL[health.overall]}
           </Text>
         </Space>
-      }
+      )}
     >
+      {embedded && (
+        <Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 12 }}>
+          {OVERALL_LABEL[health.overall]} · 明细
+        </Text>
+      )}
       <Space size={24} wrap>
         {health.signals.map((signal) => (
           <Tooltip key={signal.key} title={signal.detail}>

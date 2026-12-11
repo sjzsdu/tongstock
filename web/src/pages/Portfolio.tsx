@@ -1,8 +1,9 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShoppingCartOutlined, ArrowUpOutlined, ArrowDownOutlined, CalendarOutlined, TagOutlined, MessageOutlined, MinusCircleOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Empty, Flex, Modal, Space, Statistic, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Flex, Modal, Space, Statistic, Tag, Typography, message } from 'antd';
 import { api, type PositionDecision, type TradeInfo } from '../api/client';
+import DecisionEmpty from '../components/DecisionEmpty';
 import PageLoading from '../components/PageLoading';
 import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
 import type { QuoteItem } from '../types/api';
@@ -284,19 +285,19 @@ export default function Portfolio() {
             />
           </Card>
         ) : positions.length === 0 ? (
-          <Card>
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={
-                <Space direction="vertical">
-                  <Text type="secondary">暂无持仓</Text>
-                  <Button icon={<ShoppingCartOutlined />} onClick={() => navigate('/')}>
-                    查看今日选股
-                  </Button>
-                </Space>
-              }
-            />
-          </Card>
+          <DecisionEmpty
+            tone="ok"
+            title="暂无持仓"
+            description="当前没有真实持仓记录，卖出判断不会触发。可以回到今日选股查看买入候选。"
+            actions={[
+              {
+                label: '查看今日选股',
+                icon: <ShoppingCartOutlined />,
+                primary: true,
+                onClick: () => navigate('/'),
+              },
+            ]}
+          />
         ) : (
           <Flex wrap="wrap" gap={16}>
             {positions.map((position) => {
