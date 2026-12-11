@@ -16,7 +16,11 @@ import {
   message,
 } from 'antd';
 import {
+  CloudSyncOutlined,
   DashboardOutlined,
+  ExperimentOutlined,
+  FileSearchOutlined,
+  PlayCircleOutlined,
   RadarChartOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
@@ -27,6 +31,7 @@ import {
 } from '@ant-design/icons';
 import {
   api,
+  type ActionKind,
   type DashboardAction,
   type DashboardToday,
   type MethodSeedResult,
@@ -34,7 +39,8 @@ import {
 } from '../api/client';
 import SystemHealthPanel from '../components/dashboard/SystemHealthPanel';
 import WorkLogPanel from '../components/dashboard/WorkLogPanel';
-import EmptyStatePanel, { ExclusionBreakdown } from '../components/dashboard/EmptyStatePanel';
+import { ExclusionBreakdown } from '../components/dashboard/EmptyStatePanel';
+import DecisionEmpty from '../components/DecisionEmpty';
 import OnboardingWizard from '../components/dashboard/OnboardingWizard';
 import MethodMechanismDiagram from '../components/dashboard/MethodMechanismDiagram';
 import PageLoading from '../components/PageLoading';
@@ -42,6 +48,15 @@ import CandidateExplanation from '../components/dashboard/CandidateExplanation';
 import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
 
 const { Text, Title } = Typography;
+
+/** 后端动作类型的图标，空态按钮复用。 */
+const ACTION_ICON: Record<ActionKind, React.ReactNode> = {
+  sync: <CloudSyncOutlined />,
+  seed_methods: <SafetyCertificateOutlined />,
+  run_selection: <PlayCircleOutlined />,
+  view_exclusions: <FileSearchOutlined />,
+  research: <ExperimentOutlined />,
+};
 
 const ONBOARDING_KEY = 'tongstock.onboarding.done';
 const MARKET_SYNC_DATE_KEY = 'tongstock.market.sync.date';
@@ -428,24 +443,31 @@ export default function Dashboard() {
 
           {seedResult && <SeedResultAlert result={seedResult} onDismiss={() => setSeedResult(undefined)} />}
 
-          {/* P1・空状态分诊 + 下一步（有候选时不显示） */}
-          {!hasCandidates && (
-            <EmptyStatePanel
-              empty={today.empty_state}
-              busyKind={busy}
-              onAction={(a) => void handleAction(a)}
-            />
-          )}
-
-          {showExclusions && selection && (
-            <ExclusionBreakdown counts={selection.exclusion_counts} samples={selection.sample_exclusions} />
-          )}
-
           {/* P4・工作日志 */}
           <WorkLogPanel workLog={today.work_log} />
 
-          {/* 今日候选 */}
-          {selection && (
+          {/* 今日候选：有候选展示候选区，无候选由统一空态占据该位置（不插在候选区前面） */}
+          {!hasCandidates ? (
+            <DecisionEmpty
+              reason={today.empty_state.reason}
+              title={today.empty_state.title}
+              description={today.empty_state.message}
+              detail={
+                showExclusions && selection ? (
+                  <ExclusionBreakdown counts={selection.exclusion_counts} samples={selection.sample_exclusions} />
+                ) : undefined
+              }
+              actions={today.empty_state.actions.map((action, idx) => ({
+                key: `${action.kind}-${idx}`,
+                label: action.label,
+                icon: ACTION_ICON[action.kind],
+                primary: action.primary,
+                loading: busy === action.kind,
+                disabled: Boolean(busy) && busy !== action.kind,
+                onClick: () => void handleAction(action),
+              }))}
+            />
+          ) : selection ? (
             <Card
               title={`今日候选 · ${selection.snapshot_date}`}
               extra={
@@ -470,13 +492,9 @@ export default function Dashboard() {
                 </Space>
               }
             >
-              {hasCandidates ? (
-                <CandidateExplanation selectionRunID={selection.run_id} candidates={candidates} stockNames={stockNames} onStock={(code) => navigate(`/stock/${code}`)} />
-              ) : (
-                <Text type="secondary">本次运行没有候选。上方「运行日志」列出了扫描与排除的真实明细。</Text>
-              )}
+              <CandidateExplanation selectionRunID={selection.run_id} candidates={candidates} stockNames={stockNames} onStock={(code) => navigate(`/stock/${code}`)} />
             </Card>
-          )}
+          ) : null}
 
           {/* 持仓卖出判断 */}
           {degraded.includes('持仓判断') ? (

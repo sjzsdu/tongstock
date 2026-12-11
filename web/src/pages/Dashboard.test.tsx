@@ -79,6 +79,15 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+describe('Dashboard 统一空态', () => {
+  it('无候选时由统一空态占据候选区：后端标题渲染为 h2，不再插入独立空卡片', async () => {
+    renderPage()
+
+    expect(await screen.findByRole('heading', { level: 2, name: '尚未同步' })).toBeTruthy()
+    expect(screen.queryByText('本次运行没有候选')).toBeNull()
+  })
+})
+
 describe('Dashboard 降级提示', () => {
   it('部分请求失败时明确提示哪些数据未更新，不静默吞掉', async () => {
     mocks.stockSearchIndex.mockRejectedValue(new Error('index down'))

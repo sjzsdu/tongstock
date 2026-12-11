@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -18,9 +18,10 @@ import {
   Typography,
   message,
 } from 'antd';
-import { InfoCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { ExperimentOutlined, InfoCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { api, type SelectionCandidate, type SelectionRun } from '../api/client';
+import DecisionEmpty from '../components/DecisionEmpty';
 import ObservationCreateButton from '../components/ObservationCreateButton';
 import { formatDateTime } from '../lib/datetime';
 import { evidenceLevel, exclusionReasonLabel, formatPercent } from '../lib/methodPresentation';
@@ -109,6 +110,7 @@ function actionCell(c: SelectionCandidate, cap?: number, groupMethodId?: string)
 export default function SelectionResult() {
   const { runId } = useParams<{ runId: string }>();
   const location = useLocation();
+  const navigate = useNavigate();
   const [run, setRun] = useState<SelectionRun | null>(
     (location.state as { run?: SelectionRun } | null)?.run ?? null,
   );
@@ -407,17 +409,9 @@ export default function SelectionResult() {
           ? { pageSize, size: 'small', hideOnSinglePage: true, showTotal: (t) => `共 ${t} 只` }
           : { pageSize: 50, showTotal: (t) => `共 ${t} 个候选` }}
         locale={{
-          emptyText: (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={
-                <Space orientation="vertical" size={2}>
-                  <Text strong>当时没有方法通过门槛，也没有方法选中任何股票</Text>
-                  <Text type="secondary">这是合法结果：门槛不会为了凑数量被放宽，也不代表加载失败。</Text>
-                </Space>
-              }
-            />
-          ),
+          // 空态结构统一由页面里的 DecisionEmpty 承担，这里只留表格自身的简短提示，
+          // 不再重复第二段「这是合法结果」说明。
+          emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的候选" />,
         }}
         expandable={{ expandedRowRender }}
       />
@@ -544,22 +538,26 @@ export default function SelectionResult() {
       </Card>
 
       {!hasCandidates && (
-        <Card size="small">
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={
-              <Space orientation="vertical" size={4} style={{ display: 'flex', maxWidth: 680 }}>
-                <Text strong>当前没有候选股票 —— 这是合法结果，不是加载失败</Text>
-                <Text type="secondary">
-                  「当前没有方法通过门槛」是最常见的原因：方法要先在真实历史数据上完成验证并达到门槛
-                  （足够的样本量与交易笔数、证据等级达标）才参与选股；通过了门槛的方法，今天也可能没有触发任何股票。
-                  空榜单是常态，平台不会为了凑数量放宽门槛或降低规则，也不是系统故障。
-                </Text>
-                {blockedBy && <Text type="secondary">本次的直接拦截原因见页面上方提示与下方「未入选记录」。</Text>}
-              </Space>
-            }
-          />
-        </Card>
+        <DecisionEmpty
+          reason="no_candidates"
+          title="当前没有候选股票 —— 这是合法结果，不是加载失败"
+          description={
+            <>
+              「当前没有方法通过门槛」是最常见的原因：方法要先在真实历史数据上完成验证并达到门槛
+              （足够的样本量与交易笔数、证据等级达标）才参与选股；通过了门槛的方法，今天也可能没有触发任何股票。
+              空榜单是常态，平台不会为了凑数量放宽门槛或降低规则，也不是系统故障。
+            </>
+          }
+          detail={
+            blockedBy ? (
+              <Text type="secondary">本次的直接拦截原因见页面上方提示与下方「未入选记录」。</Text>
+            ) : undefined
+          }
+          actions={[
+            { label: '查看选股方法', icon: <ExperimentOutlined />, primary: true, onClick: () => navigate('/methods') },
+            { label: '返回首页', onClick: () => navigate('/') },
+          ]}
+        />
       )}
 
       {hasCandidates && viewMode === 'flat' && flat && (
