@@ -494,7 +494,7 @@ export default function Dashboard() {
               title="持仓卖出判断"
               extra={
                 <Space>
-                  {urgent.length > 0 && <Tag color="red">{urgent.length} 个需处理</Tag>}
+                  {urgent.length > 0 && <Tag className="status-tag-attention">{urgent.length} 个需处理</Tag>}
                   <Button onClick={() => navigate('/portfolio')}>查看持仓</Button>
                 </Space>
               }
@@ -510,7 +510,8 @@ export default function Dashboard() {
                           <b>
                             {d.code} {d.name}
                           </b>
-                          <Tag color={d.action === 'exit' ? 'red' : d.action === 'reduce' ? 'orange' : 'blue'}>
+                          {/* 卖出/减仓是「需处理」的状态，用橙色描边；红色只留给涨跌与 danger 按钮 */}
+                          <Tag className={d.action === 'exit' || d.action === 'reduce' ? 'status-tag-attention' : 'status-tag-neutral'}>
                             {d.action}
                           </Tag>
                           {d.inferred && <Tag>推断依据</Tag>}

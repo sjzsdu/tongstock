@@ -25,6 +25,7 @@ import {
   message,
 } from 'antd';
 import { api } from '../../api/client';
+import { STATUS_COLOR } from '../../lib/palette';
 import type { IndicatorConfig, IndicatorParams } from '../../types/api';
 
 const { Paragraph, Text, Title } = Typography;
@@ -104,7 +105,7 @@ function ConfirmationDialog({
         <Card styles={{ body: { padding: 24 } }} style={{ boxShadow: '0 6px 24px rgba(0, 0, 0, 0.24)' }}>
           <Space direction="vertical" size={20} style={{ width: '100%' }}>
             <Space align="start">
-              <ExclamationCircleOutlined style={{ color: danger ? '#ff4d4f' : '#faad14', fontSize: 20, marginTop: 2 }} />
+              <ExclamationCircleOutlined style={{ color: danger ? STATUS_COLOR.blocked : STATUS_COLOR.attention, fontSize: 20, marginTop: 2 }} />
               <Space direction="vertical" size={8}>
                 <Typography.Text strong style={{ fontSize: 16 }}>{title}</Typography.Text>
                 <Typography.Text>{content}</Typography.Text>

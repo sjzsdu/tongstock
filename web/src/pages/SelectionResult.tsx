@@ -39,15 +39,16 @@ import {
 
 const { Text, Title } = Typography;
 
-const ACTION_META: Record<string, { color: string; label: string }> = {
-  buy: { color: 'red', label: '买入' },
-  watch: { color: 'orange', label: '观察' },
-  avoid: { color: 'default', label: '回避' },
-  insufficient_data: { color: 'default', label: '数据不足' },
+// 色调对应 index.css 的 .action-tag-* 类，色值唯一来源为 lib/palette.ts 注入的 CSS 变量。
+const ACTION_META: Record<string, { tone: string; label: string }> = {
+  buy: { tone: 'buy', label: '买入' },
+  watch: { tone: 'watch', label: '观察' },
+  avoid: { tone: 'avoid', label: '回避' },
+  insufficient_data: { tone: 'insufficient', label: '数据不足' },
 };
 
-function actionMeta(action: string): { color: string; label: string } {
-  return ACTION_META[action] ?? { color: 'default', label: action };
+function actionMeta(action: string): { tone: string; label: string } {
+  return ACTION_META[action] ?? { tone: 'avoid', label: action };
 }
 
 const pct = (v: number) => formatPercent(v, 2);
@@ -85,7 +86,7 @@ function actionCell(c: SelectionCandidate, cap?: number, groupMethodId?: string)
       <Tooltip
         title={`已通过买入门槛（评分与退出计划都完整），只因触发它的方法名额被更靠前的候选占满而降级观察${capNote}；这不是股票不达标。`}
       >
-        <Tag color="gold" icon={<InfoCircleOutlined />}>
+        <Tag className="action-tag-downgrade" icon={<InfoCircleOutlined />}>
           名额已满 · 降级观察
         </Tag>
       </Tooltip>
@@ -96,14 +97,14 @@ function actionCell(c: SelectionCandidate, cap?: number, groupMethodId?: string)
   if (truncatedHere && c.action === 'buy') {
     return (
       <Space size={4} wrap>
-        <Tag color={meta.color}>{meta.label}</Tag>
+        <Tag className={`action-tag-${meta.tone}`}>{meta.label}</Tag>
         <Tooltip title="该方法本次买入名额已满，本票的买入名额来自其它方法">
           <Tag>本方法未入选</Tag>
         </Tooltip>
       </Space>
     );
   }
-  return <Tag color={meta.color}>{meta.label}</Tag>;
+  return <Tag className={`action-tag-${meta.tone}`}>{meta.label}</Tag>;
 }
 
 export default function SelectionResult() {
@@ -529,11 +530,11 @@ export default function SelectionResult() {
 
       <Card size="small">
         <Space size={32} wrap>
-          <Statistic title="买入" value={stats.buy} styles={{ content: { color: '#cf1322' } }} />
-          <Statistic title="观察" value={stats.watch} styles={{ content: { color: '#d46b08' } }} />
+          <Statistic title="买入" value={stats.buy} className="stat-action-buy" />
+          <Statistic title="观察" value={stats.watch} className="stat-action-watch" />
           {truncatedCount > 0 && (
             <Tooltip title={`已达到买入门槛、只因所在方法名额已满而降级观察${cap !== undefined ? `（单方法上限 ${cap} 只）` : ''}；不是股票不达标。`}>
-              <Statistic title="名额已满降级" value={truncatedCount} styles={{ content: { color: '#ad6800' } }} />
+              <Statistic title="名额已满降级" value={truncatedCount} className="stat-action-watch" />
             </Tooltip>
           )}
           <Statistic title="回避 / 数据不足" value={stats.avoid + stats.insufficient} />
@@ -625,14 +626,14 @@ export default function SelectionResult() {
                 title={
                   <Space size={8} wrap>
                     <Text strong>{group.methodName}</Text>
-                    <Tag color="red">
+                    <Tag className="action-tag-buy">
                       买入 {group.kept.length}
                       {/* 因子通道 watch-only、不占名额，显示上限会误导 */}
                       {group.cap !== undefined && group.methodId !== FACTOR_METHOD_ID ? ` / 上限 ${group.cap}` : ''}
                     </Tag>
                     {truncation.downgraded > 0 && (
                       <Tooltip title="已达到买入门槛，只因该方法名额已满而降级观察；不是股票不达标。">
-                        <Tag color="gold">名额已满降级 {truncation.downgraded}</Tag>
+                        <Tag className="action-tag-downgrade" icon={<InfoCircleOutlined />}>名额已满降级 {truncation.downgraded}</Tag>
                       </Tooltip>
                     )}
                     {truncation.keptElsewhere > 0 && (

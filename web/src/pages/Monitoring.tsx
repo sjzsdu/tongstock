@@ -35,6 +35,7 @@ import type {
   MonitoringReport,
 } from '../types/api';
 import { api } from '../api/client';
+import { STATUS_COLOR } from '../lib/palette';
 
 const { Text } = Typography;
 
@@ -681,7 +682,7 @@ function AlertManagement({
   if (alerts.length === 0) {
     return (
       <Space direction="vertical" style={{ width: '100%', alignItems: 'center', padding: 24 }}>
-        <CheckCircleOutlined style={{ fontSize: 48, color: '#52c41a' }} />
+        <CheckCircleOutlined style={{ fontSize: 48, color: STATUS_COLOR.ok }} />
         <Text strong style={{ fontSize: 16 }}>
           系统运行正常
         </Text>

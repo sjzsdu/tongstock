@@ -1,13 +1,14 @@
 import { Card, Space, Tooltip, Typography } from 'antd';
 import type { DashboardDataStatus, DashboardHealth, DashboardSignal } from '../../api/client';
+import { STATUS_COLOR } from '../../lib/palette';
 
 const { Text } = Typography;
 
-/** 信号灯颜色：ok=绿 / attention=橙 / blocked=红。 */
+/** 信号灯颜色：ok=绿 / attention=橙 / blocked=红，唯一来源 STATUS_COLOR。 */
 const DOT_COLOR: Record<DashboardSignal['status'], string> = {
-  ok: '#52c41a',
-  attention: '#faad14',
-  blocked: '#ff4d4f',
+  ok: STATUS_COLOR.ok,
+  attention: STATUS_COLOR.attention,
+  blocked: STATUS_COLOR.blocked,
 };
 
 const OVERALL_LABEL: Record<DashboardHealth['overall'], string> = {
@@ -17,9 +18,9 @@ const OVERALL_LABEL: Record<DashboardHealth['overall'], string> = {
 };
 
 const OVERALL_COLOR: Record<DashboardHealth['overall'], string> = {
-  ok: '#52c41a',
-  attention: '#faad14',
-  blocked: '#ff4d4f',
+  ok: STATUS_COLOR.ok,
+  attention: STATUS_COLOR.attention,
+  blocked: STATUS_COLOR.blocked,
 };
 
 /**
