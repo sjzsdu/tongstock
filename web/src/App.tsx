@@ -23,6 +23,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import AccessTokenModal from './components/AccessTokenModal';
 import { useDocumentTitle } from './hooks/useDocumentTitle';
 import { titleForPath } from './lib/pageTitle';
+import { STATUS_COLOR } from './lib/palette';
 
 const Observations = lazy(lazyWithReload(() => import('./pages/Observations')));
 const Dashboard = lazy(lazyWithReload(() => import('./pages/Dashboard')));
@@ -222,7 +223,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
             }}
           >
             <Space align="center" size={12}>
-              <Avatar shape="square" icon={<StockOutlined />} style={{ backgroundColor: '#1677ff' }} />
+              <Avatar shape="square" icon={<StockOutlined />} style={{ backgroundColor: STATUS_COLOR.info }} />
               {!collapsed && (
                 <div>
                   <Typography.Title level={4} style={{ margin: 0, color: '#fff', fontSize: 16 }}>

@@ -7,6 +7,7 @@ import type { HotEvent, NewsItem } from '../../types/api';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { clampTitle, withBrand } from '../../lib/pageTitle';
 import { formatEventTitle } from '../../lib/newsEvent';
+import { STATUS_COLOR } from '../../lib/palette';
 
 type ViewMode = 'timeline' | 'list' | 'source';
 
@@ -172,7 +173,7 @@ export default function EventDetail() {
           ) : (
             <Timeline
               items={sortedNews.map((news) => ({
-                color: news.hotScore > 100 ? '#ef4444' : '#1677ff',
+                color: news.hotScore > 100 ? '#ef4444' : STATUS_COLOR.info,
                 dot: <span style={{ fontSize: 12 }}>{news.hotScore}</span>,
                 children: (
                   <Space direction="vertical" size={8} style={{ display: 'flex', width: '100%' }}>
@@ -279,7 +280,7 @@ function Button(props: { icon?: React.ReactNode; onClick?: () => void; children?
         alignItems: 'center',
         gap: 8,
         padding: '8px 16px',
-        backgroundColor: '#1677ff',
+        backgroundColor: STATUS_COLOR.info,
         color: '#fff',
         border: 'none',
         borderRadius: 8,

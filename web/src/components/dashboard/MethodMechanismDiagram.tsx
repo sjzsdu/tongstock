@@ -16,7 +16,7 @@ interface Stage {
 /**
  * 每个色相取色板里「在深色卡片底（colorBgContainer）上仍达 4.5:1」的那一档。
  * 不能用 token.blue / token.purple 这类预设主色：它们是给浅色底准备的，
- * 紫色 #722ed1 压在深色卡片上只有 2.56:1（蓝 #1677ff 也只有 4.32:1）。
+ * 紫色 #722ed1 压在深色卡片上只有 2.56:1（旧版主色蓝也只有 4.32:1）。
  */
 const STAGE_COLOR_STEP = {
   blue: 'blue7',
@@ -138,7 +138,7 @@ export default function MethodMechanismDiagram() {
             以「均线多头排列」为例：<Text strong>研究</Text> 阶段把它写成
             「收盘价站上 ma5，且 ma5 &gt; ma10 &gt; ma20」；<Text strong>验证</Text>{' '}
             阶段在冻结的真实日线上做样本外回测，得到夏普比率为负、胜率不足 30% 的结论——
-            系统据此把它标为 <Tag color="red">未通过证据门槛</Tag>，
+            系统据此把它标为 <Tag className="status-tag-blocked">未通过证据门槛</Tag>，
             它<Text strong>不会</Text>进入选股；因此今日候选里不会出现它。
             这不是故障，而是「证据不足就不推荐」在起作用。
           </Paragraph>

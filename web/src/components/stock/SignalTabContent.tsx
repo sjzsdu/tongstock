@@ -21,10 +21,13 @@ function formatChange(value: number | null | undefined): React.ReactNode {
   return <span className={value >= 0 ? 'price-up' : 'price-down'}>{value > 0 ? '+' : ''}{value.toFixed(2)}%</span>;
 }
 
-// 建议颜色：含卖出/减仓字样的绿色，其余（买入参考）红色；
-// 与后端 suggestAction 的语义对齐，超买不再错标买入色。
-function actionTagColor(action: string): string {
-  return action.includes('卖出') || action.includes('减仓') ? 'green' : 'red';
+// ADR-0001：建议属于动作层。买入参考用买入蓝实心类（与选股结果一致）；
+// 卖出/减仓参考在动作层没有对应 token，也不能借行情跌绿表达卖出
+// （与「禁止借涨红表达买入」同源），故用中性状态类，方向由文字承载。
+// 未知建议同样按中性处理，不擅自升级成「买入」。
+function actionTagClass(action: string): string {
+  if (action.includes('买入')) return 'action-tag-buy';
+  return 'status-tag-neutral';
 }
 
 export function SignalTabContent({ chartLoading, analysis, sortedSignals, sortedSignalOutcomes, pct, up }: SignalTabContentProps) {
@@ -53,8 +56,9 @@ export function SignalTabContent({ chartLoading, analysis, sortedSignals, sorted
         if (!peers) return '-';
         return (
           <Space size={4}>
-            <Tag color="red" style={{ marginInlineEnd: 0 }}>买 {peers.buy_count}</Tag>
-            <Tag color="green" style={{ marginInlineEnd: 0 }}>卖 {peers.sell_count}</Tag>
+            {/* 同日共振是方向计数：买方向沿用买入蓝，卖方向无动作 token，用中性类 */}
+            <Tag className="action-tag-buy" style={{ marginInlineEnd: 0 }}>买 {peers.buy_count}</Tag>
+            <Tag className="status-tag-neutral" style={{ marginInlineEnd: 0 }}>卖 {peers.sell_count}</Tag>
           </Space>
         );
       },
@@ -118,7 +122,10 @@ export function SignalTabContent({ chartLoading, analysis, sortedSignals, sorted
                 <Space size={[4, 4]} wrap>
                   {others.map((peer, idx) => (
                     // 方向用后端 Peers 携带的 direction（与 suggestAction 同口径）
-                    <Tag key={`${peer.indicator}-${peer.type}-${idx}`} color={peer.direction === 'sell' ? 'green' : 'red'}>
+                    <Tag
+                      key={`${peer.indicator}-${peer.type}-${idx}`}
+                      className={peer.direction === 'buy' ? 'action-tag-buy' : 'status-tag-neutral'}
+                    >
                       {peer.indicator}·{peer.type}
                     </Tag>
                   ))}
@@ -140,7 +147,7 @@ export function SignalTabContent({ chartLoading, analysis, sortedSignals, sorted
             dataSource={analysis.summary}
             columns={[
               { title: '信号', dataIndex: 'type' },
-              { title: '建议', dataIndex: 'action', render: (value: string) => <Tag color={actionTagColor(value)}>{value}</Tag> },
+              { title: '建议', dataIndex: 'action', render: (value: string) => <Tag className={actionTagClass(value)}>{value}</Tag> },
               { title: '触发次数', dataIndex: 'count', align: 'right' },
               { title: '次日上涨率', dataIndex: 'win1', align: 'right', render: (_: unknown, row: any) => row.valid1 > 0 ? `${row.win1.toFixed(0)}% (${row.valid1})` : '-' },
               { title: '5日上涨率', dataIndex: 'win5', align: 'right', render: (_: unknown, row: any) => row.valid5 > 0 ? `${row.win5.toFixed(0)}% (${row.valid5})` : '-' },
@@ -166,7 +173,7 @@ export function SignalTabContent({ chartLoading, analysis, sortedSignals, sorted
               { title: '日期', dataIndex: 'date', render: (value: string) => formatTdxDate(value) },
               { title: '指标', dataIndex: 'indicator' },
               { title: '信号', dataIndex: 'type' },
-              { title: '建议', dataIndex: 'action', render: (value: string) => <Tag color={actionTagColor(value)}>{value}</Tag> },
+              { title: '建议', dataIndex: 'action', render: (value: string) => <Tag className={actionTagClass(value)}>{value}</Tag> },
               { title: '触发价', dataIndex: 'price', align: 'right', render: (value: number) => value.toFixed(2) },
               { title: '次日涨跌', dataIndex: 'chg1', align: 'right', render: (value: number | null | undefined) => formatChange(value) },
               { title: '5日涨跌', dataIndex: 'chg5', align: 'right', render: (value: number | null | undefined) => formatChange(value) },
