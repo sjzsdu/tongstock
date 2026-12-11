@@ -50,6 +50,7 @@ func (s *Server) handleObservations(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{"items": items, "total": total, "summary": summary})
 }
+
 // handleObservationMethodSummary exposes the recent-N hit rate for one method,
 // reusing the same complete-window definition as the global observations summary.
 func (s *Server) handleObservationMethodSummary(c *gin.Context) {
