@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Collapse, Drawer, List, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, Col, Collapse, Drawer, List, Row, Space, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router-dom';
 import { api, type MethodCard, type SelectionCandidate, type SelectionTrigger } from '../../api/client';
 import { historicalPerformance, referenceExitPrices, performancePercent, actionExplanation, aggregateCalculation, aggregateSummary, scoreContributions, tiedScoreGroups, retainedEvidenceExplanation, indicatorHelp, entryConditions, explainTriggerFacts, methodPurpose, methodScopeText } from '../../lib/candidateExplanation';
 import ObservationCreateButton from '../ObservationCreateButton';
 import { exitRuleSummary } from '../../lib/methodPresentation';
-const { Text } = Typography;
+const { Text, Paragraph } = Typography;
 const priceBasis = (basis: string) => ({ forward: '前复权', backward: '后复权', none: '不复权', raw: '不复权' }[basis] || `复权口径：${basis || '未记录'}`);
 const actions: Record<string, string> = { buy: '买入候选', watch: '观察', avoid: '回避', insufficient_data: '数据不足' };
+const SCORE_FONT = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontVariantNumeric: 'tabular-nums' } as const;
+const SMALL = { fontSize: 12 } as const;
+const TINY = { fontSize: 11 } as const;
 
 export default function CandidateExplanation({ candidates, stockNames, onStock, selectionRunID }: {
   selectionRunID?: string; candidates: SelectionCandidate[]; stockNames: Record<string, string>; onStock: (code: string) => void;
@@ -40,53 +43,84 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
   const sameVersion = !!method?.method_version_id && method.method_version_id === selected?.trigger.method_version_id;
 
   return <>
-    <Alert type="info" showIcon title="内置方法是系统预置的筛选规则" description="命中只说明符合条件，是否买入另看评分、退出计划与名额。点击方法查看规则和本股数值。历史胜率按盈利交易统计，不是达到止盈价的概率。" />
+    <Collapse
+      ghost
+      size="small"
+      items={[{
+        key: 'builtin-methods',
+        label: <Text type="secondary" style={SMALL}>内置方法说明：命中只代表符合条件，买入另看评分、退出计划与名额</Text>,
+        children: <Alert type="info" showIcon title="内置方法是系统预置的筛选规则" description="命中只说明符合条件，是否买入另看评分、退出计划与名额。点击方法查看规则和本股数值。历史胜率按盈利交易统计，不是达到止盈价的概率。" />,
+      }]}
+    />
     {methodError && <Alert type="warning" showIcon title={methodError} />}
     <List dataSource={candidates} renderItem={(candidate) => {
       const primary = candidate.triggers[0];
       const historical = historicalPerformance(primary, primary && methods[primary.method_id]);
       const prices = referenceExitPrices(candidate);
+      const explanation = actionExplanation(candidate);
       const seen = new Set<string>();
       const summary = candidate.triggers.flatMap((trigger) => explainTriggerFacts(trigger, methods[trigger.method_id])).filter((fact) => {
         const key = fact.indicatorKey || fact.condition + fact.actual;
         if (!fact.mapped || seen.has(key)) return false;
         seen.add(key); return true;
       }).slice(0, 3);
-      return <List.Item>
-        <List.Item.Meta title={<Space wrap>
-          <Link to={`/stock/${candidate.code}`} onClick={(event) => {
-            if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-              event.preventDefault(); onStock(candidate.code);
-            }
-          }}>
-            <Space size={6}>
-              {stockNames[candidate.code] && stockNames[candidate.code] !== candidate.code && <Text strong>{stockNames[candidate.code]}</Text>}
-              <Text code>{candidate.code}</Text>
-            </Space>
-          </Link>
-          <Tag color={candidate.action === 'buy' ? 'red' : 'gold'}>{actions[candidate.action] || candidate.action}</Tag>
-
-        </Space>} description={<Space direction="vertical" size={6} style={{ display: 'flex' }}>
-          <Space wrap size={[12, 4]} aria-label="历史表现与退出参考">
-            <Tooltip trigger={['hover', 'focus']} title={`主方法：${primary?.method_name || '未记录'}；${historical.source}，不是本股未来胜率。`}><Text strong tabIndex={0}>历史胜率 {performancePercent(historical.winRate)}{historical.trades != null && `（${historical.trades.toLocaleString('en-US')}笔样本）`}</Text></Tooltip>
-            <Tooltip trigger={['hover', 'focus']} title="回测中各标的/窗口最大回撤的均值，按幅度显示；不是组合最大回撤，也不是止损比例。"><Text tabIndex={0}>历史回撤（均值）{performancePercent(historical.drawdown)}</Text></Tooltip>
-            <Tooltip trigger={['hover', 'focus']} title="当前执行按自然日差计数；不是承诺持有期限，规则退出可能提前触发。"><Text tabIndex={0}>最长持有 {candidate.exit.max_holding_days ? `${candidate.exit.max_holding_days} 天` : '未记录'}</Text></Tooltip>
-            <Text>参考止盈价（非预测）{prices.takeProfit == null ? candidate.exit.take_profit_pct != null ? `未换算（阈值 +${performancePercent(candidate.exit.take_profit_pct)}）` : '无固定阈值' : `${prices.takeProfit.toFixed(2)} 元`}</Text>
-            <Text>参考止损价 {prices.stopLoss == null ? candidate.exit.stop_loss_pct != null ? `未换算（阈值 ${performancePercent(candidate.exit.stop_loss_pct)}）` : '未记录' : `${prices.stopLoss.toFixed(2)} 元`}</Text>
+      return (
+        <List.Item>
+          <Space direction="vertical" size={4} style={{ display: 'flex', width: '100%' }}>
+            <Row align="middle" justify="space-between" gutter={[8, 0]} wrap={false}>
+              <Col flex="auto">
+                <Space wrap size={8}>
+                  <Link to={`/stock/${candidate.code}`} onClick={(event) => {
+                    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                      event.preventDefault(); onStock(candidate.code);
+                    }
+                  }}>
+                    <Space size={6}>
+                      {stockNames[candidate.code] && stockNames[candidate.code] !== candidate.code && <Text strong>{stockNames[candidate.code]}</Text>}
+                      <Text code>{candidate.code}</Text>
+                    </Space>
+                  </Link>
+                  <Tag color={candidate.action === 'buy' ? 'red' : 'gold'}>{actions[candidate.action] || candidate.action}</Tag>
+                  <Text type="secondary" style={SMALL}>触发 {candidate.triggers.length} 个方法</Text>
+                </Space>
+              </Col>
+              <Col flex="none" style={{ textAlign: 'right' }}>
+                <Button type="link" size="small" aria-label={`查看${stockNames[candidate.code] || candidate.code}的评分计算`} disabled={!candidate.triggers.length} onClick={() => {
+                  setJumpToScore(true); setSelected({ candidate, trigger: candidate.triggers[0] });
+                }}>
+                  <Text style={SCORE_FONT}>评分 {candidate.score.toFixed(4)}</Text>
+                </Button>
+                <div><Text type="secondary" style={TINY}>非胜率</Text></div>
+              </Col>
+            </Row>
+            <Paragraph tabIndex={0} ellipsis={{ rows: 2, tooltip: explanation }} style={{ margin: 0 }}>{explanation}</Paragraph>
+            <Row gutter={[16, 4]}>
+              <Col xs={24} md={14}>
+                <Space direction="vertical" size={2} style={{ display: 'flex' }}>
+                  <Space wrap size={[10, 2]} aria-label="历史表现与退出参考">
+                    <Tooltip trigger={['hover', 'focus']} title={`主方法：${primary?.method_name || '未记录'}；${historical.source}，不是本股未来胜率。`}><Text strong tabIndex={0} style={SMALL}>历史胜率 {performancePercent(historical.winRate)}{historical.trades != null && `（${historical.trades.toLocaleString('en-US')}笔样本）`}</Text></Tooltip>
+                    <Tooltip trigger={['hover', 'focus']} title="回测中各标的/窗口最大回撤的均值，按幅度显示；不是组合最大回撤，也不是止损比例。"><Text tabIndex={0} style={SMALL}>历史回撤（均值）{performancePercent(historical.drawdown)}</Text></Tooltip>
+                    <Tooltip trigger={['hover', 'focus']} title="当前执行按自然日差计数；不是承诺持有期限，规则退出可能提前触发。"><Text tabIndex={0} style={SMALL}>最长持有 {candidate.exit.max_holding_days ? `${candidate.exit.max_holding_days} 天` : '未记录'}</Text></Tooltip>
+                    <Text style={SMALL}>参考止盈价（非预测）{prices.takeProfit == null ? candidate.exit.take_profit_pct != null ? `未换算（阈值 +${performancePercent(candidate.exit.take_profit_pct)}）` : '无固定阈值' : `${prices.takeProfit.toFixed(2)} 元`}</Text>
+                    <Text style={SMALL}>参考止损价 {prices.stopLoss == null ? candidate.exit.stop_loss_pct != null ? `未换算（阈值 ${performancePercent(candidate.exit.stop_loss_pct)}）` : '未记录' : `${prices.stopLoss.toFixed(2)} 元`}</Text>
+                  </Space>
+                  <Text type="secondary" style={TINY}>历史表现及退出计划采用「{primary?.method_name || '主方法未记录'}」；样本期 {historical.start || '未记录'} ~ {historical.end || '未记录'}。{historical.source}。</Text>
+                  <Space wrap size={4}>{candidate.triggers.map((trigger) => <Button key={trigger.method_id} size="small" type="link" style={{ paddingInline: 0 }} onClick={() => { setJumpToScore(false); setSelected({ candidate, trigger }); }}>{trigger.method_name}</Button>)}</Space>
+                  <Text type="secondary" style={TINY}>合分：{aggregateSummary(candidate)}</Text>
+                </Space>
+              </Col>
+              <Col xs={24} md={10}>
+                <Space direction="vertical" size={2} style={{ display: 'flex' }}>
+                  <Text strong style={SMALL}>为什么入选：触发 {candidate.triggers.length} 个方法</Text>
+                  {summary.length ? summary.map((fact) => <Text key={fact.path + fact.condition} type="secondary" style={TINY}>{fact.passed ? '✓' : '未通过'} {fact.condition}；当前 {fact.actual}</Text>) : <Text type="secondary" style={TINY}>未保留匹配版本的指标信息，请打开方法说明查看记录。</Text>}
+                  {selectionRunID && <ObservationCreateButton runID={selectionRunID} candidate={candidate} methodCards={methods} />}
+                </Space>
+              </Col>
+            </Row>
+            {prices.reference && <Text type="warning" style={TINY}>价格按 {prices.reference.date} 冻结快照收盘价 {prices.reference.close.toFixed(4)} 元换算（{priceBasis(prices.reference.price_adjustment)}），不是成交价或预测；实际止盈止损应以买入成交价计算。</Text>}
           </Space>
-          <Text type="secondary">历史表现及退出计划采用「{primary?.method_name || '主方法未记录'}」；样本期 {historical.start || '未记录'} ~ {historical.end || '未记录'}。{historical.source}。</Text>
-          {prices.reference && <Text type="warning">价格按 {prices.reference.date} 冻结快照收盘价 {prices.reference.close.toFixed(4)} 元换算（{priceBasis(prices.reference.price_adjustment)}），不是成交价或预测；实际止盈止损应以买入成交价计算。</Text>}
-          {selectionRunID && <ObservationCreateButton runID={selectionRunID} candidate={candidate} methodCards={methods} />}
-          <Text strong>为什么入选：触发 {candidate.triggers.length} 个方法</Text>
-          <Space wrap size={4}>{candidate.triggers.map((trigger) => <Button key={trigger.method_id} size="small" type="link" onClick={() => { setJumpToScore(false); setSelected({ candidate, trigger }); }}>{trigger.method_name}</Button>)}</Space>
-          {summary.length ? summary.map((fact) => <Text key={fact.path + fact.condition} type="secondary">{fact.passed ? '✓' : '未通过'} {fact.condition}；当前 {fact.actual}</Text>) : <Text type="secondary">未保留匹配版本的指标信息，请打开方法说明查看记录。</Text>}
-          <Button type="link" size="small" aria-label={`查看${stockNames[candidate.code] || candidate.code}的评分计算`} disabled={!candidate.triggers.length} onClick={() => {
-            setJumpToScore(true); setSelected({ candidate, trigger: candidate.triggers[0] });
-          }}>评分 {candidate.score.toFixed(4)} · 非胜率</Button>
-          <Text type="secondary">合分：{aggregateSummary(candidate)}</Text>
-          <Text>{actionExplanation(candidate)}</Text>
-        </Space>} />
-      </List.Item>;
+        </List.Item>
+      );
     }} />
     <Drawer afterOpenChange={(open) => {
       if (open && jumpToScore) { scoreRef.current?.scrollIntoView({ block: 'start' }); scoreRef.current?.focus({ preventScroll: true }); }
