@@ -35,7 +35,7 @@ const STEP_TAG: Record<OnboardingStep['status'], { color: string; label: string 
  * 物化特征快照 → 运行今日选股。每一步都回传真实状态；被真实条件阻断时
  * 如实说明原因，不伪造「已完成」。
  */
-export default function OnboardingWizard({ onCompleted }: { onCompleted?: () => void }) {
+export default function OnboardingWizard({ onCompleted, onSkip }: { onCompleted?: () => void; onSkip?: () => void }) {
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<OnboardingResult | null>(null);
 
@@ -91,6 +91,9 @@ export default function OnboardingWizard({ onCompleted }: { onCompleted?: () => 
           </Button>
           <Button loading={running} onClick={() => void run(true)}>
             先同步行情再走通
+          </Button>
+          <Button type="text" loading={running} onClick={() => onSkip?.()}>
+            跳过引导
           </Button>
         </Space>
 

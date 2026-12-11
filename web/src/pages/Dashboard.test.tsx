@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Dashboard from './Dashboard'
@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   codesMarket: vi.fn(),
   syncDaily: vi.fn(),
   onboardingRun: vi.fn(),
+  agentChat: vi.fn(),
 }))
 
 vi.mock('../api/client', async (importOriginal) => {
@@ -26,18 +27,55 @@ vi.mock('../api/client', async (importOriginal) => {
       codesMarket: mocks.codesMarket,
       syncDaily: mocks.syncDaily,
       onboardingRun: mocks.onboardingRun,
+      agentChat: mocks.agentChat,
     },
   }
 })
+
+// 候选行的解释截断/评分对齐由组件自身保证，这里用桩件让首页布局测试聚焦层级与空态。
+vi.mock('../components/dashboard/CandidateExplanation', () => ({
+  default: ({ candidates }: { candidates: unknown[] }) => (
+    <div data-testid="candidate-list">{candidates.length} 条候选</div>
+  ),
+}))
+
+const LONG_ANSWER = '这是很长的 AI 研究结论，包含真实数据与证据，并且远超一行摘要的长度，展开后应当能看到完整内容。本结论基于冻结快照中的真实行情与已验证方法的样本外证据，没有通过证据门槛的方法不会被纳入。';
 
 const today = {
   as_of: '2026-12-10',
   data: { snapshot_frozen: true, coverage_pct: 100, ready_codes: 1, expected_codes: 1, fresh: true, detail: '' },
   methods: { total: 0, verified: 0, observing: 0, candidate: 0, rejected: 0, degraded: 0, retired: 0, by_status: {} },
   positions: { holding_count: 0, urgent_actions: 0, has_decision_run: false },
-  empty_state: { reason: 'data_not_synced', title: '尚未同步', message: '尚未同步', actions: [] },
+  empty_state: { reason: 'data_not_synced', title: '尚未同步', message: '本地日线尚未同步，请先同步真实行情', actions: [] },
   work_log: { available: false, lines: [] },
   health: { overall: 'ok', signals: [] },
+}
+
+const todayWithCandidates = {
+  ...today,
+  data: { ...today.data, latest_kline_date: '2026-12-10', latest_snapshot_date: '2026-12-10' },
+  methods: { ...today.methods, total: 3, verified: 2 },
+  positions: { holding_count: 2, urgent_actions: 1, has_decision_run: true },
+  selection: {
+    run_id: 'run-1',
+    snapshot_id: 'snap-1',
+    feature_snapshot_id: 'feature-1',
+    snapshot_date: '2026-12-10',
+    status: 'completed',
+    created_at: '2026-12-10',
+    scanned_stocks: 100,
+    eligible_methods: 2,
+    candidate_count: 2,
+    buy_count: 1,
+    action_counts: {},
+    exclusion_counts: {},
+    sample_exclusions: [],
+    candidates: [
+      { code: '600000', rank: 1, score: 0.72, action: 'buy' },
+      { code: '000001', rank: 2, score: 0.68, action: 'watch' },
+    ],
+  },
+  empty_state: { reason: 'has_candidates', title: '已有候选', message: '已有候选', actions: [] },
 }
 
 function renderPage() {
@@ -72,6 +110,7 @@ beforeEach(() => {
   mocks.dashboardToday.mockResolvedValue(today)
   mocks.positionDecisionToday.mockResolvedValue({ decisions: [] })
   mocks.stockSearchIndex.mockResolvedValue({ items: [] })
+  mocks.agentChat.mockResolvedValue({ response: LONG_ANSWER })
 })
 
 afterEach(() => {
@@ -98,5 +137,84 @@ describe('Dashboard 降级提示', () => {
 
     expect(await screen.findByText('未授权')).toBeTruthy()
     expect(screen.queryByText(/请确认服务已启动/)).toBeNull()
+  })
+})
+
+describe('Dashboard 首屏层级', () => {
+  it('决策摘要展示候选数、方法数、需处理持仓数与本地日线，并置于候选之前', async () => {
+    mocks.dashboardToday.mockResolvedValue(todayWithCandidates)
+    mocks.positionDecisionToday.mockResolvedValue({
+      decisions: [{ code: '600000', name: '浦发银行', action: 'exit', explanation: '触发退出', deadline: '2026-12-12', inferred: false }],
+    })
+
+    renderPage()
+
+    expect(await screen.findByTestId('summary-candidates')).toBeTruthy()
+    expect(screen.getByTestId('summary-candidates').textContent).toBe('2')
+    expect(screen.getByTestId('summary-methods').textContent).toBe('2')
+    expect(screen.getByTestId('summary-urgent').textContent).toBe('1')
+    expect(screen.getByText('2026-12-10')).toBeTruthy()
+    expect(screen.getByText('快照已冻结')).toBeTruthy()
+    expect(screen.getByTestId('candidate-list')).toBeTruthy()
+
+    const summary = screen.getByText('决策摘要')
+    const candidateList = screen.getByTestId('candidate-list')
+    expect(summary.compareDocumentPosition(candidateList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('无候选时空态替换候选区，不出现候选卡', async () => {
+    renderPage()
+
+    expect(await screen.findByText('尚未同步')).toBeTruthy()
+    expect(screen.queryByTestId('candidate-list')).toBeNull()
+    expect(screen.queryByText(/^今日候选 ·/)).toBeNull()
+  })
+
+  it('系统状态默认折叠，展开后才显示面板明细', async () => {
+    renderPage()
+
+    const toggle = await screen.findByRole('button', { name: /系统状态/ })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('首次引导可跳过并写入 localStorage，刷新后不再出现', async () => {
+    const first = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: '跳过引导' }))
+    expect(window.localStorage.getItem('tongstock.onboarding.done')).toBe('1')
+    first.unmount()
+
+    renderPage()
+    expect(await screen.findByText('今天买什么，持仓什么时候卖')).toBeTruthy()
+    expect(screen.queryByText('第一次使用？跟着走一遍')).toBeNull()
+  })
+})
+
+describe('Dashboard 搜索双行为', () => {
+  it('输入 6 位代码与非代码文本时提示不同，空输入恢复默认占位', () => {
+    renderPage()
+    const input = screen.getByPlaceholderText('输入股票代码、方法名称，或自然语言问题')
+
+    expect(screen.queryByTestId('search-hint')).toBeNull()
+    fireEvent.change(input, { target: { value: '600000' } })
+    expect(screen.getByTestId('search-hint').textContent).toBe('按 Enter 打开个股')
+    fireEvent.change(input, { target: { value: '怎么选股' } })
+    expect(screen.getByTestId('search-hint').textContent).toBe('按 Enter 开始 AI 研究')
+    expect(screen.queryByText('按 Enter 打开个股')).toBeNull()
+    fireEvent.change(input, { target: { value: '' } })
+    expect(screen.queryByTestId('search-hint')).toBeNull()
+  })
+
+  it('AI 研究结果默认只显示摘要，展开后才显示全文', async () => {
+    renderPage()
+    const input = screen.getByPlaceholderText('输入股票代码、方法名称，或自然语言问题')
+    fireEvent.change(input, { target: { value: '怎么选股' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始研究/ }))
+
+    expect(await screen.findByText('AI 研究结果')).toBeTruthy()
+    expect(screen.queryByText(LONG_ANSWER)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '展开全文' }))
+    expect(screen.getByText(LONG_ANSWER)).toBeTruthy()
   })
 })
