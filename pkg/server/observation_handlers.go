@@ -17,6 +17,7 @@ func (s *Server) registerObservationRoutes(api *gin.RouterGroup) {
 	api.GET("/forward/observations", s.handleObservations)
 	api.POST("/forward/observations", s.handleObservationCreate)
 	api.POST("/forward/observations/refresh", s.handleObservationRefresh)
+	api.GET("/forward/observations/method-summary", s.handleObservationMethodSummary)
 	api.GET("/forward/observations/:id", s.handleObservationGet)
 }
 func (s *Server) requireObservations(c *gin.Context) bool {
@@ -48,6 +49,25 @@ func (s *Server) handleObservations(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"items": items, "total": total, "summary": summary})
+}
+// handleObservationMethodSummary exposes the recent-N hit rate for one method,
+// reusing the same complete-window definition as the global observations summary.
+func (s *Server) handleObservationMethodSummary(c *gin.Context) {
+	if !s.requireObservations(c) {
+		return
+	}
+	methodID := c.Query("method_id")
+	if methodID == "" {
+		WriteError(c, 400, "invalid_request", "method_id 必填")
+		return
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "30"))
+	summary, err := s.observations.MethodSummary(c.Request.Context(), methodID, limit)
+	if err != nil {
+		WriteError(c, 500, "observation_read_failed", err.Error())
+		return
+	}
+	c.JSON(200, summary)
 }
 func (s *Server) handleObservationCreate(c *gin.Context) {
 	if !s.requireObservations(c) {

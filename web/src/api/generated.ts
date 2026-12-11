@@ -136,6 +136,12 @@ export interface ForwardObservationList {
   "summary": Record<string, unknown>;
 }
 
+export interface ObservationMethodSummary {
+  "total": number;
+  "concluded_complete": number;
+  "hit_complete": number;
+}
+
 export interface ForwardObservationCreate {
   "selection_run_id": string;
   "code": string;
@@ -359,6 +365,7 @@ export const operations = {
   getApiScreenOptions: { method: "GET", path: "/api/screen/options" },
   getApiForwardObservations: { method: "GET", path: "/api/forward/observations" },
   postApiForwardObservations: { method: "POST", path: "/api/forward/observations" },
+  getApiForwardObservationsMethodSummary: { method: "GET", path: "/api/forward/observations/method-summary" },
   postApiForwardObservationsRefresh: { method: "POST", path: "/api/forward/observations/refresh" },
   getApiForwardObservationsId: { method: "GET", path: "/api/forward/observations/{id}" },
 } as const;
