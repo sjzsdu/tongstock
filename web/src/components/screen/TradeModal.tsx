@@ -1,4 +1,4 @@
-import { Modal, Button, Card, Flex, Space, Typography, Input } from 'antd';
+import { Modal, Button, Card, Flex, Space, Typography, Input, InputNumber } from 'antd';
 import type { ScreenResult } from '../../types/api';
 import type { TradeInfo } from '../../types/screen';
 
@@ -12,6 +12,8 @@ interface TradeModalProps {
   currentTradeStock: ScreenResult | null;
   tradeReason: string;
   onTradeReasonChange: (value: string) => void;
+  tradeQuantity: number;
+  onTradeQuantityChange: (value: number) => void;
   tradingLoading: boolean;
   trades: Record<string, TradeInfo>;
 }
@@ -24,6 +26,8 @@ export function TradeModal({
   currentTradeStock,
   tradeReason,
   onTradeReasonChange,
+  tradeQuantity,
+  onTradeQuantityChange,
   tradingLoading,
   trades,
 }: TradeModalProps) {
@@ -87,6 +91,18 @@ export function TradeModal({
             </>
           )}
         </Card>
+        <div>
+          <Text type="secondary" style={{ fontSize: 12 }}>交易股数</Text>
+          <InputNumber
+            min={100}
+            step={100}
+            precision={0}
+            value={tradeQuantity}
+            onChange={(value) => onTradeQuantityChange(value ?? 0)}
+            style={{ marginTop: 8, width: '100%' }}
+            addonAfter="股"
+          />
+        </div>
         <div>
           <Text type="secondary" style={{ fontSize: 12 }}>交易理由（可选）</Text>
           <Input.TextArea

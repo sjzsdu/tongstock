@@ -378,13 +378,14 @@ func normalizeCodeList(codes []string) []string {
 
 func (s *Server) handleTradeCreate(c *gin.Context) {
 	var req struct {
-		Code   string  `json:"code" binding:"required"`
-		Name   string  `json:"name"`
-		Action string  `json:"action" binding:"required,oneof=buy sell"`
-		Price  float64 `json:"price" binding:"required,min=0"`
-		Signal string  `json:"signal"`
-		Ktype  string  `json:"ktype"`
-		Reason string  `json:"reason"`
+		Code     string  `json:"code" binding:"required"`
+		Name     string  `json:"name"`
+		Action   string  `json:"action" binding:"required,oneof=buy sell"`
+		Price    float64 `json:"price" binding:"required,min=0"`
+		Quantity int     `json:"quantity" binding:"required,min=1"`
+		Signal   string  `json:"signal"`
+		Ktype    string  `json:"ktype"`
+		Reason   string  `json:"reason"`
 	}
 	if err := c.BindJSON(&req); err != nil {
 		code, message := statusError(http.StatusBadRequest)
@@ -404,13 +405,14 @@ func (s *Server) handleTradeCreate(c *gin.Context) {
 	}
 
 	trade := trading.Trade{
-		Code:   req.Code,
-		Name:   req.Name,
-		Action: trading.TradeAction(req.Action),
-		Price:  req.Price,
-		Signal: req.Signal,
-		Ktype:  ktype,
-		Reason: req.Reason,
+		Code:     req.Code,
+		Name:     req.Name,
+		Action:   trading.TradeAction(req.Action),
+		Price:    req.Price,
+		Quantity: req.Quantity,
+		Signal:   req.Signal,
+		Ktype:    ktype,
+		Reason:   req.Reason,
 	}
 
 	id, err := s.tradingDB.Create(trade)
@@ -468,6 +470,8 @@ func (s *Server) handleTradePositions(c *gin.Context) {
 		WriteError(c, http.StatusInternalServerError, code, message)
 		return
 	}
+
+	// 数量与加权成本由 GetAllPositions 从用户自己的成交记录汇总，账本不参与。
 	c.JSON(http.StatusOK, gin.H{"positions": positions})
 }
 

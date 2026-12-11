@@ -48,7 +48,7 @@ export default function Screen() {
   // Hooks
   const { preloadCodesCache } = useCodesCache();
   const { stockList, setStockList, addCodes, removeCode, syncWatchlistDaily } = useWatchlist();
-  const { trades, tradingLoading, loadTrades, handleBuy, handleSell, confirmTrade } = useTrade();
+  const { trades, positions, tradingLoading, loadTrades, handleBuy, handleSell, confirmTrade } = useTrade();
   const {
     sourceTab,
     setSourceTab,
@@ -91,6 +91,7 @@ export default function Screen() {
   const [currentTradeAction, setCurrentTradeAction] = useState<'buy' | 'sell'>('buy');
   const [currentTradeStock, setCurrentTradeStock] = useState<ScreenResult | null>(null);
   const [tradeReason, setTradeReason] = useState('');
+  const [tradeQuantity, setTradeQuantity] = useState(100);
   const [blockStocksWithNames, setBlockStocksWithNames] = useState<{ code: string; name: string }[]>([]);
   const [blockStocksLoadingNames, setBlockStocksLoadingNames] = useState(false);
   const [freshnessData, setFreshnessData] = useState<SyncFreshnessResult[]>([]);
@@ -151,6 +152,7 @@ export default function Screen() {
     setCurrentTradeAction('buy');
     setCurrentTradeStock(result);
     setTradeReason('');
+    setTradeQuantity(100);
     setShowTradeModal(true);
   };
 
@@ -164,13 +166,20 @@ export default function Screen() {
     setCurrentTradeAction('sell');
     setCurrentTradeStock(result);
     setTradeReason('');
+    // 卖出默认股数取净持仓，不用单笔成交数量冒充持仓。
+    const position = positions[result.code];
+    setTradeQuantity(position?.quantity_known && position.quantity > 0 ? position.quantity : 100);
     setShowTradeModal(true);
   };
 
   // Confirm trade
   const onConfirmTrade = async () => {
     if (!currentTradeStock) return;
-    const { success, message: msg } = await confirmTrade(currentTradeStock, currentTradeAction, ktype, tradeReason);
+    if (!Number.isFinite(tradeQuantity) || tradeQuantity <= 0) {
+      messageApi.warning('请输入有效股数');
+      return;
+    }
+    const { success, message: msg } = await confirmTrade(currentTradeStock, currentTradeAction, ktype, tradeReason, tradeQuantity);
     if (success) {
       messageApi.success(msg);
       setShowTradeModal(false);
@@ -634,6 +643,8 @@ export default function Screen() {
         currentTradeStock={currentTradeStock}
         tradeReason={tradeReason}
         onTradeReasonChange={(value) => setTradeReason(value)}
+        tradeQuantity={tradeQuantity}
+        onTradeQuantityChange={(value) => setTradeQuantity(value)}
         tradingLoading={tradingLoading}
         trades={trades}
       />

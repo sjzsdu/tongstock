@@ -499,7 +499,7 @@ export const api = {
   stockCompare: (code: string) =>
     fetchJSON<StockCompareResponse>(`/api/stock/compare?code=${code}`),
 
-  tradeCreate: (data: { code: string; name?: string; action: 'buy' | 'sell'; price: number; signal?: string; ktype?: string; reason?: string }) =>
+  tradeCreate: (data: { code: string; name?: string; action: 'buy' | 'sell'; price: number; quantity: number; signal?: string; ktype?: string; reason?: string }) =>
     fetchJSON<{ id: number; code: string; action: string }>('/api/trades', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -1065,12 +1065,13 @@ export interface TradeInfo {
   name: string;
   action: 'buy' | 'sell';
   price: number;
+  quantity: number;
+  quantity_known: boolean;
+  average_cost: number;
   signal: string;
   ktype: string;
   reason: string;
   created_at: string;
-  /** 持仓股数，由数量字段接口提供（任务 2）；未提供时确认框标注「数量未知」。 */
-  quantity?: number;
 }
 
 // ===== 首屏「今日状态」读模型（GET /api/dashboard/today）=====
