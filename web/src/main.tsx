@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App as AntApp, ConfigProvider } from 'antd'
 import './index.css'
 import App from './App.tsx'
-import { PRICE_PALETTE } from './lib/palette'
+import { ACTION_COLOR, PRICE_PALETTE, STATUS_COLOR } from './lib/palette'
 import { applyRestoredAppPath } from './lib/appPath'
 // 主题配置单点：main.tsx 与组件测试共用同一份深色主题（见 theme/appTheme.ts）
 import { APP_THEME } from './theme/appTheme'
@@ -19,6 +19,18 @@ const rootStyle = document.documentElement.style
 rootStyle.setProperty('--price-up', PRICE_PALETTE.up)
 rootStyle.setProperty('--price-down', PRICE_PALETTE.down)
 rootStyle.setProperty('--price-flat', PRICE_PALETTE.flat)
+
+// 动作色 / 状态色统一来源：lib/palette.ts（ADR-0001 层 2、层 3）。
+// CSS 侧的 .action-tag-* / .status-tag-* / .stat-* 引用同一套变量。
+rootStyle.setProperty('--action-buy', ACTION_COLOR.buy)
+rootStyle.setProperty('--action-watch', ACTION_COLOR.watch)
+rootStyle.setProperty('--action-avoid', ACTION_COLOR.avoid)
+rootStyle.setProperty('--action-insufficient', ACTION_COLOR.insufficient)
+rootStyle.setProperty('--action-downgrade', ACTION_COLOR.downgrade)
+rootStyle.setProperty('--status-ok', STATUS_COLOR.ok)
+rootStyle.setProperty('--status-attention', STATUS_COLOR.attention)
+rootStyle.setProperty('--status-blocked', STATUS_COLOR.blocked)
+rootStyle.setProperty('--status-neutral', STATUS_COLOR.neutral)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

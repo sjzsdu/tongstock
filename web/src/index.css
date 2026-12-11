@@ -145,6 +145,66 @@ body {
   color: var(--price-flat, #cbd5e1);
 }
 
+/* 动作色（ADR-0001 层 2）：色值由 main.tsx 从 lib/palette.ts 注入。
+   颜色之外始终保留文字；降级标签另带信息图标，色弱用户可辨。 */
+.action-tag-buy.ant-tag {
+  background: var(--action-buy);
+  border-color: var(--action-buy);
+  color: #fff;
+}
+.action-tag-watch.ant-tag {
+  background: transparent;
+  border-color: var(--action-watch);
+  color: var(--action-watch);
+}
+.action-tag-avoid.ant-tag {
+  background: transparent;
+  border-color: var(--action-avoid);
+  color: var(--action-avoid);
+}
+.action-tag-insufficient.ant-tag {
+  background: transparent;
+  border-color: var(--action-insufficient);
+  border-style: dashed;
+  /* 边框用不足灰，文字用可读性更高的中性灰，保证 ≥4.5:1 */
+  color: var(--action-avoid);
+}
+.action-tag-downgrade.ant-tag {
+  background: color-mix(in srgb, var(--action-downgrade) 14%, transparent);
+  border-color: var(--action-downgrade);
+  color: var(--action-watch);
+}
+
+/* 状态色（层 3）：系统 / 数据健康，描边形式，不用作动作标签。 */
+.status-tag-ok.ant-tag {
+  background: transparent;
+  border-color: var(--status-ok);
+  color: var(--status-ok);
+}
+.status-tag-attention.ant-tag {
+  background: transparent;
+  border-color: var(--status-attention);
+  color: var(--status-attention);
+}
+.status-tag-blocked.ant-tag {
+  background: transparent;
+  border-color: var(--status-blocked);
+  color: var(--status-blocked);
+}
+.status-tag-neutral.ant-tag {
+  background: transparent;
+  border-color: var(--status-neutral);
+  color: var(--status-neutral);
+}
+
+/* 统计数字沿用动作色，不再用 antd 预设红/橙硬编码 */
+.stat-action-buy .ant-statistic-content {
+  color: var(--action-buy);
+}
+.stat-action-watch .ant-statistic-content {
+  color: var(--action-watch);
+}
+
 /* stale-while-revalidate：换股时保留旧内容，顶部细进度条提示新数据加载中 */
 .revalidate-progress {
   position: fixed;

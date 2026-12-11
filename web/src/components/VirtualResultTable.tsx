@@ -163,7 +163,7 @@ export function VirtualResultTable({
                     </Button>
                   </Space>
                   {trades[result.code] && (
-                    <div style={{ fontSize: 10, marginTop: 2, color: trades[result.code].action === 'buy' ? '#ff4d4f' : '#52c41a' }}>
+                    <div style={{ fontSize: 10, marginTop: 2, color: trades[result.code].action === 'buy' ? 'var(--action-buy)' : 'var(--status-neutral)' }}>
                       {trades[result.code].action === 'buy' ? `已买入@${trades[result.code].price.toFixed(2)}` : '已卖出'}
                     </div>
                   )}

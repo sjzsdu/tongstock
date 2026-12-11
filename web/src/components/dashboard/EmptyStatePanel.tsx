@@ -7,16 +7,17 @@ import {
   SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import type { DashboardAction, DashboardEmptyState, EmptyStateReason } from '../../api/client';
+import { STATUS_COLOR } from '../../lib/palette';
 
 const { Text, Paragraph } = Typography;
 
 /** 每种空榜原因对应的图标与色调，让「为什么空」一眼可辨。 */
 const REASON_STYLE: Record<EmptyStateReason, { icon: React.ReactNode; color: string }> = {
   data_not_synced: { icon: <CloudSyncOutlined />, color: '#1677ff' },
-  no_verified_methods: { icon: <SafetyCertificateOutlined />, color: '#faad14' },
+  no_verified_methods: { icon: <SafetyCertificateOutlined />, color: STATUS_COLOR.attention },
   selection_not_run: { icon: <PlayCircleOutlined />, color: '#1677ff' },
-  no_candidates: { icon: <FileSearchOutlined />, color: '#52c41a' },
-  has_candidates: { icon: <ExperimentOutlined />, color: '#52c41a' },
+  no_candidates: { icon: <FileSearchOutlined />, color: STATUS_COLOR.ok },
+  has_candidates: { icon: <ExperimentOutlined />, color: STATUS_COLOR.ok },
 };
 
 const ACTION_ICON: Record<string, React.ReactNode> = {
