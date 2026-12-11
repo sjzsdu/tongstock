@@ -18,6 +18,24 @@ const componentSources = import.meta.glob(
   { query: '?raw', import: 'default', eager: true },
 ) as Record<string, string>;
 
+// WAN-405：组件 / 页面里不许再散落 primary 蓝字面量，色值唯一来源是 lib/palette.ts。
+const uiSources = import.meta.glob(
+  ['../App.tsx', '../components/**/*.tsx', '../pages/**/*.tsx'],
+  { query: '?raw', import: 'default', eager: true },
+) as Record<string, string>;
+const uiStyleSources = import.meta.glob(
+  ['../index.css', '../components/**/*.css'],
+  { query: '?raw', import: 'default', eager: true },
+) as Record<string, string>;
+
+// WAN-405 点名的四个残留红/绿 antd 预设标签组件。
+const legacyTagComponents = [
+  '../components/stock/SignalTabContent.tsx',
+  '../components/methods/MethodPoolDrawer.tsx',
+  '../components/DiscoverResearchPanel.tsx',
+  '../components/dashboard/MethodMechanismDiagram.tsx',
+];
+
 const readSource = (relativePath: string) =>
   readFileSync(new URL(relativePath, import.meta.url), 'utf8');
 const indexCss = readSource('../index.css');
@@ -39,7 +57,7 @@ function contrastRatio(a: string, b: string): number {
 describe('语义色分层（ADR-0001）', () => {
   it('ACTION_COLOR / STATUS_COLOR 与 ADR 一一对应', () => {
     expect(ACTION_COLOR).toMatchObject({
-      buy: '#1677ff',
+      buy: '#0958d9',
       watch: '#f59e0b',
       avoid: '#94a3b8',
       insufficient: '#64748b',
@@ -50,6 +68,7 @@ describe('语义色分层（ADR-0001）', () => {
       attention: '#f59e0b',
       blocked: '#ef4444',
       neutral: '#94a3b8',
+      info: '#1677ff',
     });
   });
 
@@ -71,7 +90,7 @@ describe('语义色分层（ADR-0001）', () => {
     const main = mainTsx;
     const vars = [
       '--action-buy', '--action-watch', '--action-avoid', '--action-insufficient', '--action-downgrade',
-      '--status-ok', '--status-attention', '--status-blocked', '--status-neutral',
+      '--status-ok', '--status-attention', '--status-blocked', '--status-neutral', '--status-info',
     ];
     for (const name of vars) {
       expect(main, `main.tsx 未注入 ${name}`).toContain(`'${name}'`);
@@ -90,6 +109,26 @@ describe('语义色分层（ADR-0001）', () => {
     ];
     for (const color of textColors) {
       expect(contrastRatio(color, '#111827'), `${color} on #111827`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('买入实心标签白字对比度 ≥ 4.5:1（覆盖实心组合）', () => {
+    expect(contrastRatio('#ffffff', ACTION_COLOR.buy), `白字 on ${ACTION_COLOR.buy}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('WAN-405 四个组件不再使用 antd 预设红/绿标签色', () => {
+    for (const path of legacyTagComponents) {
+      const source = readSource(path);
+      expect(source, `${path} 仍有预设红/绿标签`).not.toMatch(/color=[^\n]*['"](red|green)['"]/);
+    }
+  });
+
+  it('组件与页面内不再出现 #1677ff 字面量（色值唯一来源为 palette.ts）', () => {
+    for (const [file, source] of Object.entries(uiSources)) {
+      expect(source.toLowerCase(), `${file} 仍包含 #1677ff 字面量`).not.toContain('#1677ff');
+    }
+    for (const [file, source] of Object.entries(uiStyleSources)) {
+      expect(source.toLowerCase(), `${file} 仍包含 #1677ff 字面量`).not.toContain('#1677ff');
     }
   });
 });

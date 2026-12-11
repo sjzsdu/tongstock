@@ -31,6 +31,7 @@ rootStyle.setProperty('--status-ok', STATUS_COLOR.ok)
 rootStyle.setProperty('--status-attention', STATUS_COLOR.attention)
 rootStyle.setProperty('--status-blocked', STATUS_COLOR.blocked)
 rootStyle.setProperty('--status-neutral', STATUS_COLOR.neutral)
+rootStyle.setProperty('--status-info', STATUS_COLOR.info)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

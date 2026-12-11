@@ -5,7 +5,7 @@ import { STATUS_COLOR } from '../../lib/palette';
 const { Text } = Typography;
 
 const TONE_COLOR: Record<string, string> = {
-  neutral: '#1677ff',
+  neutral: STATUS_COLOR.info,
   positive: STATUS_COLOR.ok,
   warning: STATUS_COLOR.attention,
 };

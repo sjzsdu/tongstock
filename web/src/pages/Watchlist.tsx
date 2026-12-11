@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { STATUS_COLOR } from '../lib/palette';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRightOutlined,
@@ -580,7 +581,7 @@ export default function Watchlist() {
                       ]}
                     >
                       <List.Item.Meta
-                        avatar={<StockOutlined style={{ fontSize: 18, color: '#1677ff' }} />}
+                        avatar={<StockOutlined style={{ fontSize: 18, color: STATUS_COLOR.info }} />}
                         title={
                           <Space wrap>
                             <span>{item.quote?.Name || item.name || item.code}</span>

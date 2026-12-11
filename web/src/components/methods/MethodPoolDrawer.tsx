@@ -53,10 +53,12 @@ export default function MethodPoolDrawer({ open, method, onClose }: MethodPoolDr
       {pool && (
         <Space direction="vertical" size={12} style={{ display: 'flex' }}>
           <Space size={8} wrap>
+            {/* ADR-0001 层 3：扫描/池内是信息计数，当日触发是值得留意的运行状态，不是错误。
+                红色只留给 blocked（证据门槛未过），这里用 attention 橙描边。 */}
             <Tag>快照日 {pool.snapshot_date}</Tag>
-            <Tag color="blue">扫描 {pool.total} 只</Tag>
-            <Tag color="cyan">池内 {pool.in_scope_count} 只</Tag>
-            <Tag color="red">当日触发 {pool.triggered_count} 只</Tag>
+            <Tag className="status-tag-info">扫描 {pool.total} 只</Tag>
+            <Tag className="status-tag-neutral">池内 {pool.in_scope_count} 只</Tag>
+            <Tag className="status-tag-attention">当日触发 {pool.triggered_count} 只</Tag>
           </Space>
           <Text type="secondary" style={{ fontSize: 12 }}>
             池内 = 落在方法 scope（股票池/市值/户均持股/ST 过滤）内；触发 = 当日入场规则命中。数据为最新冻结快照的现值。
@@ -101,8 +103,8 @@ export default function MethodPoolDrawer({ open, method, onClose }: MethodPoolDr
                     return <Tag>排除{record.reason_code ? ` · ${record.reason_code}` : ''}</Tag>;
                   }
                   return record.triggered
-                    ? <Tag color="red">当日触发</Tag>
-                    : <Tag color="default">池内</Tag>;
+                    ? <Tag className="status-tag-attention">当日触发</Tag>
+                    : <Tag>池内</Tag>;
                 },
               },
               {

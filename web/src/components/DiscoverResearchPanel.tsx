@@ -119,8 +119,8 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
           <Card size="small" title={`研究结果 · ${result.research_id.slice(0, 20)}…`}>
             <Space direction="vertical" size={12} style={{ display: 'flex', width: '100%' }}>
               <Space wrap>
-                <Tag color="blue">候选 {result.candidate_count}</Tag>
-                <Tag color={passable > 0 ? 'green' : 'orange'}>样本外通过 {passable}</Tag>
+                <Tag className="status-tag-info">候选 {result.candidate_count}</Tag>
+                <Tag className={passable > 0 ? 'status-tag-ok' : 'status-tag-attention'}>样本外通过 {passable}</Tag>
                 <Tag>结论 {result.conclusion}</Tag>
               </Space>
               {candidates.length === 0 ? (
@@ -142,8 +142,12 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
                       title: '验证结论',
                       dataIndex: 'confidence',
                       width: 110,
+                      // ADR-0001 层 3：验证结论是系统状态。通过=ok，拒绝=blocked。
+                      // 红色在这里明确表示「被证据门槛阻断」，不是普通错误标签。
                       render: (v: string) =>
-                        v === 'passable' ? <Tag color="green">通过</Tag> : <Tag color="red">{v === 'rejected' ? '拒绝' : v}</Tag>,
+                        v === 'passable'
+                          ? <Tag className="status-tag-ok">通过</Tag>
+                          : <Tag className="status-tag-blocked">{v === 'rejected' ? '拒绝' : v}</Tag>,
                     },
                   ]}
                 />
@@ -171,7 +175,7 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
                       <Space wrap>
                         <Typography.Text code>{t.research_id.slice(0, 24)}…</Typography.Text>
                         <Tag>{t.stock_codes?.length ? `${t.stock_codes.length} 只股票` : '—'}</Tag>
-                        <Tag color={t.passable_count > 0 ? 'green' : 'orange'}>通过 {t.passable_count}/{t.candidate_count}</Tag>
+                        <Tag className={t.passable_count > 0 ? 'status-tag-ok' : 'status-tag-attention'}>通过 {t.passable_count}/{t.candidate_count}</Tag>
                       </Space>
                     }
                     description={new Date(t.created_at).toLocaleString('zh-CN')}

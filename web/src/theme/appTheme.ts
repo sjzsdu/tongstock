@@ -1,4 +1,5 @@
 import { theme, type ThemeConfig } from 'antd';
+import { STATUS_COLOR } from '../lib/palette';
 
 /**
  * 全站唯一的 antd 主题配置。
@@ -10,7 +11,7 @@ import { theme, type ThemeConfig } from 'antd';
 export const APP_THEME: ThemeConfig = {
   algorithm: theme.darkAlgorithm,
   token: {
-    colorPrimary: '#1677ff',
+    colorPrimary: STATUS_COLOR.info,
     colorSuccess: '#22c55e',
     colorError: '#ef4444',
     colorWarning: '#f59e0b',
@@ -30,7 +31,7 @@ export const APP_THEME: ThemeConfig = {
     Menu: {
       darkItemBg: '#0f172a',
       darkSubMenuItemBg: '#0f172a',
-      darkItemSelectedBg: '#1677ff',
+      darkItemSelectedBg: STATUS_COLOR.info,
       darkItemHoverBg: '#1e293b',
     },
     Card: {

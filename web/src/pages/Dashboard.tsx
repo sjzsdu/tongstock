@@ -138,7 +138,7 @@ function QuickStartCard({
     <Col xs={12} md={6}>
       <Space direction="vertical" size={6} style={{ display: 'flex' }}>
         <Space size={8}>
-          <span style={{ color: '#1677ff', fontSize: 16 }}>{icon}</span>
+          <span style={{ color: STATUS_COLOR.info, fontSize: 16 }}>{icon}</span>
           <Text strong>{title}</Text>
         </Space>
         <Text type="secondary" style={{ fontSize: 12 }}>

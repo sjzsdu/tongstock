@@ -15,8 +15,10 @@ export const PRICE_PALETTE = {
 // 动作色（ADR-0001 层 2）：「系统建议你做什么」，与涨跌无关。
 // 买入蓝实心 / 观察橙描边 / 回避灰描边 / 数据不足灰虚线 / 名额已满降级橙描边。
 // 禁止借用 PRICE_PALETTE.up 表达买入或卖出。
+// buy 用 #0958d9 而非 antd 默认 #1677ff：实心标签白字在后者上只有 4.10:1，
+// 低于 WCAG AA 4.5:1；#0958d9 约 6.16:1（见 semanticColor.test.ts）。
 export const ACTION_COLOR = {
-  buy: '#1677ff',
+  buy: '#0958d9',
   watch: '#f59e0b',
   avoid: '#94a3b8',
   insufficient: '#64748b',
@@ -25,11 +27,14 @@ export const ACTION_COLOR = {
 
 // 状态色（ADR-0001 层 3）：系统 / 数据健康，不与钱相关。
 // 与主题 token 一致（colorSuccess / colorWarning / colorError）。
+// info 是 primary 蓝的唯一来源：图标、聚焦描边、进度条等「信息性蓝」引用它，
+// 与层 2 的买入蓝（实心标签）区分开，避免组件里再散落 #1677ff 字面量。
 export const STATUS_COLOR = {
   ok: '#22c55e',
   attention: '#f59e0b',
   blocked: '#ef4444',
   neutral: '#94a3b8',
+  info: '#1677ff',
 } as const;
 
 /** 按涨跌值取价格语义色：>0 红、<0 绿、0 平盘灰 */
