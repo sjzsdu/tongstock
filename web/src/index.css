@@ -205,6 +205,16 @@ body {
   color: var(--action-watch);
 }
 
+/* 候选「解释」列最多两行，全文由 title 属性读取 */
+.explanation-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  word-break: break-word;
+}
+
 /* stale-while-revalidate：换股时保留旧内容，顶部细进度条提示新数据加载中 */
 .revalidate-progress {
   position: fixed;
