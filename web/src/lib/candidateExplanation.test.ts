@@ -97,6 +97,10 @@ describe('candidate explanation from retained AST and traces', () => {
     expect(html).not.toContain('查看个股');
     expect(html).not.toContain('规则 · 方法说明');
     expect(html).toContain('合分：');
+    // 解释两行截断 + 评分右对齐等宽，不能只靠截图兜底
+    expect(html).toContain('ant-typography-ellipsis');
+    expect(html).toContain('font-variant-numeric:tabular-nums');
+    expect(html).toContain('text-align:right');
     const stockLink = html.match(/<a[^>]*href="\/app\/stock\/600000"[^>]*>([\s\S]*?)<\/a>/)?.[1] || '';
     expect(stockLink).toContain('浦发银行');
     expect(stockLink.match(/600000/g)).toHaveLength(1);

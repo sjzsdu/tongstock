@@ -45,7 +45,11 @@ import OnboardingWizard from '../components/dashboard/OnboardingWizard';
 import MethodMechanismDiagram from '../components/dashboard/MethodMechanismDiagram';
 import PageLoading from '../components/PageLoading';
 import CandidateExplanation from '../components/dashboard/CandidateExplanation';
+import DecisionSummary from '../components/dashboard/DecisionSummary';
 import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
+import { resolveSearchAction, SEARCH_HINT } from '../lib/dashboardSearch';
+import { STATUS_COLOR } from '../lib/palette';
+import { OVERALL_LABEL } from '../lib/systemStatus';
 
 const { Text, Title } = Typography;
 
@@ -203,6 +207,7 @@ export default function Dashboard() {
   const [question, setQuestion] = useState('');
   const [researching, setResearching] = useState(false);
   const [answer, setAnswer] = useState('');
+  const [answerExpanded, setAnswerExpanded] = useState(false);
   const [showExclusions, setShowExclusions] = useState(false);
   const [seedResult, setSeedResult] = useState<MethodSeedResult>();
   const [syncing, setSyncing] = useState(false);
@@ -211,6 +216,11 @@ export default function Dashboard() {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(ONBOARDING_KEY) !== '1';
   });
+
+  const searchAction = resolveSearchAction(question);
+  const flatAnswer = answer.replace(/\s+/g, ' ').trim();
+  const answerTruncated = flatAnswer.length > 72;
+  const answerSummary = answerTruncated ? `${flatAnswer.slice(0, 72)}…` : flatAnswer;
 
   const refreshDashboardData = useCallback(async () => {
     const [todayResult, positionsResult, namesResult] = await Promise.allSettled([
@@ -293,18 +303,18 @@ export default function Dashboard() {
   };
 
   const research = async () => {
-    const q = question.trim();
-    if (!q) return;
-    const stock = q.match(/\b\d{6}\b/)?.[0];
-    if (stock && q === stock) {
-      navigate(`/stock/${stock}`);
+    const action = resolveSearchAction(question);
+    if (action.kind === 'empty') return;
+    if (action.kind === 'stock') {
+      navigate(`/stock/${action.code}`);
       return;
     }
     setResearching(true);
     setAnswer('');
+    setAnswerExpanded(false);
     try {
       const r = await api.agentChat(
-        `请以投资方法研究流程分析：${q}。必须引用真实数据和证据；没有验证结果就明确拒绝结论。`,
+        `请以投资方法研究流程分析：${action.text}。必须引用真实数据和证据；没有验证结果就明确拒绝结论。`,
       );
       setAnswer(r.response || r.error || 'AI 未返回结果');
     } catch (e) {
@@ -368,6 +378,7 @@ export default function Dashboard() {
 
   return (
     <Space direction="vertical" size={20} style={{ display: 'flex' }}>
+      {/* 1・Hero：搜索即入口，提示与回车行为共用同一判定 */}
       <Card bordered={false} style={{ background: 'linear-gradient(135deg,#102b50,#111827)' }}>
         <Space direction="vertical" size={14} style={{ display: 'flex' }}>
           <Tag color="blue" style={{ width: 'fit-content' }}>
@@ -386,13 +397,38 @@ export default function Dashboard() {
             onSearch={() => void research()}
             enterButton={
               <>
-                <SearchOutlined /> 开始研究
+                <SearchOutlined /> {searchAction.kind === 'stock' ? '打开个股' : '开始研究'}
               </>
             }
             loading={researching}
-            placeholder="输入股票代码、方法名称，或自然语言问题"
+            placeholder={SEARCH_HINT.empty}
           />
-          {answer && <Alert type="info" showIcon icon={<RobotOutlined />} message="AI 研究结果" description={answer} />}
+          {searchAction.kind !== 'empty' && (
+            <Text type="secondary" role="status" data-testid="search-hint" style={{ fontSize: 12 }}>
+              {SEARCH_HINT[searchAction.kind]}
+            </Text>
+          )}
+          {answer && (
+            <Card size="small" bordered styles={{ body: { padding: 12 } }}>
+              <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+                <Space size={8}>
+                  <RobotOutlined />
+                  <Text strong>AI 研究结果</Text>
+                </Space>
+                <Text type={answerExpanded ? undefined : 'secondary'}>{answerExpanded ? answer : answerSummary}</Text>
+                {answerTruncated && (
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ alignSelf: 'flex-start', paddingLeft: 0 }}
+                    onClick={() => setAnswerExpanded((v) => !v)}
+                  >
+                    {answerExpanded ? '收起全文' : '展开全文'}
+                  </Button>
+                )}
+              </Space>
+            </Card>
+          )}
         </Space>
       </Card>
 
@@ -412,8 +448,8 @@ export default function Dashboard() {
         />
       ) : (
         <>
-          {/* P5・系统健康状态面板 */}
-          <SystemHealthPanel health={today.health} data={today.data} asOf={today.as_of} />
+          {/* 2・决策摘要：首屏先看今天有几个答案 */}
+          <DecisionSummary today={today} candidateCount={candidates.length} urgentCount={urgent.length} />
 
           {degraded.length > 0 && (
             <Alert
@@ -425,28 +461,9 @@ export default function Dashboard() {
             />
           )}
 
-          {/* P3・首次引导 */}
-          {showGuide ? (
-            <OnboardingWizard
-              onCompleted={() => {
-                dismissGuide();
-                void load();
-              }}
-            />
-          ) : (
-            <Space size={12} wrap>
-              <Button size="small" type="link" onClick={() => setShowGuide(true)}>
-                重新显示首次引导
-              </Button>
-            </Space>
-          )}
-
           {seedResult && <SeedResultAlert result={seedResult} onDismiss={() => setSeedResult(undefined)} />}
 
-          {/* P4・工作日志 */}
-          <WorkLogPanel workLog={today.work_log} />
-
-          {/* 今日候选：有候选展示候选区，无候选由统一空态占据该位置（不插在候选区前面） */}
+          {/* 3・今日候选；无候选时由统一空态 DecisionEmpty 占据该位置，不与候选卡并排 */}
           {!hasCandidates ? (
             <DecisionEmpty
               reason={today.empty_state.reason}
@@ -469,7 +486,7 @@ export default function Dashboard() {
             />
           ) : selection ? (
             <Card
-              title={`今日候选 · ${selection.snapshot_date}`}
+              title={`今日候选 · ${selection?.snapshot_date}`}
               extra={
                 <Space size={12}>
                   <Popconfirm
@@ -484,19 +501,24 @@ export default function Dashboard() {
                     </Button>
                   </Popconfirm>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    扫描 {selection.scanned_stocks} 只 · 通过资格方法 {selection.eligible_methods} 个
+                    扫描 {selection?.scanned_stocks} 只 · 通过资格方法 {selection?.eligible_methods} 个
                   </Text>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    快照 {selection.snapshot_id}
+                    快照 {selection?.snapshot_id}
                   </Text>
                 </Space>
               }
             >
-              <CandidateExplanation selectionRunID={selection.run_id} candidates={candidates} stockNames={stockNames} onStock={(code) => navigate(`/stock/${code}`)} />
+              <CandidateExplanation
+                selectionRunID={selection.run_id}
+                candidates={candidates}
+                stockNames={stockNames}
+                onStock={(code) => navigate(`/stock/${code}`)}
+              />
             </Card>
           ) : null}
 
-          {/* 持仓卖出判断 */}
+          {/* 4・持仓卖出判断 */}
           {degraded.includes('持仓判断') ? (
             <Alert
               type="error"
@@ -543,13 +565,60 @@ export default function Dashboard() {
             </Card>
           )}
 
-          {/* P6・机制图解（帮助入口） */}
+          {/* 5・运行日志：真实扫描与排除明细，放在首屏之外 */}
+          <WorkLogPanel workLog={today.work_log} />
+
+          {/* 6・系统状态：默认折叠成一行摘要 */}
+          <Collapse
+            ghost
+            items={[
+              {
+                key: 'system-status',
+                label: (
+                  <Space size={8}>
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        background: STATUS_COLOR[today.health.overall],
+                      }}
+                    />
+                    <Text strong>系统状态</Text>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {OVERALL_LABEL[today.health.overall]} · 展开查看数据新鲜度、方法与持仓信号
+                    </Text>
+                  </Space>
+                ),
+                children: <SystemHealthPanel health={today.health} data={today.data} asOf={today.as_of} embedded />,
+              },
+            ]}
+          />
+
+          {/* 7・首次引导：可跳过，决定写入 localStorage */}
+          {showGuide ? (
+            <OnboardingWizard
+              onSkip={dismissGuide}
+              onCompleted={() => {
+                dismissGuide();
+                void load();
+              }}
+            />
+          ) : (
+            <Space size={12} wrap>
+              <Button size="small" type="link" onClick={() => setShowGuide(true)}>
+                重新显示首次引导
+              </Button>
+            </Space>
+          )}
+
+          {/* 8・页尾：帮助、快速开始与真实性声明 */}
           <Collapse
             ghost
             items={[{ key: 'mechanism', label: '帮助：这套工具怎么思考？', children: <MethodMechanismDiagram /> }]}
           />
 
-          {/* 快速开始 */}
           <Card title="快速开始" bordered={false}>
             <Row gutter={[16, 16]}>
               <QuickStartCard
@@ -601,7 +670,6 @@ export default function Dashboard() {
           </Card>
         </>
       )}
-
     </Space>
   );
 }
