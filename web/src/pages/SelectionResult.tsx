@@ -308,8 +308,10 @@ export default function SelectionResult() {
       {
         title: '解释',
         key: 'explanation',
+        width: 260,
         render: (_, c) => (
-          <Text type="secondary" style={{ fontSize: 12 }}>
+          // 两行截断，全文用 title 读取，避免长解释把首屏撑开
+          <Text type="secondary" className="explanation-clamp" style={{ fontSize: 12 }} title={c.explanation}>
             {c.explanation}
           </Text>
         ),
@@ -450,6 +452,14 @@ export default function SelectionResult() {
 
   const hasCandidates = candidates.length > 0;
   const capText = cap !== undefined ? `每个方法本次最多 ${cap} 只` : '每个方法各自计额';
+  // 分组说明收敛为一行：上限 + 本次买入总数/方法数，细节下沉到列标签与展开行。
+  const groupScope = cap !== undefined
+    ? `按方法分组：每个方法本次最多 ${cap} 只买入候选`
+    : '按方法分组：按触发方法拆开本次候选';
+  const groupTotals = flat && flat.buyCount > 0
+    ? `共 ${flat.buyCount} 只、来自 ${flat.methodCount} 个方法`
+    : '本次没有方法产生买入候选';
+  const groupedAlertTitle = `${groupScope} · ${groupTotals}`;
 
   return (
     <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
@@ -458,7 +468,7 @@ export default function SelectionResult() {
           今日候选股票
         </Title>
         <Text type="secondary">
-          快照 {run.snapshot_id} · 快照日期 {run.snapshot_date}
+          快照日期 {run.snapshot_date}
           {run.requested_method_ids?.length ? ` · 指定方法 ${run.requested_method_ids.length} 个` : ''}
         </Text>
         {hasCandidates && (
@@ -522,8 +532,9 @@ export default function SelectionResult() {
         />
       )}
 
+      {/* 首屏只回答「买哪几只」：三个动作数字，诊断信息折叠，避免首屏塞满统计 */}
       <Card size="small">
-        <Space size={32} wrap>
+        <Space size={32} wrap style={{ rowGap: 8 }}>
           <Statistic title="买入" value={stats.buy} className="stat-action-buy" />
           <Statistic title="观察" value={stats.watch} className="stat-action-watch" />
           {truncatedCount > 0 && (
@@ -531,12 +542,30 @@ export default function SelectionResult() {
               <Statistic title="名额已满降级" value={truncatedCount} className="stat-action-watch" />
             </Tooltip>
           )}
-          <Statistic title="回避 / 数据不足" value={stats.avoid + stats.insufficient} />
-          <Statistic title="候选总数" value={stats.total} />
-          {stats.scanned !== undefined && <Statistic title="扫描股票" value={stats.scanned} />}
-          {stats.eligible !== undefined && <Statistic title="可用方法" value={stats.eligible} />}
         </Space>
       </Card>
+
+      <Collapse
+        ghost
+        size="small"
+        items={[{
+          key: 'run-details',
+          label: <Text type="secondary" style={{ fontSize: 12 }}>运行详情</Text>,
+          children: (
+            <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }} colon={false}>
+              <Descriptions.Item label="候选总数">{stats.total}</Descriptions.Item>
+              <Descriptions.Item label="回避 / 数据不足">{stats.avoid + stats.insufficient}</Descriptions.Item>
+              {stats.scanned !== undefined && <Descriptions.Item label="扫描股票">{stats.scanned}</Descriptions.Item>}
+              {stats.eligible !== undefined && <Descriptions.Item label="可用方法">{stats.eligible}</Descriptions.Item>}
+              <Descriptions.Item label="快照 ID">
+                <Text code style={{ fontSize: 11, wordBreak: 'break-all' }}>{run.snapshot_id}</Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="快照日期">{run.snapshot_date}</Descriptions.Item>
+              <Descriptions.Item label="生成于">{run.created_at ? formatDateTime(run.created_at) : '-'}</Descriptions.Item>
+            </Descriptions>
+          ),
+        }]}
+      />
 
       {!hasCandidates && (
         <DecisionEmpty
@@ -595,25 +624,7 @@ export default function SelectionResult() {
 
       {hasCandidates && viewMode === 'grouped' && (
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
-          <Alert
-            type="info"
-            showIcon
-            title={cap !== undefined ? `按方法分组：每个方法本次最多 ${cap} 只买入候选` : '按方法分组：按触发方法拆开本次候选'}
-            description={
-              <Space orientation="vertical" size={2}>
-                <Text style={{ fontSize: 12 }}>
-                  每组只列出该方法的买入名额归属与它截断降级的项。同一只票被多个方法保留时会在多个分组里各出现一次，
-                  并标注「同时被 N 个方法选中」。
-                </Text>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {flat && flat.buyCount > 0
-                    ? `本次共 ${flat.buyCount} 只买入候选，来自 ${flat.methodCount} 个方法；分组不改变任何判定，只是换一种看法。`
-                    : '本次没有方法产生买入候选：观察项不是买入信号。'}
-                  {truncatedCount > 0 ? ` 有 ${truncatedCount} 只因名额已满被降级为观察。` : ''}
-                </Text>
-              </Space>
-            }
-          />
+          <Alert type="info" showIcon title={groupedAlertTitle} />
           {groups.map((group) => {
             const primary = [...group.kept, ...group.truncated];
             const truncation = truncationBreakdown(group);
@@ -706,7 +717,7 @@ export default function SelectionResult() {
       </Card>
 
       <Text type="secondary" style={{ fontSize: 12 }}>
-        生成于 {run.created_at ? formatDateTime(run.created_at) : '-'}。触发事实是方法规则在该快照上的机器判定，历史胜率不代表未来收益，结果不是投资建议。
+        触发事实是方法规则在该快照上的机器判定，历史胜率不代表未来收益，结果不是投资建议。
       </Text>
     </Space>
   );
