@@ -467,10 +467,9 @@ export default function SelectionResult() {
         <Title level={3} style={{ margin: 0 }}>
           今日候选股票
         </Title>
-        <Text type="secondary">
-          快照日期 {run.snapshot_date}
-          {run.requested_method_ids?.length ? ` · 指定方法 ${run.requested_method_ids.length} 个` : ''}
-        </Text>
+        {run.requested_method_ids?.length ? (
+          <Text type="secondary">指定方法 {run.requested_method_ids.length} 个</Text>
+        ) : null}
         {hasCandidates && (
           <>
             <Segmented<ViewMode>
@@ -537,11 +536,9 @@ export default function SelectionResult() {
         <Space size={32} wrap style={{ rowGap: 8 }}>
           <Statistic title="买入" value={stats.buy} className="stat-action-buy" />
           <Statistic title="观察" value={stats.watch} className="stat-action-watch" />
-          {truncatedCount > 0 && (
-            <Tooltip title={`已达到买入门槛、只因所在方法名额已满而降级观察${cap !== undefined ? `（单方法上限 ${cap} 只）` : ''}；不是股票不达标。`}>
-              <Statistic title="名额已满降级" value={truncatedCount} className="stat-action-watch" />
-            </Tooltip>
-          )}
+          <Tooltip title={`已达到买入门槛、只因所在方法名额已满而降级观察${cap !== undefined ? `（单方法上限 ${cap} 只）` : ''}；不是股票不达标。`}>
+            <Statistic title="名额已满降级" value={truncatedCount} className="stat-action-watch" />
+          </Tooltip>
         </Space>
       </Card>
 
@@ -624,7 +621,18 @@ export default function SelectionResult() {
 
       {hasCandidates && viewMode === 'grouped' && (
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
-          <Alert type="info" showIcon title={groupedAlertTitle} />
+          <Alert
+            type="info"
+            showIcon
+            title={
+              <Space size={6} wrap>
+                <span>{groupedAlertTitle}</span>
+                <Tooltip title="同一只票可能被多个方法保留，会在多个分组各出现一次；行内「同时被 N 个方法选中」标签已标明归属。">
+                  <InfoCircleOutlined aria-label="分组重复行说明" style={{ cursor: 'help' }} />
+                </Tooltip>
+              </Space>
+            }
+          />
           {groups.map((group) => {
             const primary = [...group.kept, ...group.truncated];
             const truncation = truncationBreakdown(group);
