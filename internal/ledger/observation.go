@@ -663,6 +663,46 @@ func (s *ObservationService) Summary(ctx context.Context) (map[string]int, error
 	return result, rows.Err()
 }
 
+// MethodSummary reports the hit-rate summary over the most recent `limit`
+// observations of one method. It reuses Summary's "complete window" definition
+// and only reads existing evaluations; it never re-evaluates a contract.
+func (s *ObservationService) MethodSummary(ctx context.Context, methodID string, limit int) (map[string]int, error) {
+	result := map[string]int{"total": 0, "concluded_complete": 0, "hit_complete": 0}
+	if methodID == "" {
+		return result, nil
+	}
+	if limit < 1 || limit > 100 {
+		limit = 30
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT COALESCE(e.status,'ongoing'),e.result_json FROM forward_observation o`+latestEvaluationJoin+` WHERE json_extract(o.contract_json,'$.method_id')=? ORDER BY o.created_at_ns DESC,o.id LIMIT ?`, methodID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var status string
+		var evaluationJSON sql.NullString
+		if err = rows.Scan(&status, &evaluationJSON); err != nil {
+			return nil, err
+		}
+		result["total"]++
+		if !evaluationJSON.Valid || !json.Valid([]byte(evaluationJSON.String)) {
+			continue
+		}
+		var evaluation ObservationEvaluation
+		if json.Unmarshal([]byte(evaluationJSON.String), &evaluation) != nil {
+			continue
+		}
+		if evaluation.Complete && evaluation.Deadline != "" {
+			result["concluded_complete"]++
+			if status == ObservationHit {
+				result["hit_complete"]++
+			}
+		}
+	}
+	return result, rows.Err()
+}
+
 func (s *ObservationService) Codes(ctx context.Context, id string, filter []string) ([]string, error) {
 	query := `SELECT DISTINCT stock_code FROM forward_observation`
 	args := []any{}

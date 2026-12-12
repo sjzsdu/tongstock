@@ -59,7 +59,8 @@ import type {
   EvidenceCard,
   ParadigmPromotionStatusResponse,
 } from '../types/api';
-import type { ErrorEnvelope } from './generated';
+import type { ErrorEnvelope, ObservationMethodSummary } from './generated';
+export type { ObservationMethodSummary } from './generated';
 
 const BASE = '';
 const ACCESS_TOKEN_KEY = 'tongstock.access_token';
@@ -790,6 +791,8 @@ export const api = {
     fetchJSON<{items:ForwardObservation[];total:number;summary:Record<string,number>}>(`/api/forward/observations?${new URLSearchParams({limit:String(limit),offset:String(offset),status})}`),
   observation: (id:string) => fetchJSON<ForwardObservation>(`/api/forward/observations/${encodeURIComponent(id)}`),
   observationRefresh: (id?:string) => fetchJSON<{running:boolean;started:boolean}>('/api/forward/observations/refresh', {method:'POST',body:JSON.stringify({id})}),
+  observationMethodSummary: (methodID:string, limit=30) =>
+    fetchJSON<ObservationMethodSummary>(`/api/forward/observations/method-summary?${new URLSearchParams({method_id:methodID,limit:String(limit)})}`),
 
 	// Forward Run APIs
 	forwardRuns: (limit?: number) =>
