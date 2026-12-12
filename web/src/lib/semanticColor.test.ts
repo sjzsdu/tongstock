@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ACTION_COLOR, PRICE_PALETTE, STATUS_COLOR } from './palette';
+import { ACTION_COLOR, PRICE_PALETTE, STATUS_COLOR, STATUS_TEXT_COLOR } from './palette';
 
 // ADR-0001 / R-06 / R-10：组件内禁止再出现这些 antd 预设色字面量。
 const FORBIDDEN_LEGACY_COLORS = ['#52c41a', '#ff4d4f', '#faad14', '#cf1322', '#d46b08', '#ad6800'];
@@ -70,6 +70,8 @@ describe('语义色分层（ADR-0001）', () => {
       neutral: '#94a3b8',
       info: '#1677ff',
     });
+    // 实心底蓝与文字蓝分离：前者给菜单选中/头像，后者给透明底信息标签。
+    expect(STATUS_TEXT_COLOR).toMatchObject({ info: '#3c89e8' });
   });
 
   it('行情色未变化：涨红跌绿', () => {
@@ -90,7 +92,7 @@ describe('语义色分层（ADR-0001）', () => {
     const main = mainTsx;
     const vars = [
       '--action-buy', '--action-watch', '--action-avoid', '--action-insufficient', '--action-downgrade',
-      '--status-ok', '--status-attention', '--status-blocked', '--status-neutral', '--status-info',
+      '--status-ok', '--status-attention', '--status-blocked', '--status-neutral', '--status-info', '--status-text-info',
     ];
     for (const name of vars) {
       expect(main, `main.tsx 未注入 ${name}`).toContain(`'${name}'`);
@@ -106,6 +108,7 @@ describe('语义色分层（ADR-0001）', () => {
       STATUS_COLOR.attention,
       STATUS_COLOR.blocked,
       STATUS_COLOR.neutral,
+      STATUS_TEXT_COLOR.info,
     ];
     for (const color of textColors) {
       expect(contrastRatio(color, '#111827'), `${color} on #111827`).toBeGreaterThanOrEqual(4.5);

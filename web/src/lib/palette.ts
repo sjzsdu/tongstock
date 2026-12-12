@@ -37,6 +37,13 @@ export const STATUS_COLOR = {
   info: '#1677ff',
 } as const;
 
+// 信息类「文字」专用色：实心蓝 #1677ff 在深色卡片底上只有 4.32:1，
+// 达不到小字 AA。透明底的 .status-tag-info 改用 antd dark 的 blue7，
+// 在 #111827 上约 5.0:1；#1677ff 继续只作实心底（菜单选中、头像等）。
+export const STATUS_TEXT_COLOR = {
+  info: '#3c89e8',
+} as const;
+
 /** 按涨跌值取价格语义色：>0 红、<0 绿、0 平盘灰 */
 export function priceColor(value: number): string {
   if (value > 0) return PRICE_PALETTE.up;

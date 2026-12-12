@@ -198,8 +198,8 @@ body {
 }
 .status-tag-info.ant-tag {
   background: transparent;
-  border-color: var(--status-info);
-  color: var(--status-info);
+  border-color: var(--status-text-info);
+  color: var(--status-text-info);
 }
 
 /* 统计数字沿用动作色，不再用 antd 预设红/橙硬编码 */
