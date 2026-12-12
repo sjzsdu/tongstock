@@ -200,3 +200,41 @@ describe('SelectionResult 首屏精简（WAN-398）', () => {
     expect(count).toBe(1);
   });
 });
+
+describe('SelectionResult 首屏打磨（WAN-407）', () => {
+  it('无降级候选时仍固定显示三个统计数字，降级项为 0', () => {
+    const { container } = renderPage(
+      run({
+        candidates: [candidate({ rank: 1, code: '600000', action: 'buy', kept_by_method_ids: ['m1'] })],
+        action_counts: { buy: 1 },
+      }),
+    );
+
+    const statTitles = Array.from(container.querySelectorAll('.ant-statistic-title')).map(
+      (el) => el.textContent,
+    );
+    expect(statTitles).toEqual(['买入', '观察', '名额已满降级']);
+
+    const downgradeStat = Array.from(container.querySelectorAll('.ant-statistic')).find(
+      (el) => el.querySelector('.ant-statistic-title')?.textContent === '名额已满降级',
+    );
+    expect(downgradeStat?.querySelector('.ant-statistic-content')?.textContent).toBe('0');
+  });
+
+  it('快照日期不重复：页头不显示，仅保留在运行详情折叠区', () => {
+    const { container } = renderPage(populatedRun());
+
+    // 折叠区默认不渲染内容，此时页头也不应再出现快照日期
+    expect(container.textContent).not.toContain('快照日期');
+
+    fireEvent.click(screen.getByText('运行详情'));
+    expect(screen.getByText('快照日期')).toBeTruthy();
+  });
+
+  it('分组视图提供跨组重复行的说明入口', () => {
+    const { container } = renderPage(populatedRun());
+
+    // 说明做成 hover 提示的 info 图标，不占首屏一行
+    expect(container.querySelector('[aria-label="分组重复行说明"]')).not.toBeNull();
+  });
+});
