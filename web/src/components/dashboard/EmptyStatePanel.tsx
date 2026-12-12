@@ -13,9 +13,9 @@ const { Text, Paragraph } = Typography;
 
 /** 每种空榜原因对应的图标与色调，让「为什么空」一眼可辨。 */
 const REASON_STYLE: Record<EmptyStateReason, { icon: React.ReactNode; color: string }> = {
-  data_not_synced: { icon: <CloudSyncOutlined />, color: '#1677ff' },
+  data_not_synced: { icon: <CloudSyncOutlined />, color: STATUS_COLOR.info },
   no_verified_methods: { icon: <SafetyCertificateOutlined />, color: STATUS_COLOR.attention },
-  selection_not_run: { icon: <PlayCircleOutlined />, color: '#1677ff' },
+  selection_not_run: { icon: <PlayCircleOutlined />, color: STATUS_COLOR.info },
   no_candidates: { icon: <FileSearchOutlined />, color: STATUS_COLOR.ok },
   has_candidates: { icon: <ExperimentOutlined />, color: STATUS_COLOR.ok },
 };

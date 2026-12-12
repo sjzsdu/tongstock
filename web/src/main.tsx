@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App as AntApp, ConfigProvider } from 'antd'
 import './index.css'
 import App from './App.tsx'
-import { ACTION_COLOR, PRICE_PALETTE, STATUS_COLOR } from './lib/palette'
+import { ACTION_COLOR, PRICE_PALETTE, STATUS_COLOR, STATUS_TEXT_COLOR } from './lib/palette'
 import { applyRestoredAppPath } from './lib/appPath'
 // 主题配置单点：main.tsx 与组件测试共用同一份深色主题（见 theme/appTheme.ts）
 import { APP_THEME } from './theme/appTheme'
@@ -31,6 +31,8 @@ rootStyle.setProperty('--status-ok', STATUS_COLOR.ok)
 rootStyle.setProperty('--status-attention', STATUS_COLOR.attention)
 rootStyle.setProperty('--status-blocked', STATUS_COLOR.blocked)
 rootStyle.setProperty('--status-neutral', STATUS_COLOR.neutral)
+rootStyle.setProperty('--status-info', STATUS_COLOR.info)
+rootStyle.setProperty('--status-text-info', STATUS_TEXT_COLOR.info)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

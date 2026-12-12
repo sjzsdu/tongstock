@@ -6,6 +6,7 @@ import { api, type PositionDecision, type TradeInfo } from '../api/client';
 import DecisionEmpty from '../components/DecisionEmpty';
 import PageLoading from '../components/PageLoading';
 import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
+import { STATUS_COLOR } from '../lib/palette';
 import type { QuoteItem } from '../types/api';
 import { positionMetrics, portfolioSummary } from '../lib/portfolioPnL';
 
@@ -209,7 +210,7 @@ export default function Portfolio() {
                 title="持仓数量"
                 value={positions.length}
                 suffix="只"
-                valueStyle={{ color: '#1677ff' }}
+                valueStyle={{ color: STATUS_COLOR.info }}
               />
               <Statistic
                 title="持仓成本"
@@ -241,7 +242,7 @@ export default function Portfolio() {
                 title="盈利占比"
                 value={(profitableCount / positions.length * 100).toFixed(1)}
                 suffix="%"
-                valueStyle={{ color: '#1677ff' }}
+                valueStyle={{ color: STATUS_COLOR.info }}
               />
             </Flex>
             {noQuoteCount > 0 && (

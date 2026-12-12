@@ -18,6 +18,7 @@ import {
 } from 'antd';
 import type { SignalWithInterpretation } from '../types/api';
 import { formatDate } from '../lib/datetime';
+import { STATUS_COLOR } from '../lib/palette';
 
 interface SignalInterpretationCardProps {
   interpretations: SignalWithInterpretation[];
@@ -102,7 +103,7 @@ export default function SignalInterpretationCard({
       <Card size="small" style={{ background: 'rgba(22,119,255,0.08)' }}>
         <Space direction="vertical" size={8} style={{ display: 'flex' }}>
           <Space>
-            <BulbOutlined style={{ color: '#1677ff' }} />
+            <BulbOutlined style={{ color: STATUS_COLOR.info }} />
             <Typography.Text strong>信号摘要</Typography.Text>
           </Space>
           <Typography.Text>{overallSummary}</Typography.Text>

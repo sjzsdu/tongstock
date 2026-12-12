@@ -22,7 +22,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate } from 'react-router-dom';
 import type { BlockComparison, BlockComparisonStock } from '../types/api';
-import { priceColor } from '../lib/palette';
+import { priceColor, STATUS_COLOR } from '../lib/palette';
 
 function safeNumber(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -212,7 +212,7 @@ export default function StockCompareView({
 
       {/* 板块汇总表（标注 maxBlockStocks 口径） */}
       <Card
-        title={<Space><FundOutlined style={{ color: '#1677ff' }} />板块汇总</Space>}
+        title={<Space><FundOutlined style={{ color: STATUS_COLOR.info }} />板块汇总</Space>}
         extra={
           <Typography.Text type="secondary">
             每板块最多取前 30 只个股参与统计（maxBlockStocks=30），大板块数据可能不完整
@@ -259,7 +259,7 @@ function BlockCompareCard({
     <Card
       title={
         <Space>
-          <FundOutlined style={{ color: '#1677ff' }} />
+          <FundOutlined style={{ color: STATUS_COLOR.info }} />
           <Typography.Text strong>{comparison.block_name || '未知板块'}</Typography.Text>
           <Tag color={comparison.block_type === 1 ? 'blue' : 'green'}>
             {blockFile.includes('fg') ? '行业' : blockFile.includes('gn') ? '概念' : '指数'}

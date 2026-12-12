@@ -61,10 +61,10 @@ export default function OnboardingWizard({ onCompleted, onSkip }: { onCompleted?
   return (
     <Card
       bordered={false}
-      style={{ borderLeft: '3px solid #1677ff' }}
+      style={{ borderLeft: `3px solid ${STATUS_COLOR.info}` }}
       title={
         <Space>
-          <ThunderboltOutlined style={{ color: '#1677ff' }} />
+          <ThunderboltOutlined style={{ color: STATUS_COLOR.info }} />
           <Text strong>第一次使用？跟着走一遍</Text>
         </Space>
       }
