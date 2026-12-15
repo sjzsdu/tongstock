@@ -21,7 +21,7 @@
 }
 
 /* 动效敏感用户：停掉所有无限动画与过渡，静态状态保持可读。
-   revalidate 进度条原本无限滑动，停止动画后仍以静态条保留加载提示。 */
+   revalidate 进度条不再滑动，但仍保留「8 秒后隐藏」的静态兜底。 */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -30,6 +30,11 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  /* 覆盖上面的全局 0.01ms：进度条不滑动，但 8 秒后照样消失 */
+  .revalidate-progress {
+    animation: revalidate-expire 8s steps(1, end) forwards !important;
+    animation-duration: 8s !important;
   }
 }
 
@@ -275,7 +280,8 @@ body {
   z-index: 2000;
   background: linear-gradient(90deg, var(--status-info) 0%, #4c9aff 50%, var(--status-info) 100%);
   background-size: 50% 100%;
-  animation: revalidate-slide 1.2s linear infinite;
+  /* 滑动提示加载中；8 秒后无论请求是否结束都隐藏，避免卡住时一直悬在顶部 */
+  animation: revalidate-slide 1.2s linear infinite, revalidate-expire 8s steps(1, end) forwards;
 }
 
 @keyframes revalidate-slide {
@@ -284,6 +290,17 @@ body {
   }
   100% {
     background-position: 150% 0;
+  }
+}
+
+@keyframes revalidate-expire {
+  0%,
+  99.999% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
   }
 }
 
@@ -743,4 +760,23 @@ body {
 }
 .news-hot-item.is-top .news-hot-bar > span {
   background: linear-gradient(90deg, #ef4444, #f97316);
+}
+
+/* 持仓卡片自适应栅格：单卡至少 280px、最多 400px；375 视口下只排一列且无横向溢出。
+   min(280px, 100%) 在极窄容器（<280px）让位于容器宽度，避免强制最小宽度撑破页面。 */
+.position-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 400px));
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+.position-card {
+  width: 100%;
+  cursor: pointer;
+}
+.position-card:focus-visible {
+  outline: 2px solid var(--status-info, #4c9aff);
+  outline-offset: 2px;
 }

@@ -267,11 +267,14 @@ export default function SelectionResult() {
 
   const buildColumns = useCallback(
     (groupMethodId?: string): ColumnsType<SelectionCandidate> => [
-      { title: '排名', dataIndex: 'rank', width: 70 },
+      // 窄屏下排名与代码一起冻结在左侧：代码是候选的身份锚点，排名紧邻它；
+      // 只冻结第二列会让第一列从固定列底下穿过，antd 会按列序自动算出 left 偏移。
+      { title: '排名', dataIndex: 'rank', width: 70, fixed: 'left' },
       {
         title: '代码',
         dataIndex: 'code',
         width: 110,
+        fixed: 'left',
         render: (v: string) => (
           <Link to={`/stock/${v}`} aria-label={`查看股票 ${v}`}>
             <Text strong code style={{ fontSize: 12 }}>{v}</Text>

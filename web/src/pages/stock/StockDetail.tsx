@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AreaChartOutlined, BankOutlined, BarChartOutlined, ClockCircleOutlined, DollarOutlined, FileExcelOutlined, GiftOutlined, InfoCircleOutlined, ThunderboltOutlined, WarningOutlined } from '@ant-design/icons';
+import { AreaChartOutlined, BankOutlined, BarChartOutlined, ClockCircleOutlined, DollarOutlined, EllipsisOutlined, FileExcelOutlined, GiftOutlined, InfoCircleOutlined, ThunderboltOutlined, WarningOutlined } from '@ant-design/icons';
 import { Button, Card, Collapse, Empty, Flex, Space, Spin, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { api } from '../../api/client';
 import type { XdXrItem } from '../../types/api';
@@ -250,6 +250,9 @@ export default function StockDetail() {
           <Tabs
             activeKey={tab}
             onChange={(key) => switchTab(key as Tab)}
+            // 8 个标签在窄屏放不下时，rc-tabs 会把溢出项收进这个「更多」下拉；
+            // 显式给图标加可读名称，让溢出指示对读屏用户也可发现。
+            moreIcon={<EllipsisOutlined aria-label="更多标签页" />}
             items={TAB_ITEMS.map((item) => ({ key: item.key, label: <Space>{item.icon}{item.label}</Space> }))}
           />
         )}
