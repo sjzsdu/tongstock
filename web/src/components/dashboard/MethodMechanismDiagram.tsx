@@ -69,7 +69,7 @@ export default function MethodMechanismDiagram() {
 
   return (
     <Card size="small" title="这套工具怎么思考">
-      <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+      <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
         <div
           style={{
             display: 'grid',
@@ -91,7 +91,7 @@ export default function MethodMechanismDiagram() {
                   background: `${color}0a`,
                 }}
               >
-                <Space direction="vertical" size={4} style={{ display: 'flex' }}>
+                <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
                   <Text strong style={{ color }}>
                     {stage.title}
                   </Text>

@@ -49,6 +49,7 @@ import DecisionSummary from '../components/dashboard/DecisionSummary';
 import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
 import { resolveSearchAction, SEARCH_HINT } from '../lib/dashboardSearch';
 import { STATUS_COLOR } from '../lib/palette';
+import { POSITION_ACTION_LABEL } from '../lib/positionAction';
 import { OVERALL_LABEL } from '../lib/systemStatus';
 
 const { Text, Title } = Typography;
@@ -136,7 +137,7 @@ function QuickStartCard({
 }) {
   return (
     <Col xs={12} md={6}>
-      <Space direction="vertical" size={6} style={{ display: 'flex' }}>
+      <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
         <Space size={8}>
           <span style={{ color: STATUS_COLOR.info, fontSize: 16 }}>{icon}</span>
           <Text strong>{title}</Text>
@@ -171,7 +172,7 @@ function SeedResultAlert({ result, onDismiss }: { result: MethodSeedResult; onDi
           : `内置示例方法已用真实数据回测：${result.verified} 个通过证据门槛`
       }
       description={
-        <Space direction="vertical" size={4} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
           <Text type="secondary" style={{ fontSize: 12 }}>
             验证区间 {result.date_start} ~ {result.date_end}，股票池 {result.universe_size} 只（冻结快照 {result.snapshot_id}）
           </Text>
@@ -377,10 +378,10 @@ export default function Dashboard() {
   const urgent = (positions?.decisions || []).filter((x) => x.action === 'exit' || x.action === 'reduce');
 
   return (
-    <Space direction="vertical" size={20} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={20} style={{ display: 'flex' }}>
       {/* 1・Hero：搜索即入口，提示与回车行为共用同一判定 */}
-      <Card bordered={false} style={{ background: 'linear-gradient(135deg,#102b50,#111827)' }}>
-        <Space direction="vertical" size={14} style={{ display: 'flex' }}>
+      <Card variant="borderless" style={{ background: 'linear-gradient(135deg,#102b50,#111827)' }}>
+        <Space orientation="vertical" size={14} style={{ display: 'flex' }}>
           <Tag color="blue" style={{ width: 'fit-content' }}>
             AI 原生投资决策
           </Tag>
@@ -409,8 +410,8 @@ export default function Dashboard() {
             </Text>
           )}
           {answer && (
-            <Card size="small" bordered styles={{ body: { padding: 12 } }}>
-              <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+            <Card size="small" variant="outlined" styles={{ body: { padding: 12 } }}>
+              <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
                 <Space size={8}>
                   <RobotOutlined />
                   <Text strong>AI 研究结果</Text>
@@ -556,7 +557,7 @@ export default function Dashboard() {
                               : d.action === 'reduce' ? 'status-tag-attention'
                               : 'status-tag-neutral'
                           }>
-                            {d.action}
+                            {POSITION_ACTION_LABEL[d.action] ?? d.action}
                           </Tag>
                           {d.inferred && <Tag>推断依据</Tag>}
                         </Space>
@@ -623,7 +624,7 @@ export default function Dashboard() {
             items={[{ key: 'mechanism', label: '帮助：这套工具怎么思考？', children: <MethodMechanismDiagram /> }]}
           />
 
-          <Card title="快速开始" bordered={false}>
+          <Card title="快速开始" variant="borderless">
             <Row gutter={[16, 16]}>
               <QuickStartCard
                 icon={<DashboardOutlined />}

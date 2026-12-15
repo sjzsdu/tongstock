@@ -70,7 +70,7 @@ export function SignalTabContent({ chartLoading, analysis, sortedSignals, sorted
   }
 
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       {analysis && (
         <SignalInterpretationCard
           interpretations={analysis.interpretations ?? []}
@@ -91,7 +91,7 @@ export function SignalTabContent({ chartLoading, analysis, sortedSignals, sorted
         </Col>
         <Col xs={24} xl={12}>
           <Card>
-            <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+            <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
               <Typography.Text type="secondary">上涨/下跌强度</Typography.Text>
               <Progress
                 percent={Math.min(100, Math.max(0, 50 + pct * 5))}

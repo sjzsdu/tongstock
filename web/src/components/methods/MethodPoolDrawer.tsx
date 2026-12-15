@@ -51,7 +51,7 @@ export default function MethodPoolDrawer({ open, method, onClose }: MethodPoolDr
     >
       {error && <Alert type="error" showIcon message="股票池读取失败" description={error} />}
       {pool && (
-        <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
           <Space size={8} wrap>
             {/* ADR-0001 层 3：扫描/池内是信息计数，当日触发是值得留意的运行状态，不是错误。
                 红色只留给 blocked（证据门槛未过），这里用 attention 橙描边。 */}

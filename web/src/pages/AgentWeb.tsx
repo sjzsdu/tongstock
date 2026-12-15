@@ -457,7 +457,7 @@ export default function AgentWeb() {
         })}
       </div>
 
-      <Space direction="vertical" style={{ width: '100%', marginTop: 12, flex: '0 0 auto' }}>
+      <Space orientation="vertical" style={{ width: '100%', marginTop: 12, flex: '0 0 auto' }}>
         <Button type="primary" block onClick={startNewConversation}>
           + 开启新对话
         </Button>
@@ -607,7 +607,7 @@ export default function AgentWeb() {
                     image={Empty.PRESENTED_IMAGE_SIMPLE}
                     style={{ marginTop: 80 }}
                     description={
-                      <Space direction="vertical" size={8} align="center">
+                      <Space orientation="vertical" size={8} align="center">
                         <Text type="secondary">还没有对话，选一个角色开始提问吧</Text>
                         <Button size="small" icon={<RobotOutlined />} onClick={openRolePicker}>
                           选择角色

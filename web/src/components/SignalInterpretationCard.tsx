@@ -98,10 +98,10 @@ export default function SignalInterpretationCard({
   }
 
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       {/* 综合摘要 */}
       <Card size="small" style={{ background: 'rgba(22,119,255,0.08)' }}>
-        <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
           <Space>
             <BulbOutlined style={{ color: STATUS_COLOR.info }} />
             <Typography.Text strong>信号摘要</Typography.Text>
@@ -135,7 +135,7 @@ export default function SignalInterpretationCard({
               </Space>
             ),
             children: (
-              <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+              <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
                 {/* 概要 */}
                 <div>
                   <Typography.Text strong style={{ marginRight: 8 }}>解读：</Typography.Text>

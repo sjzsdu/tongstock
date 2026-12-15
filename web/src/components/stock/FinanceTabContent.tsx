@@ -109,7 +109,7 @@ export function FinanceTabContent({
   ];
 
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       <Card title="财务概览">
         <Descriptions bordered column={{ xs: 1, md: 2, xl: 4 }}>
           {financeItems.map(([label, value, unit]) => (
@@ -192,7 +192,7 @@ export function FinanceTabContent({
         {financeTrendLoading ? (
           <Flex justify="center" align="center" style={{ minHeight: 320 }}><Spin size="large" /></Flex>
         ) : financeTrends && activeFinanceMetrics.length > 0 ? (
-          <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+          <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
             <Row gutter={[16, 16]}>
               {activeFinanceMetrics.slice(0, 4).map((metric) => (
                 <Col key={metric.key} xs={24} md={12} xl={6}>

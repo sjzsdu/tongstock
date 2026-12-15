@@ -74,7 +74,7 @@ export default function EventDetail() {
   }
 
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       {/* 返回按钮 */}
       <Button
         icon={<ArrowLeftOutlined />}
@@ -86,7 +86,7 @@ export default function EventDetail() {
 
       {/* 事件概览卡片 */}
       <Card>
-        <Space direction="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
+        <Space orientation="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
           <div>
             <Typography.Title level={2} style={{ marginBottom: 8 }}>
               {formatEventTitle(event.title)}
@@ -176,7 +176,7 @@ export default function EventDetail() {
                 color: news.hotScore > 100 ? '#ef4444' : STATUS_COLOR.info,
                 dot: <span style={{ fontSize: 12 }}>{news.hotScore}</span>,
                 children: (
-                  <Space direction="vertical" size={8} style={{ display: 'flex', width: '100%' }}>
+                  <Space orientation="vertical" size={8} style={{ display: 'flex', width: '100%' }}>
                     <Typography.Title level={4} style={{ margin: 0 }}>
                       {news.title}
                     </Typography.Title>
@@ -236,7 +236,7 @@ export default function EventDetail() {
           {sources.length === 0 ? (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无新闻" />
           ) : (
-            <Space direction="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
+            <Space orientation="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
               {sources.map((source) => {
                 const sourceNews = sortedNews.filter((n) => n.source === source);
                 if (sourceNews.length === 0) return null;

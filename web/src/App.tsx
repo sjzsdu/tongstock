@@ -22,7 +22,8 @@ import StockSearchInput from './components/StockSearchInput';
 import ErrorBoundary from './components/ErrorBoundary';
 import AccessTokenModal from './components/AccessTokenModal';
 import { useDocumentTitle } from './hooks/useDocumentTitle';
-import { titleForPath } from './lib/pageTitle';
+import { headingForPath, titleForPath } from './lib/pageTitle';
+import { buildBreadcrumbs } from './lib/breadcrumbs';
 import { STATUS_COLOR } from './lib/palette';
 
 const Observations = lazy(lazyWithReload(() => import('./pages/Observations')));
@@ -299,6 +300,9 @@ function AppLayout({ children }: { children: React.ReactNode }) {
           className={`app-content${isFullscreen ? ' app-content-fill' : ''}`}
           style={{ padding: isFullscreen ? 0 : isMobile ? 12 : 24 }}
         >
+          {/* 文档大纲的 h1：视觉隐藏但可被屏幕阅读器与大纲工具识别，
+              页面可见标题仍沿用原有 level，避免视觉翻新 */}
+          <h1 className="sr-only">{headingForPath(location.pathname)}</h1>
           <Suspense fallback={<RouteFallback />}>
             {children}
           </Suspense>
@@ -362,54 +366,4 @@ export default function App() {
       </AppLayout>
     </BrowserRouter>
   );
-}
-
-function buildBreadcrumbs(pathname: string) {
-  const parts = pathname.split('/').filter(Boolean);
-  const items: { title: React.ReactNode }[] = [{ title: <Link to="/">TongStock</Link> }];
-
-  if (parts.length === 0) {
-    items.push({ title: '首页' });
-    return items;
-  }
-
-  if (parts[0] === 'methods' && parts[1] === 'selection') {
-    items.push({ title: <Link to="/methods">我的选股方法</Link> });
-    items.push({ title: '今日候选股票' });
-    return items;
-  }
-
-  const labels: Record<string, string> = {
-    stock: '个股分析',
-    choose: '选择股票',
-    watchlist: '自选股',
-    screen: '信号筛选',
-    portfolio: '持仓卖出',
-    observations: '走势验证',
-    blocks: '股票池',
-    settings: '配置',
-    paradigms: '范式库',
-    monitoring: '范式监控',
-    methods: '我的选股方法',
-    advanced: '高级研究与管理',
-    selection: '选股结果',
-    agent: 'AI 助手',
-    index: '指数详情',
-    news: '财经资讯',
-    event: '热点事件',
-  };
-
-  let current = '';
-  parts.forEach((part, index) => {
-    current += `/${part}`;
-    const isLast = index === parts.length - 1;
-    // 末段若是事件 ID 这类不透明标识，面包屑不要直接显示 event_xxx
-    const isOpaqueId = isLast && /^event_[\da-z]+$/i.test(part);
-    const label = isOpaqueId ? '事件详情' : labels[part] ?? part;
-    items.push({
-      title: isLast ? label : <Link to={current}>{label}</Link>,
-    });
-  });
-
-  return items;
 }

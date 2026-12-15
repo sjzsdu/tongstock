@@ -92,7 +92,7 @@ function ParadigmInfo({ paradigm }: { paradigm: ParadigmItem }) {
   const reliability = paradigm.validation?.reliability_label || 'unknown';
   const reliabilityColor: Record<string, string> = { high: 'green', medium: 'orange', low: 'red', unknown: 'default' };
   return (
-    <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
       <Alert
         type="warning"
         showIcon
@@ -243,7 +243,7 @@ function AnalysisTab({ agentText, stockCode, stockName }: { agentText: string; s
   }, [stockCode]);
 
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       <div>
         <Typography.Text strong style={{ display: 'block', marginBottom: 8 }}>
           条件对照 — {stockName || stockCode}
@@ -292,7 +292,7 @@ function ReviewTab({ paradigm }: { paradigm: ParadigmItem }) {
   };
 
   return (
-    <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
       <Alert type="info" showIcon message="复盘闭环" description="记录实际收益和主观评分后，可以逐步统计范式质量。" />
       <Select
         value={status}
@@ -332,7 +332,7 @@ function OpsTab({ stockCode }: { stockCode: string }) {
   }, [stockCode]);
 
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       {loading && <Spin size="small" />}
       {stats && (
         <Descriptions bordered size="small" column={2}>
@@ -382,7 +382,7 @@ function SideContent({ paradigm, evaluatedConfirm, evaluatedInvalid, agentText, 
           key: 'conditions',
           label: side === 'buy' ? '条件' : '条件',
           children: (
-            <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+            <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
               {paradigm && <ParadigmInfo paradigm={paradigm} />}
               {paradigm && paradigm.buy_conditions?.length > 0 && (
                 <div>

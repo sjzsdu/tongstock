@@ -41,7 +41,7 @@ export default function WorkLogPanel({ workLog }: { workLog: DashboardWorkLog })
       <Row gutter={[16, 16]}>
         {workLog.lines.map((line) => (
           <Col key={line.key} xs={12} sm={8} md={6} lg={4}>
-            <Space direction="vertical" size={0} style={{ display: 'flex' }}>
+            <Space orientation="vertical" size={0} style={{ display: 'flex' }}>
               <Statistic
                 title={line.label}
                 value={line.value}

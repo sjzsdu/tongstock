@@ -94,7 +94,7 @@ export default function StockChoose() {
   return (
     <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 'calc(100vh - 180px)' }}>
       <Card style={{ width: '100%', maxWidth: 720 }}>
-        <Space direction="vertical" size={24} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={24} style={{ display: 'flex' }}>
           <div style={{ textAlign: 'center' }}>
             <Typography.Title level={2}>个股分析</Typography.Title>
             <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
@@ -109,7 +109,7 @@ export default function StockChoose() {
             onSelect={(match) => navigate(`/stock/${match.code}`)}
           />
 
-          <Space direction="vertical" size={4} style={{ textAlign: 'center', display: 'flex' }}>
+          <Space orientation="vertical" size={4} style={{ textAlign: 'center', display: 'flex' }}>
             <Typography.Text type="secondary">支持股票代码、简称、拼音和首字母搜索</Typography.Text>
             <Typography.Text type="secondary">当存在多个匹配项时，请先从候选列表中选择</Typography.Text>
           </Space>

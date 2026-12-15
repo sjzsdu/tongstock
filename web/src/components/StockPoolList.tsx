@@ -20,7 +20,7 @@ export function StockPoolList({ pools, currentPoolId, onSelect, onAdd, onEdit, o
           <Button type="primary" size="small" icon={<PlusOutlined />} onClick={onAdd} />
         </Space>
       }
-      bodyStyle={{ padding: '12px' }}
+      styles={{ body: { padding: '12px' } }}
     >
       <List
         dataSource={pools}

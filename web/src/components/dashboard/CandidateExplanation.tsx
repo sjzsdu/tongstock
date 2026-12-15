@@ -66,7 +66,7 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
       }).slice(0, 3);
       return (
         <List.Item>
-          <Space direction="vertical" size={4} style={{ display: 'flex', width: '100%' }}>
+          <Space orientation="vertical" size={4} style={{ display: 'flex', width: '100%' }}>
             <Row align="middle" justify="space-between" gutter={[8, 0]} wrap={false}>
               <Col flex="auto">
                 <Space wrap size={8}>
@@ -96,7 +96,7 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
             <Paragraph tabIndex={0} ellipsis={{ rows: 2, tooltip: explanation }} style={{ margin: 0 }}>{explanation}</Paragraph>
             <Row gutter={[16, 4]}>
               <Col xs={24} md={14}>
-                <Space direction="vertical" size={2} style={{ display: 'flex' }}>
+                <Space orientation="vertical" size={2} style={{ display: 'flex' }}>
                   <Space wrap size={[10, 2]} aria-label="历史表现与退出参考">
                     <Tooltip trigger={['hover', 'focus']} title={`主方法：${primary?.method_name || '未记录'}；${historical.source}，不是本股未来胜率。`}><Text strong tabIndex={0} style={SMALL}>历史胜率 {performancePercent(historical.winRate)}{historical.trades != null && `（${historical.trades.toLocaleString('en-US')}笔样本）`}</Text></Tooltip>
                     <Tooltip trigger={['hover', 'focus']} title="回测中各标的/窗口最大回撤的均值，按幅度显示；不是组合最大回撤，也不是止损比例。"><Text tabIndex={0} style={SMALL}>历史回撤（均值）{performancePercent(historical.drawdown)}</Text></Tooltip>
@@ -110,7 +110,7 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
                 </Space>
               </Col>
               <Col xs={24} md={10}>
-                <Space direction="vertical" size={2} style={{ display: 'flex' }}>
+                <Space orientation="vertical" size={2} style={{ display: 'flex' }}>
                   <Text strong style={SMALL}>为什么入选：触发 {candidate.triggers.length} 个方法</Text>
                   {summary.length ? summary.map((fact) => <Text key={fact.path + fact.condition} type="secondary" style={TINY}>{fact.passed ? '✓' : '未通过'} {fact.condition}；当前 {fact.actual}</Text>) : <Text type="secondary" style={TINY}>未保留匹配版本的指标信息，请打开方法说明查看记录。</Text>}
                   {selectionRunID && <ObservationCreateButton runID={selectionRunID} candidate={candidate} methodCards={methods} />}
@@ -125,12 +125,12 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
     <Drawer afterOpenChange={(open) => {
       if (open && jumpToScore) { scoreRef.current?.scrollIntoView({ block: 'start' }); scoreRef.current?.focus({ preventScroll: true }); }
     }} open={!!selected} onClose={() => setSelected(undefined)} title={selected ? `${selected.trigger.method_name} · ${stockNames[selected.candidate.code] || selected.candidate.code}` : '方法说明'} size={drawerWidth}>
-      {selected && <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+      {selected && <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
         <Space wrap size={4} aria-label="切换本股触发方法">
           {selected.candidate.triggers.map((trigger) => <Button key={trigger.method_id} size="small" type={trigger.method_id === selected.trigger.method_id ? 'primary' : 'default'} onClick={() => setSelected({ candidate: selected.candidate, trigger })}>{trigger.method_name.replace(/^\[内置\]\s*/, '')}</Button>)}
         </Space>
         <Card size="small" title="该方法的历史表现（不是本股未来概率）">
-          <Space direction="vertical" size={6} style={{ display: 'flex' }}>
+          <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
             <Text strong>历史胜率 {performancePercent(performance.winRate)} · 样本外 {performance.trades ?? '未记录'} 笔</Text>
             <Tooltip title="各标的/样本外窗口的最大回撤均值；不是整个组合最大回撤，也不是候选止损幅度。"><Text>历史回撤（均值）{performancePercent(performance.drawdown)}</Text></Tooltip>
             <Text>样本期：{performance.start || '未记录'} ~ {performance.end || '未记录'}；来源：{performance.source}。</Text>
@@ -140,7 +140,7 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
         <Card size="small" title="本股触发方法的各自历史表现">
           <List size="small" dataSource={selected.candidate.triggers} renderItem={(trigger) => {
             const history = historicalPerformance(trigger, methods[trigger.method_id]);
-            return <List.Item><Space direction="vertical" size={2}><Text>{trigger.method_name}：胜率 {performancePercent(history.winRate)}（{history.trades?.toLocaleString('en-US') ?? '未记录'}笔样本）；回撤均值 {performancePercent(history.drawdown)}</Text><Text type="secondary">{history.start || '未记录'} ~ {history.end || '未记录'}；{history.source}</Text></Space></List.Item>;
+            return <List.Item><Space orientation="vertical" size={2}><Text>{trigger.method_name}：胜率 {performancePercent(history.winRate)}（{history.trades?.toLocaleString('en-US') ?? '未记录'}笔样本）；回撤均值 {performancePercent(history.drawdown)}</Text><Text type="secondary">{history.start || '未记录'} ~ {history.end || '未记录'}；{history.source}</Text></Space></List.Item>;
           }} />
         </Card>
         {!sameVersion && <Alert type="warning" showIcon title="以下规则是方法当前版本说明" description="没有匹配到触发时的规则版本，因此不会用当前规则猜测历史事实对应的指标。" />}
@@ -152,18 +152,18 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
         </Card>
         <Card size="small" title="为什么这只股票命中">
           <Text>已记录 {facts.filter((fact) => fact.passed && fact.mapped).length} 条通过的条件（共 {facts.filter((fact) => fact.mapped).length} 条可对应条件）；“或”组合允许部分分支未通过。</Text>
-          <List size="small" dataSource={facts} renderItem={(fact) => <List.Item><Space direction="vertical" size={2}>
+          <List size="small" dataSource={facts} renderItem={(fact) => <List.Item><Space orientation="vertical" size={2}>
             <span><Tag color={fact.passed ? 'green' : 'default'}>{fact.passed ? '通过' : '未通过'}</Tag>{fact.condition}</span><Text type="secondary">当前：{fact.actual}</Text>
           </Space></List.Item>} />
         </Card>
         <div ref={scoreRef} tabIndex={-1} aria-label="评分计算详情">
         <Card size="small" title="评分怎么计算 · 不是胜率">
-          {isFactor ? <Text>来自截面因子排序，仅观察，无普通方法聚合买入门槛；因子分不是胜率。</Text> : <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+          {isFactor ? <Text>来自截面因子排序，仅观察，无普通方法聚合买入门槛；因子分不是胜率。</Text> : <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
             <Text>方法评分 {selected.trigger.score.toFixed(4)}：历史证据及数据质量的确定性排序分，条件是否命中由上方事实单独判断。</Text>
             <Text>入场条件是筛选门槛，评分不会按指标超出阈值的幅度加分。不同方法的样本外收益、交易笔数即使不同，只要落在同一证据档位和样本分界，且其他调整相同，就可能同分；同分不表示历史效果相同。</Text>
             {tiedScoreGroups(selected.candidate).map((group) => <Alert key={group.score} type="info" showIcon title={`${group.names.length}个方法同为 ${group.score.toFixed(4)} 分`} description={`本次同分方法：${group.names.join('、')}。这是本次运行保存的最终分；详细加减项以已保存数据为准。`} />)}
             <Text strong>本次所有触发方法的最终评分</Text>
-            <List size="small" dataSource={selected.candidate.triggers} renderItem={(trigger) => <List.Item><Space direction="vertical" size={2}><Text>{trigger.method_name}：{trigger.score.toFixed(4)}</Text>{trigger.evidence && <Text type="secondary">触发时证据 {trigger.evidence.confidence}；样本外 {trigger.evidence.oos_trades} 笔；收益 {(trigger.evidence.oos_return * 100).toFixed(2)}%；回撤均值 {performancePercent(Math.abs(trigger.evidence.oos_max_drawdown))}。</Text>}</Space></List.Item>} />
+            <List size="small" dataSource={selected.candidate.triggers} renderItem={(trigger) => <List.Item><Space orientation="vertical" size={2}><Text>{trigger.method_name}：{trigger.score.toFixed(4)}</Text>{trigger.evidence && <Text type="secondary">触发时证据 {trigger.evidence.confidence}；样本外 {trigger.evidence.oos_trades} 笔；收益 {(trigger.evidence.oos_return * 100).toFixed(2)}%；回撤均值 {performancePercent(Math.abs(trigger.evidence.oos_max_drawdown))}。</Text>}</Space></List.Item>} />
             <Text>评分规则：普通证据基础0.55，较强证据(strong)基础0.72；≥100笔样本外交易加0.04；最大回撤低于−20%扣0.08；成交额缺失或非正扣0.08；存在健康值时按75%调整后基础分 + 25%健康值混合。</Text>
             {score ? <>
               <Text>证据基础分 {score.evidence_base.toFixed(4)}（普通 0.55，strong 为 0.72）；样本≥100加分 +{score.sample_bonus.toFixed(4)}；回撤超过20%扣分 −{score.drawdown_penalty.toFixed(4)}；成交额缺失或非正扣分 −{score.missing_amount_penalty.toFixed(4)}。</Text>
@@ -171,7 +171,7 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
             </> : <Text type="secondary">旧记录仅保留方法最终评分，无法还原每项加减；成交额和健康明细未记录，不能认定没有调整。使用当时保存的触发方法评分复核聚合。</Text>}
             {!score && <Text>{retainedEvidenceExplanation(selected.trigger)}</Text>}
             <Text strong>{aggregateSummary(selected.candidate)}</Text>
-            <List size="small" header="逐方法合分（按最终评分排序）" dataSource={scoreContributions(selected.candidate)} renderItem={(item) => <List.Item><Space direction="vertical" size={2}>
+            <List size="small" header="逐方法合分（按最终评分排序）" dataSource={scoreContributions(selected.candidate)} renderItem={(item) => <List.Item><Space orientation="vertical" size={2}>
               <Text>{item.methodName}：方法分 {item.score.toFixed(4)}</Text>
               <Text type="secondary">{item.primary ? `最高分作为基础：${item.contribution.toFixed(4)}` : `附加分 min(0.03, ${item.score.toFixed(4)} × 0.04) = ${item.contribution.toFixed(4)}`}</Text>
             </Space></List.Item>} />

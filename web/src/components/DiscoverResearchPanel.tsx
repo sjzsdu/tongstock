@@ -86,7 +86,7 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
       }
       extra={<Typography.Text type="secondary">在真实冻结数据上挖掘候选规律，并在样本外验证</Typography.Text>}
     >
-      <Space direction="vertical" size={12} style={{ display: 'flex', width: '100%' }}>
+      <Space orientation="vertical" size={12} style={{ display: 'flex', width: '100%' }}>
         <Space.Compact style={{ width: '100%' }}>
           <Input
             placeholder="可选：研究问题（默认：研究上涨前反复出现的共同特征）"
@@ -117,7 +117,7 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
 
         {result && !running && (
           <Card size="small" title={`研究结果 · ${result.research_id.slice(0, 20)}…`}>
-            <Space direction="vertical" size={12} style={{ display: 'flex', width: '100%' }}>
+            <Space orientation="vertical" size={12} style={{ display: 'flex', width: '100%' }}>
               <Space wrap>
                 <Tag className="status-tag-info">候选 {result.candidate_count}</Tag>
                 <Tag className={passable > 0 ? 'status-tag-ok' : 'status-tag-attention'}>样本外通过 {passable}</Tag>

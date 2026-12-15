@@ -50,11 +50,11 @@ export default function EmptyStatePanel({
 
   return (
     <Card
-      bordered={false}
+      variant="borderless"
       style={{ borderLeft: `3px solid ${style.color}` }}
       styles={{ body: { padding: 16 } }}
     >
-      <Space direction="vertical" size={10} style={{ display: 'flex' }}>
+      <Space orientation="vertical" size={10} style={{ display: 'flex' }}>
         <Space size={10}>
           <span style={{ color: style.color, fontSize: 18 }}>{style.icon}</span>
           <Text strong style={{ fontSize: 15 }}>
@@ -103,7 +103,7 @@ export function ExclusionBreakdown({
       showIcon
       message="排除原因明细"
       description={
-        <Space direction="vertical" size={6} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
           <Space size={16} wrap>
             {entries.map(([code, n]) => (
               <Text key={code} type="secondary" style={{ fontSize: 12 }}>
@@ -112,7 +112,7 @@ export function ExclusionBreakdown({
             ))}
           </Space>
           {samples.length > 0 && (
-            <Space direction="vertical" size={2} style={{ display: 'flex' }}>
+            <Space orientation="vertical" size={2} style={{ display: 'flex' }}>
               {samples.slice(0, 5).map((s, i) => (
                 <Text key={`${s.reason_code}-${i}`} type="secondary" style={{ fontSize: 12 }}>
                   {s.code ? `${s.code} · ` : ''}

@@ -338,7 +338,7 @@ export default function NewsHome() {
             }
         >
           {loading ? (
-            <Space direction="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
+            <Space orientation="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
               {[...Array(5)].map((_, i) => (
                 <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <div style={{ height: 14, backgroundColor: '#1f2937', borderRadius: 4, width: 240 }} />

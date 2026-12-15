@@ -351,12 +351,12 @@ export default function IndexDetail() {
     },
   ];
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
-      <Card bordered={false} style={{ background: 'linear-gradient(135deg, rgba(30,41,59,0.95), rgba(15,23,42,0.92))' }}>
+    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
+      <Card variant="borderless" style={{ background: 'linear-gradient(135deg, rgba(30,41,59,0.95), rgba(15,23,42,0.92))' }}>
         <Flex justify="space-between" align="flex-start" gap={16} wrap>
-          <Space direction="vertical" size={14} style={{ flex: 1, minWidth: 280 }}>
+          <Space orientation="vertical" size={14} style={{ flex: 1, minWidth: 280 }}>
             {showTabs && (
-              <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+              <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
                 <Space wrap size={[8, 8]}>
                   <Tag color="blue">{code}</Tag>
                   <Tag color={ktype === 'day' ? 'geekblue' : 'purple'}>{ktype.toUpperCase()}</Tag>
@@ -421,7 +421,7 @@ export default function IndexDetail() {
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={
-              <Space direction="vertical" size={4}>
+              <Space orientation="vertical" size={4}>
                 <Typography.Text strong>未找到该指数</Typography.Text>
                 <Typography.Text type="secondary">请确认指数代码是否正确。</Typography.Text>
               </Space>
@@ -439,7 +439,7 @@ export default function IndexDetail() {
       )}
 
       {showTabs && tab === 'chart' && (klines.length > 0 || chartLoading) && (
-        <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
           <Card>
             <ChartToolbar
               ktype={ktype}
@@ -457,7 +457,7 @@ export default function IndexDetail() {
               </Flex>
             </Card>
           ) : (
-            <Card bodyStyle={{ padding: 0 }}>
+            <Card styles={{ body: { padding: 0 } }}>
               <CandlestickChart klines={klines} indicator={indicator} mainOverlay={mainOverlay} subPanel={subPanel} />
             </Card>
           )}
@@ -490,7 +490,7 @@ export default function IndexDetail() {
         const vwap = totalVolume > 0 ? totalAmount / totalVolume : lastClose;
 
         return (
-          <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+          <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
             <Card>
               <Space wrap size={[16, 12]}>
                 <Typography.Text type="secondary">{minuteDate || formatShortDate(new Date())}</Typography.Text>
@@ -498,7 +498,7 @@ export default function IndexDetail() {
                 <Typography.Text>均价 <span className={vwap >= lastClose ? 'price-up' : 'price-down'}>{vwap.toFixed(2)}</span></Typography.Text>
               </Space>
             </Card>
-            <Card bodyStyle={{ padding: 0 }}>
+            <Card styles={{ body: { padding: 0 } }}>
               <MinuteChart data={minuteData} lastClose={lastClose} />
             </Card>
           </Space>
@@ -506,12 +506,12 @@ export default function IndexDetail() {
       })()}
 
       {showTabs && tab === 'stats' && klines.length > 0 && (
-        <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
           <Card title={<Space><BarChartOutlined />涨跌统计</Space>}>
             <Row gutter={[16, 16]}>
               <Col xs={24} md={8}>
                 <Card size="small">
-                  <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+                  <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
                     <Typography.Text type="secondary">上涨家数</Typography.Text>
                     <Statistic
                       value={lastBar?.UpCount}
@@ -523,7 +523,7 @@ export default function IndexDetail() {
               </Col>
               <Col xs={24} md={8}>
                 <Card size="small">
-                  <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+                  <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
                     <Typography.Text type="secondary">下跌家数</Typography.Text>
                     <Statistic
                       value={lastBar?.DownCount}
@@ -535,7 +535,7 @@ export default function IndexDetail() {
               </Col>
               <Col xs={24} md={8}>
                 <Card size="small">
-                  <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+                  <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
                     <Typography.Text type="secondary">平盘家数</Typography.Text>
                     <Statistic
                       value={(lastBar?.UpCount || 0) + (lastBar?.DownCount || 0) > 0 ? 0 : '-'}
@@ -550,7 +550,7 @@ export default function IndexDetail() {
             <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
               <Col xs={24}>
                 <Card size="small" title="涨跌比例">
-                  <Space direction="vertical" size={8} style={{ display: 'flex', width: '100%' }}>
+                  <Space orientation="vertical" size={8} style={{ display: 'flex', width: '100%' }}>
                     <Progress
                       percent={lastBar && (lastBar.UpCount + lastBar.DownCount) > 0
                         ? (lastBar.UpCount / (lastBar.UpCount + lastBar.DownCount)) * 100

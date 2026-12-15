@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   HOME_TITLE,
   clampTitle,
+  headingForPath,
   indexTitle,
   stockTitle,
   titleForPath,
@@ -47,6 +48,29 @@ describe('pageTitle', () => {
     it('未知路由兜底', () => {
       expect(titleForPath('/nope')).toBe('页面不存在 · TongStock')
       expect(titleForPath('/stock')).toBe('个股分析 · TongStock')
+    })
+  })
+
+  describe('headingForPath（文档级 h1）', () => {
+    it('首页 h1 与菜单、面包屑同为「今日决策」', () => {
+      expect(headingForPath('/')).toBe('今日决策')
+      expect(headingForPath('')).toBe('今日决策')
+    })
+
+    it('常规页面 h1 去掉品牌后缀', () => {
+      expect(headingForPath('/stock/choose')).toBe('个股分析')
+      expect(headingForPath('/portfolio')).toBe('持仓卖出')
+      expect(headingForPath('/methods/selection/selection-123')).toBe('今日候选股票')
+      expect(headingForPath('/news/event/abc123')).toBe('热点事件')
+    })
+
+    it('详情页 h1 按路由稳定，不依赖异步数据', () => {
+      expect(headingForPath('/stock/601688/chart')).toBe('个股 601688')
+      expect(headingForPath('/index/999999')).toBe('上证指数')
+    })
+
+    it('未知路由也有 h1，文档大纲不会出现空标题', () => {
+      expect(headingForPath('/nope')).toBe('页面不存在')
     })
   })
 

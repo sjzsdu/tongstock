@@ -142,7 +142,7 @@ export function ProductStatusBanner({ state, onRetry, contextLabel }: StatusBase
         </Space>
       }
       description={
-        <Space direction="vertical" size={4}>
+        <Space orientation="vertical" size={4}>
           {state.meta.actionHint && <Text>{state.meta.actionHint}</Text>}
           {state.meta.reason && (
             <Text type="secondary" style={{ fontSize: 12 }}>
@@ -201,7 +201,7 @@ export function ProductStatusBlock({ state, onRetry }: StatusBaseProps) {
     <Empty
       image={state.kind === 'unavailable' ? Empty.PRESENTED_IMAGE_SIMPLE : undefined}
       description={
-        <Space direction="vertical" size={4}>
+        <Space orientation="vertical" size={4}>
           <Space>
             {cfg.icon}
             <Text strong>{state.meta.label}</Text>

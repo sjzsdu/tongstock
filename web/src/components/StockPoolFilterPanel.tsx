@@ -42,17 +42,17 @@ export function StockPoolFilterPanel({ pool, onEdit }: StockPoolFilterPanelProps
           </Button>
         </Space>
       }
-      bodyStyle={{ padding: '16px' }}
+      styles={{ body: { padding: '16px' } }}
     >
       {pool.filters.length === 0 ? (
-        <Space direction="vertical" size={12} style={{ display: 'flex', width: '100%' }}>
+        <Space orientation="vertical" size={12} style={{ display: 'flex', width: '100%' }}>
           <Empty description="暂无筛选条件" />
           <Button type="primary" size="small" icon={<PlusOutlined />} onClick={onEdit}>
             添加筛选条件
           </Button>
         </Space>
       ) : (
-        <Space direction="vertical" size={8} style={{ display: 'flex', width: '100%' }}>
+        <Space orientation="vertical" size={8} style={{ display: 'flex', width: '100%' }}>
           {pool.filters.map((filter, index) => (
             <div key={index}>
               <Tag color="blue">{filterFieldOptions.find(f => f.field === filter.field)?.label}</Tag>

@@ -60,7 +60,7 @@ export function NewsTabContent({ result, loading }: NewsTabContentProps) {
   }
 
   return (
-    <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
       {result.status === 'stale' && result.degraded && result.degraded.length > 0 && (
         <Card size="small">
           <Typography.Text type="warning">
@@ -106,7 +106,7 @@ export function NewsTabContent({ result, loading }: NewsTabContentProps) {
                     </Space>
                   }
                   description={
-                    <Space direction="vertical" size={4}>
+                    <Space orientation="vertical" size={4}>
                       {item.summary && (
                         <Typography.Text type="secondary">{item.summary}</Typography.Text>
                       )}

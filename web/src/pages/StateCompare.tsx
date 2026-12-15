@@ -64,7 +64,7 @@ export default function StateCompare() {
 
   if (codes.length === 0) return <Empty description="请从筛选结果带入股票，或在地址中提供 codes" />;
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       <Card>
         <Flex justify="space-between" align="center" wrap gap={12}>
           <div>
