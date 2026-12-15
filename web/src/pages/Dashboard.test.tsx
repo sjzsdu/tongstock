@@ -227,3 +227,22 @@ describe('Dashboard 搜索双行为', () => {
     expect(screen.getByText(LONG_ANSWER)).toBeTruthy()
   })
 })
+
+describe('Dashboard 持仓卖出判断标签', () => {
+  it('清仓用红描边、减仓用橙描边、其它动作用灰描边，按严重度区分', async () => {
+    mocks.dashboardToday.mockResolvedValue(todayWithCandidates)
+    mocks.positionDecisionToday.mockResolvedValue({
+      decisions: [
+        { code: '600000', name: '浦发银行', action: 'exit', explanation: '触发退出', deadline: '2026-12-12', inferred: false, priority: 'high', executable: true, return_pct: -8, price_time: '2026-12-10' },
+        { code: '000001', name: '平安银行', action: 'reduce', explanation: '部分止盈', deadline: '2026-12-13', inferred: false, priority: 'medium', executable: true, return_pct: 5, price_time: '2026-12-10' },
+        { code: '601398', name: '工商银行', action: 'hold', explanation: '继续持有', deadline: '2026-12-20', inferred: false, priority: 'low', executable: true, return_pct: 1, price_time: '2026-12-10' },
+      ],
+    })
+
+    renderPage()
+
+    expect((await screen.findByText('exit')).className).toContain('status-tag-blocked')
+    expect(screen.getByText('reduce').className).toContain('status-tag-attention')
+    expect(screen.getByText('hold').className).toContain('status-tag-neutral')
+  })
+})

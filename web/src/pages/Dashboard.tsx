@@ -550,8 +550,12 @@ export default function Dashboard() {
                           <b>
                             {d.code} {d.name}
                           </b>
-                          {/* 卖出/减仓是「需处理」的状态，用橙色描边；红色只留给涨跌与 danger 按钮 */}
-                          <Tag className={d.action === 'exit' || d.action === 'reduce' ? 'status-tag-attention' : 'status-tag-neutral'}>
+                          {/* ADR-0001 状态色：清仓最紧急用红描边，减仓需处理用橙描边，其余灰描边 */}
+                          <Tag className={
+                            d.action === 'exit' ? 'status-tag-blocked'
+                              : d.action === 'reduce' ? 'status-tag-attention'
+                              : 'status-tag-neutral'
+                          }>
                             {d.action}
                           </Tag>
                           {d.inferred && <Tag>推断依据</Tag>}
