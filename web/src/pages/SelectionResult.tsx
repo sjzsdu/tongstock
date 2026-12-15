@@ -79,18 +79,18 @@ function triggerNames(c: SelectionCandidate): string {
 }
 
 /**
- * 动作列。per-method 上限落地后，「名额已满被降级」的观察项已经达到买入
+ * 动作列。per-method 上限落地后，「买入名额已满被降级」的观察项已经达到买入
  * 门槛，只是排在方法内第 N 名之外，视觉上必须和「股票不达标」的真 watch 区分。
  */
 function actionCell(c: SelectionCandidate, cap?: number, groupMethodId?: string) {
   if (isTruncatedDowngrade(c)) {
-    const capNote = cap !== undefined ? `（每个方法本次最多 ${cap} 只，名额已满）` : '（该方法本次买入名额已满）';
+    const capNote = cap !== undefined ? `（每个方法本次最多 ${cap} 只，买入名额已满）` : '（该方法本次买入名额已满）';
     return (
       <Tooltip
-        title={`已通过买入门槛（评分与退出计划都完整），只因触发它的方法名额被更靠前的候选占满而降级观察${capNote}；这不是股票不达标。`}
+        title={`已通过买入门槛（评分与退出计划都完整），只因触发它的方法买入名额被更靠前的候选占满而降级观察${capNote}；这不是股票不达标。`}
       >
         <Tag className="action-tag-downgrade" icon={<InfoCircleOutlined />}>
-          名额已满 · 降级观察
+          买入名额已满 · 降级观察
         </Tag>
       </Tooltip>
     );
@@ -385,7 +385,7 @@ export default function SelectionResult() {
               {t.evidence && (
                 <Descriptions.Item label="证据">
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    样本外 {t.evidence.oos_trades} 笔 / 胜率 {formatPercent(t.evidence.oos_win_rate)} / 收益 {pct(t.evidence.oos_return)}
+                    留出验证 {t.evidence.oos_trades} 笔 / 胜率 {formatPercent(t.evidence.oos_win_rate)} / 收益 {pct(t.evidence.oos_return)}
                     {t.evidence.confidence_reason ? ` / 原因 ${t.evidence.confidence_reason}` : ''}
                   </Text>
                 </Descriptions.Item>
@@ -554,8 +554,8 @@ export default function SelectionResult() {
         <Space size={32} wrap style={{ rowGap: 8 }}>
           <Statistic title="买入" value={stats.buy} className="stat-action-buy" />
           <Statistic title="观察" value={stats.watch} className="stat-action-watch" />
-          <Tooltip title={`已达到买入门槛、只因所在方法名额已满而降级观察${cap !== undefined ? `（单方法上限 ${cap} 只）` : ''}；不是股票不达标。`}>
-            <Statistic title="名额已满降级" value={truncatedCount} className="stat-action-watch" />
+          <Tooltip title={`已达到买入门槛、只因所在方法买入名额已满而降级观察${cap !== undefined ? `（单方法上限 ${cap} 只）` : ''}；不是股票不达标。`}>
+            <Statistic title={<><Term name="quota" />已满降级</>} value={truncatedCount} className="stat-action-watch" />
           </Tooltip>
         </Space>
       </Card>
@@ -624,7 +624,7 @@ export default function SelectionResult() {
               )}
               {flat.truncatedCount > 0 && (
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  另有 {flat.truncatedCount} 只票已达到买入门槛，只因所在方法名额已满而降级为观察（标记为「名额已满 · 降级观察」，与股票不达标的观察项不同）。
+                  另有 {flat.truncatedCount} 只票已达到买入门槛，只因所在方法买入名额已满而降级为观察（标记为「买入名额已满 · 降级观察」，与股票不达标的观察项不同）。
                 </Text>
               )}
               {legacyAttribution && (
@@ -663,17 +663,17 @@ export default function SelectionResult() {
                     <Text strong>{group.methodName}</Text>
                     <Tag className="action-tag-buy">
                       买入 {group.kept.length}
-                      {/* 因子通道 watch-only、不占名额，显示上限会误导 */}
+                      {/* 因子通道 watch-only、不占买入名额，显示上限会误导 */}
                       {group.cap !== undefined && group.methodId !== FACTOR_METHOD_ID ? ` / 上限 ${group.cap}` : ''}
                     </Tag>
                     {truncation.downgraded > 0 && (
-                      <Tooltip title="已达到买入门槛，只因该方法名额已满而降级观察；不是股票不达标。">
-                        <Tag className="action-tag-downgrade" icon={<InfoCircleOutlined />}>名额已满降级 {truncation.downgraded}</Tag>
+                      <Tooltip title="已达到买入门槛，只因该方法买入名额已满而降级观察；不是股票不达标。">
+                        <Tag className="action-tag-downgrade" icon={<InfoCircleOutlined />}>买入名额已满降级 {truncation.downgraded}</Tag>
                       </Tooltip>
                     )}
                     {truncation.keptElsewhere > 0 && (
-                      <Tooltip title="被该方法的名额截断，但买入名额来自其它方法，本票仍是买入。">
-                        <Tag>本方法名额外 {truncation.keptElsewhere}</Tag>
+                      <Tooltip title="被该方法的买入名额截断，但买入名额来自其它方法，本票仍是买入。">
+                        <Tag>本方法买入名额之外 {truncation.keptElsewhere}</Tag>
                       </Tooltip>
                     )}
                     {group.others.length > 0 && <Tag>其它候选 {group.others.length}</Tag>}

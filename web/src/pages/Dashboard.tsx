@@ -170,8 +170,8 @@ function SeedResultAlert({ result, onDismiss }: { result: MethodSeedResult; onDi
       onClose={onDismiss}
       title={
         allRejected
-          ? `内置示例方法已用真实数据回测：${result.registered} 个已登记，0 个通过证据门槛`
-          : `内置示例方法已用真实数据回测：${result.verified} 个通过证据门槛`
+          ? <span>内置示例方法已用真实数据回测：{result.registered} 个已登记，0 个通过<Term name="validation" /></span>
+          : <span>内置示例方法已用真实数据回测：{result.verified} 个通过<Term name="validation" /></span>
       }
       description={
         <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
@@ -184,7 +184,7 @@ function SeedResultAlert({ result, onDismiss }: { result: MethodSeedResult; onDi
               <Tag color={o.passable ? 'green' : 'red'}>{o.passable ? '通过门槛' : '未通过门槛'}</Tag>
               {o.confidence && <Tag>{`置信度 ${o.confidence}`}</Tag>}
               <Text type="secondary" style={{ fontSize: 12 }}>
-                样本外 {o.oos_trades} 笔，收益 {(o.oos_return * 100).toFixed(2)}%，最大回撤{' '}
+                <Term name="holdout" /> {o.oos_trades} 笔，收益 {(o.oos_return * 100).toFixed(2)}%，最大回撤{' '}
                 {(o.oos_max_drawdown * 100).toFixed(2)}%
               </Text>
               {o.error && <Text type="danger" style={{ fontSize: 12 }}>{o.error}</Text>}

@@ -39,8 +39,8 @@ const STAGES: Stage[] = [
     key: 'verify',
     title: '② 验证',
     tone: 'purple',
-    summary: '在冻结的真实历史上做样本外回测',
-    detail: '训练段调参、样本外段检验；证据不达标的方法直接拒绝，绝不进入候选。',
+    summary: '在冻结的真实历史上做留出验证回测',
+    detail: '训练段调参、留出验证段检验；证据不达标的方法直接拒绝，绝不进入候选。',
   },
   {
     key: 'select',

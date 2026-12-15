@@ -12,7 +12,6 @@ import Term from '../components/Term';
 import { GlossaryQuickRef } from '../components/GlossaryPanel';
 import type { QuoteItem } from '../types/api';
 import { positionMetrics, portfolioSummary } from '../lib/portfolioPnL';
-import { POSITION_ACTION_LABEL } from '../lib/positionAction';
 
 const { Paragraph, Text, Title } = Typography;
 

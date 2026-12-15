@@ -75,17 +75,17 @@ export default function MethodValidationDrawer({ open, method, audit, researchTr
               <Card size="small" title="验证结果">
                 <Descriptions column={{ xs: 1, sm: 2 }} size="small" colon={false}>
                   <Descriptions.Item label="历史命中率"><Text strong>{formatPercent(evidence.outcome_hit_rate)}</Text></Descriptions.Item>
-                  <Descriptions.Item label="样本外交易胜率"><Text strong>{formatPercent(evidence.oos_win_rate)}</Text></Descriptions.Item>
+                  <Descriptions.Item label="留出验证交易胜率"><Text strong>{formatPercent(evidence.oos_win_rate)}</Text></Descriptions.Item>
                   <Descriptions.Item label="证据等级"><Tag color={TONE_COLOR[evidenceTone(evidence)]}>{evidenceLevel(evidence)}</Tag></Descriptions.Item>
-                  <Descriptions.Item label="样本外交易">{evidence.oos_trades} 笔</Descriptions.Item>
-                  <Descriptions.Item label="样本外收益">{formatPercent(evidence.oos_return)}</Descriptions.Item>
+                  <Descriptions.Item label="留出验证交易">{evidence.oos_trades} 笔</Descriptions.Item>
+                  <Descriptions.Item label="留出验证收益">{formatPercent(evidence.oos_return)}</Descriptions.Item>
                   <Descriptions.Item label="最大回撤">{formatPercent(evidence.oos_max_drawdown)}</Descriptions.Item>
                   <Descriptions.Item label="Sharpe / Sortino">{formatRatio(evidence.sharpe_ratio)} / {formatRatio(evidence.sortino_ratio)}</Descriptions.Item>
                   <Descriptions.Item label="成功定义">{outcomeLabel(method.outcome)}</Descriptions.Item>
                   {evidence.outcome_hit_rate !== undefined && <Descriptions.Item label="命中样本">{evidence.outcome_observations ?? '未记录'} 个</Descriptions.Item>}
                 </Descriptions>
                 <Paragraph type="secondary" style={{ margin: '8px 0 0', fontSize: 12 }}>
-                  历史命中率按「成功定义」逐样本统计；样本外交易胜率按真实回测交易的盈亏笔数统计，两者口径不同，数值可能不一致。
+                  历史命中率按「成功定义」逐样本统计；留出验证交易胜率按真实回测交易的盈亏笔数统计，两者口径不同，数值可能不一致。
                 </Paragraph>
               </Card>
 

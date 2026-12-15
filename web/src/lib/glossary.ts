@@ -30,11 +30,11 @@ export const GLOSSARY: Record<GlossaryKey, GlossaryEntry> = {
   },
   holdout: {
     term: '留出验证',
-    definition: '把时间上更晚的一段行情单独留出来做样本外检验，避免方法只在历史样本上好看。',
+    definition: '把时间上更晚的一段行情单独留出来做留出验证检验，避免方法只在历史样本上好看。',
   },
   quota: {
     term: '买入名额',
-    definition: '组合同时持有的仓位有限，名额占满后即使股票符合条件，也只能降级为观察。',
+    definition: '组合同时持有的仓位有限，买入名额占满后即使股票符合条件，也只能降级为观察。',
   },
   inferred: {
     term: '推断依据',

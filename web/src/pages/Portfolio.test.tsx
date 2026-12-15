@@ -88,7 +88,9 @@ describe('Portfolio 失败态与未授权态', () => {
     expect(screen.queryByText('暂无持仓')).toBeNull()
   })
 
-  it('风险队列动作值显示中文，不把后端枚举英文直出给用户', async () => {
+  it('动作值显示中文，不把后端枚举英文直出给用户（判断并入持仓卡片）', async () => {
+    mocks.tradePositions.mockResolvedValue({ positions: [position] })
+    mocks.quotes.mockResolvedValue([{ Code: '600000', Price: 11 }])
     mocks.positionDecisionToday.mockResolvedValue({
       decisions: [{
         code: '600000', name: '浦发银行', action: 'exit', priority: 'high',
@@ -99,7 +101,9 @@ describe('Portfolio 失败态与未授权态', () => {
 
     renderPage()
 
-    expect(await screen.findByText(/600000 浦发银行 · 退出/)).toBeTruthy()
+    const actionTag = await screen.findByText('退出')
+    expect(actionTag.className).toContain('status-tag-blocked')
+    expect(actionTag.closest('.ant-card')?.textContent).toContain('600000')
     expect(screen.queryByText(/· exit/)).toBeNull()
   })
 

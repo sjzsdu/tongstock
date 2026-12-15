@@ -1,5 +1,6 @@
 import { Card, Col, Row, Space, Tag, Typography } from 'antd';
 import type { DashboardToday } from '../../api/client';
+import Term from '../Term';
 
 const { Text } = Typography;
 
@@ -68,7 +69,7 @@ export default function DecisionSummary({
             <Space size={8} wrap>
               <Text strong>{dataDate}</Text>
               <Tag color={data.snapshot_frozen ? 'blue' : 'default'}>
-                {data.snapshot_frozen ? '快照已冻结' : '快照未冻结'}
+                <span>{data.snapshot_frozen ? <><Term name="snapshot" />已冻结</> : <><Term name="snapshot" />未冻结</>}</span>
               </Tag>
             </Space>
           </Space>

@@ -55,7 +55,7 @@ export function entryConditions(method?: MethodCard) {
 export function methodPurpose(method?: MethodCard) {
   if (method?.description) return method.description
     .replace(/[（(][^（）()]*胜率[^（）()]*[）)]/g, '')
-    .replace(/(?:历史|样本外)?胜率\s*\d+(?:\.\d+)?%/g, '历史胜率见结构化回测记录');
+    .replace(/(?:历史|留出验证)?胜率\s*\d+(?:\.\d+)?%/g, '历史胜率见结构化回测记录');
   if (!method?.rules?.entry_rule) return '按已登记的历史方法筛选；当前未保留完整规则。';
   const nodes = [...ruleNodes(method.rules.entry_rule).values()];
   const has = (name: string) => nodes.some((node) => node.type === 'indicator' && node.indicator === name);
@@ -87,7 +87,7 @@ export function actionExplanation(candidate: SelectionCandidate) {
   if (candidate.truncated_from_buy) return '观察：评分及退出计划达标，但各触发方法的买入名额已满。';
   if (candidate.score < .65) return `观察：总评分 ${candidate.score.toFixed(4)} 低于买入门槛 0.65。`;
   if (!candidate.exit.complete) return '观察：退出计划不完整，尚不具备买入资格。';
-  if (candidate.action === 'buy') return '买入候选：总评分达到 0.65、退出计划完整，并通过本次名额筛选。';
+  if (candidate.action === 'buy') return '买入候选：总评分达到 0.65、退出计划完整，并通过本次买入名额筛选。';
   return '观察：以本次运行记录的动作和风险约束为准。';
 }
 
@@ -123,7 +123,7 @@ export function indicatorHelp(method?: MethodCard) {
 export function retainedEvidenceExplanation(trigger: SelectionTrigger) {
   const ev = trigger.evidence;
   if (!ev) return '本次记录未保留证据输入，基础分和证据加减项无法确认。';
-  return `触发时证据等级 ${ev.confidence}，对应基础分 ${ev.confidence === 'strong' ? '0.7200' : '0.5500'}；样本外 ${ev.oos_trades} 笔${ev.oos_trades >= 100 ? '，满足≥100笔加0.0400' : '，未达到100笔、不加样本分'}；保存的回撤统计值 ${(ev.oos_max_drawdown * 100).toFixed(2)}%${ev.oos_max_drawdown < -.2 ? '，触发扣0.0800' : '，未触发回撤扣分'}。这些已知项不代表成交额和健康调整为零。`;
+  return `触发时证据等级 ${ev.confidence}，对应基础分 ${ev.confidence === 'strong' ? '0.7200' : '0.5500'}；留出验证 ${ev.oos_trades} 笔${ev.oos_trades >= 100 ? '，满足≥100笔加0.0400' : '，未达到100笔、不加样本分'}；保存的回撤统计值 ${(ev.oos_max_drawdown * 100).toFixed(2)}%${ev.oos_max_drawdown < -.2 ? '，触发扣0.0800' : '，未触发回撤扣分'}。这些已知项不代表成交额和健康调整为零。`;
 }
 
 export function aggregateSummary(candidate: SelectionCandidate) {

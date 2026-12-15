@@ -163,7 +163,7 @@ describe('Dashboard 首屏层级', () => {
     expect(screen.getByTestId('summary-methods').textContent).toBe('2')
     expect(screen.getByTestId('summary-urgent').textContent).toBe('1')
     expect(screen.getByText('2026-12-10')).toBeTruthy()
-    expect(screen.getByText('快照已冻结')).toBeTruthy()
+    expect(screen.getAllByText(/已冻结/).length).toBeGreaterThan(0)
     expect(screen.getByTestId('candidate-list')).toBeTruthy()
 
     const summary = screen.getByText('决策摘要')

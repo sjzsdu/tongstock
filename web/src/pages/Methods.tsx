@@ -50,6 +50,7 @@ import {
   TongStockAPIError,
 } from '../api/client';
 import { formatDateTime } from '../lib/datetime';
+import Term from '../components/Term';
 
 const { Text, Title } = Typography;
 
@@ -149,8 +150,8 @@ function SeedResultAlert({ result, onDismiss }: { result: MethodSeedResult; onDi
       onClose={onDismiss}
       title={
         allRejected
-          ? `内置方法已用真实数据回测：${result.registered} 个已登记，0 个通过证据门槛`
-          : `内置方法已用真实数据回测：${result.verified} 个通过证据门槛`
+          ? <span>内置方法已用真实数据回测：{result.registered} 个已登记，0 个通过<Term name="validation" /></span>
+          : <span>内置方法已用真实数据回测：{result.verified} 个通过<Term name="validation" /></span>
       }
       description={
         <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
@@ -163,7 +164,7 @@ function SeedResultAlert({ result, onDismiss }: { result: MethodSeedResult; onDi
               <Text strong>{o.name}</Text>
               <Tag color={o.passable ? 'green' : 'red'}>{o.passable ? '通过门槛' : '未通过门槛'}</Tag>
               <Text type="secondary" style={{ fontSize: 12 }}>
-                样本外 {o.oos_trades} 笔，收益 {pct(o.oos_return)}，最大回撤 {pct(o.oos_max_drawdown)}
+                留出验证 {o.oos_trades} 笔，收益 {pct(o.oos_return)}，最大回撤 {pct(o.oos_max_drawdown)}
               </Text>
               {o.error && (
                 <Text type="danger" style={{ fontSize: 12 }}>
@@ -183,12 +184,12 @@ function SeedResultAlert({ result, onDismiss }: { result: MethodSeedResult; onDi
 
 /** 把机器可读的拒绝原因码翻译成用户能懂的一句话。 */
 function researchReasonText(reason?: string): string {
-  if (!reason) return '未通过证据门槛';
-  if (reason.startsWith('hard_blocker:ss-trades') || reason === 'insufficient_oos_trades') return '样本外交易数不足，无法区分运气与规律';
+  if (!reason) return '未通过验证门槛';
+  if (reason.startsWith('hard_blocker:ss-trades') || reason === 'insufficient_oos_trades') return '留出验证交易数不足，无法区分运气与规律';
   if (reason.startsWith('hard_blocker:bl-underperform')) return '跑输「等权买入并持有整个股票池」基准';
   if (reason === 'multiple_testing_not_significant') return '与同期随机模板相比优势不显著（多重检验校正后）';
-  if (reason === 'oos_sharpe_below_threshold') return '样本外风险调整后收益过低';
-  if (reason === 'oos_max_drawdown_above_threshold') return '样本外最大回撤过大';
+  if (reason === 'oos_sharpe_below_threshold') return '留出验证风险调整后收益过低';
+  if (reason === 'oos_max_drawdown_above_threshold') return '留出验证最大回撤过大';
   return reason;
 }
 
@@ -199,7 +200,7 @@ function candidateEvidenceScore(o: MethodResearchOutcome): number {
 
 /**
  * 自动研究结果卡：答案优先。
- * 用户关心的是「哪些方法能筛出上涨股票」：先给本轮结论与样本外胜率最高的
+ * 用户关心的是「哪些方法能筛出上涨股票」：先给本轮结论与留出验证胜率最高的
  * 候选榜单（含被拒原因的人话解释），原始明细折叠在最后供审计。
  */
 function ResearchResultCard({ result }: { result: MethodResearchResult }) {
@@ -216,10 +217,10 @@ function ResearchResultCard({ result }: { result: MethodResearchResult }) {
           showIcon
           title={
             passed
-              ? `本轮 ${result.verified} 个候选通过全部证据门槛，已晋级为可用方法（见下方列表）`
+              ? `本轮 ${result.verified} 个候选通过全部验证门槛，已晋级为可用方法（见下方列表）`
               : ranked.length > 0
-                ? '本轮没有候选通过全部证据门槛，但样本外表现如下，供参考'
-                : '本轮所有候选在样本外窗口几乎没有触发交易，不构成可用方法'
+                ? '本轮没有候选通过全部验证门槛，但留出验证表现如下，供参考'
+                : '本轮所有候选在留出验证窗口几乎没有触发交易，不构成可用方法'
           }
           description={
             !passed && ranked.length > 0 ? (
@@ -227,7 +228,7 @@ function ResearchResultCard({ result }: { result: MethodResearchResult }) {
                 {ranked.slice(0, 3).map((o, i) => (
                   <Text key={`${o.template_id}-${i}`} style={{ fontSize: 12 }}>
                     {i + 1}. <Text strong>{o.template_id}</Text>
-                    {' '}—— 样本外胜率 <Text strong>{pct(o.oos_win_rate ?? 0)}</Text>
+                    {' '}—— 留出验证胜率 <Text strong>{pct(o.oos_win_rate ?? 0)}</Text>
                     （{o.oos_trades} 笔交易，收益 {pct(o.oos_return ?? 0)}），被拒原因：
                     {researchReasonText(o.reason)}
                   </Text>
@@ -244,7 +245,7 @@ function ResearchResultCard({ result }: { result: MethodResearchResult }) {
           <Tag color="blue">股票池 {result.universe_size} 只</Tag>
           <Tag color="green">验证通过 {result.verified}</Tag>
           <Tag color="red">拒绝 {result.rejected}</Tag>
-          {noTradeRejected > 0 && <Tag>样本外无交易 {noTradeRejected}</Tag>}
+          {noTradeRejected > 0 && <Tag>留出验证无交易 {noTradeRejected}</Tag>}
           <Tag>本批多重检验预算 {result.trials_this_batch}</Tag>
           <Tag>累计预算 {result.trials_cumulative}</Tag>
         </Space>
@@ -258,7 +259,7 @@ function ResearchResultCard({ result }: { result: MethodResearchResult }) {
           items={[
             {
               key: 'outcomes',
-              label: `候选明细（${result.outcomes.length} 条，按样本外胜率与交易数排序）`,
+              label: `候选明细（${result.outcomes.length} 条，按留出验证胜率与交易数排序）`,
               children: (
                 <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
                   {[...result.outcomes]
@@ -791,7 +792,7 @@ export default function Methods() {
       st.phase === 'discovery'
         ? '规律发现：在冻结快照上逐只扫描模板'
         : st.phase === 'validation'
-          ? '样本外验证：在保留窗口上回测候选'
+          ? '留出验证：在保留窗口上回测候选'
           : '准备中：解析快照与股票池';
     lines.push(`阶段：${phase}`);
     const p = st.progress;
@@ -816,10 +817,10 @@ export default function Methods() {
       const res = await api.seedMethods({});
       setSeedResult(res);
       const skipped = res.outcomes.filter((o) => o.status === 'skipped_registered').length;
-      if (res.verified > 0) void message.success(`已登记 ${res.verified} 个通过证据门槛的内置方法`);
+      if (res.verified > 0) void message.success(`已登记 ${res.verified} 个通过验证门槛的内置方法`);
       else if (skipped > 0 && skipped === res.outcomes.length)
         void message.info('内置方法此前已载入过（同内容已登记），无需重复载入');
-      else void message.warning('内置方法已用真实数据回测，但没有方法通过证据门槛');
+      else void message.warning('内置方法已用真实数据回测，但没有方法通过验证门槛');
       await load();
     } catch (e) {
       void message.error(e instanceof Error ? e.message : '载入内置方法失败');
@@ -997,7 +998,7 @@ export default function Methods() {
       render: (_, m) => (m.evidence ? `${m.evidence.oos_trades} 笔` : <PendingTag />),
     },
     {
-      title: '样本外收益',
+      title: '留出验证收益',
       dataIndex: ['evidence', 'oos_return'],
       width: 110,
       sorter: (a, b) => (a.evidence?.oos_return ?? -Infinity) - (b.evidence?.oos_return ?? -Infinity),
@@ -1096,7 +1097,7 @@ export default function Methods() {
           <Button size="small" href="/monitoring">范式监控</Button>
         </Space>
         <Text type="secondary">
-          机器证据指标（置信度 / 样本外交易 / 收益 / 胜率 / 回撤 / 夏普）+ 前向健康分，凭指标自主选择方法再用它筛选股票；
+          机器证据指标（置信度 / 留出验证交易 / 收益 / 胜率 / 回撤 / 夏普）+ 前向健康分，凭指标自主选择方法再用它筛选股票；
           缺失指标如实标「待验证」。当前 {items.length} 条记录中 {gatePassed.length} 条通过选股门槛。
         </Text>
       </div>
@@ -1353,8 +1354,8 @@ export default function Methods() {
                 <Space orientation="vertical" size={8} style={{ display: 'flex', maxWidth: 560 }}>
                   {rejectStats.length > 0 && (
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      库里有 {rejectStats.reduce((n, s) => n + s.count, 0)} 条研究记录但全部未通过证据门槛
-                      （样本外交易不足 / 跑输基准 / 多重检验不显著），被拦下的方法不会进入选股——
+                      库里有 {rejectStats.reduce((n, s) => n + s.count, 0)} 条研究记录但全部未通过验证门槛
+                      （留出验证交易不足 / 跑输基准 / 多重检验不显著），被拦下的方法不会进入选股——
                       这是可信度红线的正常表现，不是故障。再跑几轮研究、换不同持有期组合，通过的会自动出现在这里。
                     </Text>
                   )}
@@ -1403,7 +1404,7 @@ export default function Methods() {
                     {m.evidence ? <Tag color={m.evidence.passable ? 'green' : 'red'}>{m.evidence.confidence}</Tag> : <PendingTag />}
                   </Descriptions.Item>
                   <Descriptions.Item label="OOS 交易">{m.evidence ? `${m.evidence.oos_trades} 笔` : <PendingTag />}</Descriptions.Item>
-                  <Descriptions.Item label="样本外收益">{m.evidence ? pct(m.evidence.oos_return) : <PendingTag />}</Descriptions.Item>
+                  <Descriptions.Item label="留出验证收益">{m.evidence ? pct(m.evidence.oos_return) : <PendingTag />}</Descriptions.Item>
                   <Descriptions.Item label="胜率">
                     {m.evidence?.oos_win_rate !== undefined ? pct(m.evidence.oos_win_rate) : <PendingTag />}
                   </Descriptions.Item>
@@ -1473,7 +1474,7 @@ export default function Methods() {
             </Descriptions>
 
             {detail.evidence ? (
-              <Card size="small" title="样本外证据（机器验证）">
+              <Card size="small" title="留出验证证据（机器验证）">
                 <Descriptions size="small" column={1} colon={false}>
                   <Descriptions.Item label="置信度">
                     <Tag color={detail.evidence.passable ? 'green' : 'red'}>{detail.evidence.confidence}</Tag>
@@ -1486,12 +1487,12 @@ export default function Methods() {
                       <Text code style={{ fontSize: 11 }}>{detail.evidence.confidence_reason}</Text>
                     </Descriptions.Item>
                   )}
-                  <Descriptions.Item label="样本外交易">{detail.evidence.oos_trades} 笔</Descriptions.Item>
-                  <Descriptions.Item label="样本外收益">{pct(detail.evidence.oos_return)}</Descriptions.Item>
-                  <Descriptions.Item label="样本外胜率">
+                  <Descriptions.Item label="留出验证交易">{detail.evidence.oos_trades} 笔</Descriptions.Item>
+                  <Descriptions.Item label="留出验证收益">{pct(detail.evidence.oos_return)}</Descriptions.Item>
+                  <Descriptions.Item label="留出验证胜率">
                     {detail.evidence.oos_win_rate !== undefined ? pct(detail.evidence.oos_win_rate) : '待验证'}
                   </Descriptions.Item>
-                  <Descriptions.Item label="样本外最大回撤">{pct(detail.evidence.oos_max_drawdown)}</Descriptions.Item>
+                  <Descriptions.Item label="留出验证最大回撤">{pct(detail.evidence.oos_max_drawdown)}</Descriptions.Item>
                   <Descriptions.Item label="夏普 / 索提诺">
                     {detail.evidence.sharpe_ratio !== undefined
                       ? `${detail.evidence.sharpe_ratio.toFixed(2)} / ${
