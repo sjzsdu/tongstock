@@ -198,7 +198,7 @@ export default function Paradigms() {
     <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       <Typography.Title level={3}>范式管理</Typography.Title>
       {stats && (
-        <Alert type="info" showIcon message={`共 ${stats.total} 个范式，高可靠 ${stats.high_reliability} 个，复盘胜率 ${(stats.win_rate * 100).toFixed(1)}%，平均收益 ${stats.average_return.toFixed(2)}%`} />
+        <Alert type="info" showIcon title={`共 ${stats.total} 个范式，高可靠 ${stats.high_reliability} 个，复盘胜率 ${(stats.win_rate * 100).toFixed(1)}%，平均收益 ${stats.average_return.toFixed(2)}%`} />
       )}
       <Card>
         <Space wrap>

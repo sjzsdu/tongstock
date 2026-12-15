@@ -210,7 +210,7 @@ export function SourceSelectorModal({
             <Alert
               type="info"
               showIcon
-              message={`已选 ${selectedBlock.name}`}
+              title={`已选 ${selectedBlock.name}`}
               description={
                 <Space wrap>
                   <Text>{blockStocksLoading ? '加载成分股中...' : `${selectedBlock.stocks?.length || selectedBlock.count} 只股票`}</Text>

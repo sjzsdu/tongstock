@@ -147,7 +147,7 @@ function SeedResultAlert({ result, onDismiss }: { result: MethodSeedResult; onDi
       showIcon
       closable
       onClose={onDismiss}
-      message={
+      title={
         allRejected
           ? `内置方法已用真实数据回测：${result.registered} 个已登记，0 个通过证据门槛`
           : `内置方法已用真实数据回测：${result.verified} 个通过证据门槛`
@@ -214,7 +214,7 @@ function ResearchResultCard({ result }: { result: MethodResearchResult }) {
         <Alert
           type={passed ? 'success' : ranked.length > 0 ? 'info' : 'warning'}
           showIcon
-          message={
+          title={
             passed
               ? `本轮 ${result.verified} 个候选通过全部证据门槛，已晋级为可用方法（见下方列表）`
               : ranked.length > 0
@@ -449,7 +449,7 @@ function ResearchResultCard({ result }: { result: MethodResearchResult }) {
           <Alert
             type="error"
             showIcon
-            message={error}
+            title={error}
             description={
               /frozen snapshot|universe/i.test(error) ? (
                 <Text type="secondary" style={{ fontSize: 12 }}>
@@ -469,14 +469,14 @@ function ResearchResultCard({ result }: { result: MethodResearchResult }) {
               <Alert
                 type="warning"
                 showIcon
-                message={`快照数据止于 ${result.snapshot_date_end ?? result.last_date ?? '?'}（距今 ${result.stale_days} 天）——截面排序基于过时行情`}
+                title={`快照数据止于 ${result.snapshot_date_end ?? result.last_date ?? '?'}（距今 ${result.stale_days} 天）——截面排序基于过时行情`}
                 description="请先更新行情并冻结新的多股票快照，再跑因子研究；过时快照产出的 Top 名单没有预测意义。"
               />
             )}
             <Alert
               type={result.factors?.some((f) => f.significant) ? 'info' : 'warning'}
               showIcon
-              message={result.note}
+              title={result.note}
               description={
                 <Space wrap size={4} style={{ marginTop: 4 }}>
                   <Tag color="blue">股票池 {result.codes} 只</Tag>
@@ -592,7 +592,7 @@ function FactorPicksCard() {
             <Alert
               type="warning"
               showIcon
-              message={`名单基于 ${pickRun.as_of} 的截面（距今 ${pickRun.stale_days} 天）——过旧，仅供追溯；动态使用前请先跑一轮新快照研究并勾选「名单入库」`}
+              title={`名单基于 ${pickRun.as_of} 的截面（距今 ${pickRun.stale_days} 天）——过旧，仅供追溯；动态使用前请先跑一轮新快照研究并勾选「名单入库」`}
             />
           )}
           <Collapse
@@ -1101,8 +1101,8 @@ export default function Methods() {
         </Text>
       </div>
 
-      {error && <Alert type="error" message={error} action={<Button size="small" onClick={() => void load()}>重试</Button>} />}
-      {fhError && <Alert type="warning" message={`前向健康读取失败：${fhError}`} />}
+      {error && <Alert type="error" title={error} action={<Button size="small" onClick={() => void load()}>重试</Button>} />}
+      {fhError && <Alert type="warning" title={`前向健康读取失败：${fhError}`} />}
 
       {/* 阶段 A：自动研究入口 + 最近批次结果 */}
       <Card
@@ -1132,7 +1132,7 @@ export default function Methods() {
             type="info"
             showIcon
             style={{ marginBottom: 12 }}
-            message={
+            title={
               researchProgressText(researchStatus)[0] ?? '研究批次运行中'
             }
             description={
@@ -1157,7 +1157,7 @@ export default function Methods() {
             type="warning"
             showIcon
             style={{ marginBottom: 12 }}
-            message="上一轮研究批次失败"
+            title="上一轮研究批次失败"
             description={
               <div>
                 <div style={{ fontSize: 12 }}>{researchStatus.last_error}</div>
@@ -1174,7 +1174,7 @@ export default function Methods() {
           <Alert
             type="error"
             showIcon
-            message={researchError}
+            title={researchError}
             description={
               /frozen snapshot|universe/i.test(researchError) ? (
                 <Text type="secondary" style={{ fontSize: 12 }}>
@@ -1218,7 +1218,7 @@ export default function Methods() {
         <Alert
           type="warning"
           showIcon
-          message={`${warnHealth.length} 个方法前向表现退化或已退役`}
+          title={`${warnHealth.length} 个方法前向表现退化或已退役`}
           description={
             <Space wrap size={4}>
               {warnHealth.map((h) => (
@@ -1507,7 +1507,7 @@ export default function Methods() {
                 </Descriptions>
               </Card>
             ) : (
-              <Alert type="info" showIcon message="该方法还没有证据包，指标均为「待验证」" />
+              <Alert type="info" showIcon title="该方法还没有证据包，指标均为「待验证」" />
             )}
 
             {/* 阶段 D：前向健康 */}
@@ -1570,7 +1570,7 @@ export default function Methods() {
               {audit === undefined ? (
                 <Spin size="small" />
               ) : auditError ? (
-                <Alert type="error" message={auditError} />
+                <Alert type="error" title={auditError} />
               ) : audit.length === 0 ? (
                 <Text type="secondary">暂无审计事件</Text>
               ) : (

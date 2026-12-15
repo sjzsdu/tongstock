@@ -411,7 +411,7 @@ function CategoriesTab({ config, onChange }: { config: IndicatorConfig; onChange
 
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-      <Alert type="info" showIcon message="优先级：个股覆盖 > 分类覆盖 > 默认参数" />
+      <Alert type="info" showIcon title="优先级：个股覆盖 > 分类覆盖 > 默认参数" />
       <Collapse items={items} defaultActiveKey={items.map((item) => item.key)} />
       <Card size="small" title="新增分类覆盖">
         <Space>
@@ -482,7 +482,7 @@ function OverridesTab({ config, onChange }: { config: IndicatorConfig; onChange:
 
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-      <Alert type="info" showIcon message="个股覆盖优先级最高，适合处理少量特例股票。" />
+      <Alert type="info" showIcon title="个股覆盖优先级最高，适合处理少量特例股票。" />
       <Collapse items={items} defaultActiveKey={items.map((item) => item.key)} />
       <Card size="small" title="新增个股覆盖">
         <Space>
@@ -643,7 +643,7 @@ export default function SettingsPage() {
         <Alert
           type="info"
           showIcon
-          message="当前页面已接入服务端配置"
+          title="当前页面已接入服务端配置"
           description="修改后将写入指标配置文件，并立即影响后续指标计算与筛选结果。"
         />
 
@@ -657,7 +657,7 @@ export default function SettingsPage() {
               <Alert
                 type="warning"
                 showIcon
-                message="有未保存的修改"
+                title="有未保存的修改"
                 description="您已修改配置但尚未保存。离开页面或重新加载将丢失这些改动。"
               />
             )}

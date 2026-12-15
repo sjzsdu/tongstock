@@ -83,11 +83,11 @@ export default function StateCompare() {
         <Alert
           type="warning"
           showIcon
-          message={`当前命中 ${allCodes.length} 只，单次对照最多 ${MAX_CODES} 只；已取前 ${MAX_CODES} 只。请缩小筛选或分批对照，避免只看到部分结果却以为已看全。`}
+          title={`当前命中 ${allCodes.length} 只，单次对照最多 ${MAX_CODES} 只；已取前 ${MAX_CODES} 只。请缩小筛选或分批对照，避免只看到部分结果却以为已看全。`}
         />
       )}
-      {from > to && <Alert type="error" message="开始日期不能晚于结束日期" />}
-      {error && <Alert type="error" showIcon message="读取状态对照失败" description={error} />}
+      {from > to && <Alert type="error" title="开始日期不能晚于结束日期" />}
+      {error && <Alert type="error" showIcon title="读取状态对照失败" description={error} />}
       {loading && (
         <Card>
           <Space>

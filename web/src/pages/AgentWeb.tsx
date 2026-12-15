@@ -726,7 +726,7 @@ export default function AgentWeb() {
               type={diagnostic.ready ? 'success' : 'error'}
               showIcon
               icon={diagnostic.ready ? <SyncOutlined /> : <WarningOutlined />}
-              message={diagnostic.ready ? '服务就绪' : '服务未就绪'}
+              title={diagnostic.ready ? '服务就绪' : '服务未就绪'}
               description={
                 diagnostic.ready
                   ? 'AI 助手服务已完全就绪'
@@ -753,7 +753,7 @@ export default function AgentWeb() {
         <Alert
           type="info"
           showIcon
-          message="本区域仅供调试使用"
+          title="本区域仅供调试使用"
           description="这里展示 Agent / Model / Session 等工程细节。日常使用无需查看此面板。"
           style={{ marginTop: 16 }}
         />

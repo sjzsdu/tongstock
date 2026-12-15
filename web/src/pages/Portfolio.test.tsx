@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Portfolio from './Portfolio'
 
@@ -34,10 +36,18 @@ const position = {
   created_at: '2026-12-10T00:00:00Z',
 }
 
+function LocationProbe() {
+  const location = useLocation()
+  return <div data-testid="location">{location.pathname}</div>
+}
+
 function renderPage() {
   return render(
-    <MemoryRouter>
-      <Portfolio />
+    <MemoryRouter initialEntries={['/']}>
+      <Routes>
+        <Route path="/" element={<Portfolio />} />
+        <Route path="/stock/:code/chart" element={<LocationProbe />} />
+      </Routes>
     </MemoryRouter>,
   )
 }
@@ -103,5 +113,46 @@ describe('Portfolio 失败态与未授权态', () => {
     expect(screen.queryByText('加载中...')).toBeNull()
     resolvePositions({ positions: [] })
     expect(await screen.findByText('暂无持仓')).toBeTruthy()
+  })
+})
+
+describe('Portfolio 适配与可访问性', () => {
+  beforeEach(() => {
+    mocks.tradePositions.mockResolvedValue({ positions: [position] })
+    mocks.quotes.mockResolvedValue([{ Code: '600000', Price: 11 }])
+  })
+
+  it('持仓卡片落在自适应栅格里，不再写死 360px 宽度', async () => {
+    renderPage()
+
+    await screen.findByText('浦发银行')
+    const grid = document.querySelector('.position-grid')
+    const card = document.querySelector('.position-card') as HTMLElement | null
+    expect(grid).toBeTruthy()
+    expect(card).toBeTruthy()
+    expect(card?.style.width).not.toBe('360px')
+  })
+
+  it('卡片可键盘聚焦，按 Enter 打开个股详情', async () => {
+    renderPage()
+
+    const card = await screen.findByLabelText('查看 浦发银行（600000）个股详情')
+    expect(card.getAttribute('tabindex')).toBe('0')
+    fireEvent.keyDown(card, { key: 'Enter' })
+    expect((await screen.findByTestId('location')).textContent).toBe('/stock/600000/chart')
+  })
+})
+
+describe('适配与可访问性 CSS 契约', () => {
+  const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8')
+
+  it('持仓栅格单卡最小 280px、最大 400px，极窄容器不让位于最小宽度', () => {
+    expect(css).toContain('grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 400px))')
+    expect(css).toContain('.position-card:focus-visible')
+  })
+
+  it('尊重减少动态效果，且换股进度条最多 8 秒后隐藏', () => {
+    expect(css).toContain('@media (prefers-reduced-motion: reduce)')
+    expect(css).toContain('revalidate-expire 8s steps(1, end) forwards')
   })
 })

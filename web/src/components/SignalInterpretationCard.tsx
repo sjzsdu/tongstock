@@ -89,7 +89,7 @@ export default function SignalInterpretationCard({
       <Card>
         <Alert
           type="info"
-          message="当前无明显技术信号"
+          title="当前无明显技术信号"
           description={`当前趋势：${trend}`}
           showIcon
         />

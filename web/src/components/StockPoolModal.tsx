@@ -238,7 +238,7 @@ export function StockPoolModal({ visible, onCancel, onSave, editingPool }: Stock
       </div>
 
       {filters.length === 0 ? (
-        <Alert type="info" message="暂无筛选条件，点击上方按钮添加" />
+        <Alert type="info" title="暂无筛选条件，点击上方按钮添加" />
       ) : (
         <List
           dataSource={filters}

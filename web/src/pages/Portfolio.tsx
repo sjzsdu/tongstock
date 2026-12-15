@@ -192,13 +192,13 @@ export default function Portfolio() {
           </Button>
         </Flex>
 
-        {decisions.length > 0 && <Card title="AI 风险处置队列"><Space orientation="vertical" style={{display:'flex'}}>{decisions.map((d)=><Alert key={d.code} type={d.action==='exit'?'error':d.action==='reduce'?'warning':'info'} showIcon message={`${d.code} ${d.name} · ${POSITION_ACTION_LABEL[d.action] ?? d.action}`} description={`${d.explanation}；最迟 ${d.deadline}${d.inferred?'；该持仓没有原始方法血缘，依据为推断':''}${d.constraint?`；${d.constraint}`:''}`}/>)}</Space></Card>}
+        {decisions.length > 0 && <Card title="AI 风险处置队列"><Space orientation="vertical" style={{display:'flex'}}>{decisions.map((d)=><Alert key={d.code} type={d.action==='exit'?'error':d.action==='reduce'?'warning':'info'} showIcon title={`${d.code} ${d.name} · ${POSITION_ACTION_LABEL[d.action] ?? d.action}`} description={`${d.explanation}；最迟 ${d.deadline}${d.inferred?'；该持仓没有原始方法血缘，依据为推断':''}${d.constraint?`；${d.constraint}`:''}`}/>)}</Space></Card>}
 
         {decisionFailed && (
           <Alert
             type="warning"
             showIcon
-            message="风险处置队列读取失败"
+            title="风险处置队列读取失败"
             description="AI 风险队列暂不可用；持仓列表与行情不受影响，可重试重新读取。"
             action={<Button size="small" onClick={() => void loadPositions()}>重试</Button>}
           />
@@ -263,7 +263,7 @@ export default function Portfolio() {
           <Alert
             type="warning"
             showIcon
-            message="行情读取失败"
+            title="行情读取失败"
             description="当前价格显示为买入成本，持仓列表仍可查看。"
           />
         )}
@@ -275,7 +275,7 @@ export default function Portfolio() {
             <Alert
               type="error"
               showIcon
-              message={failure.title}
+              title={failure.title}
               description={
                 <Space orientation="vertical" size={8}>
                   <Text>{failure.detail}</Text>
@@ -301,7 +301,7 @@ export default function Portfolio() {
             ]}
           />
         ) : (
-          <Flex wrap="wrap" gap={16}>
+          <div className="position-grid">
             {positions.map((position) => {
               const metrics = positionMetrics(position, quotes[position.code]);
               const { quantity, quantityKnown, costPrice, hasQuote, quotePrice, profit, profitPct } = metrics;
@@ -310,9 +310,18 @@ export default function Portfolio() {
               return (
                 <Card
                   key={position.code}
+                  className="position-card"
                   hoverable
-                  style={{ width: 360, cursor: 'pointer' }}
+                  tabIndex={0}
+                  aria-label={`查看 ${position.name}（${position.code}）个股详情`}
                   onClick={() => navigate(`/stock/${position.code}/chart`)}
+                  onKeyDown={(e) => {
+                    // 仅卡片自身聚焦时响应 Enter；内部「卖出」按钮的 Enter 由按钮处理，
+                    // 否则冒泡到这里会把用户从确认框带走。
+                    if (e.key === 'Enter' && e.target === e.currentTarget) {
+                      navigate(`/stock/${position.code}/chart`);
+                    }
+                  }}
                   actions={[
                     <Button
                       key="sell"
@@ -399,7 +408,7 @@ export default function Portfolio() {
                 </Card>
               );
             })}
-          </Flex>
+          </div>
         )}
 
         {positions.length > 0 && (
@@ -407,7 +416,7 @@ export default function Portfolio() {
             <Alert
               type="info"
               showIcon
-              message="交易风险提示"
+              title="交易风险提示"
               description={
                 <Text type="secondary" style={{ fontSize: 12 }}>
                   本页面为模拟交易，不涉及真实资金。所有交易记录仅供学习和回测分析使用。
