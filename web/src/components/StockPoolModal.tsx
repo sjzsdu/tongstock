@@ -247,7 +247,7 @@ export function StockPoolModal({ visible, onCancel, onSave, editingPool }: Stock
               extra={<Button size="small" danger onClick={() => removeFilter(index)}>删除</Button>}
               style={{ padding: '8px 0' }}
             >
-              <Space direction="vertical" size={8}>
+              <Space orientation="vertical" size={8}>
                 <Space>
                   <Select
                     value={filter.field}

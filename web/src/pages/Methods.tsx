@@ -153,7 +153,7 @@ function SeedResultAlert({ result, onDismiss }: { result: MethodSeedResult; onDi
           : `内置方法已用真实数据回测：${result.verified} 个通过证据门槛`
       }
       description={
-        <Space direction="vertical" size={4} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
           <Text type="secondary" style={{ fontSize: 12 }}>
             验证区间 {result.date_start} ~ {result.date_end}，股票池 {result.universe_size} 只（冻结快照{' '}
             {result.snapshot_id}）
@@ -210,7 +210,7 @@ function ResearchResultCard({ result }: { result: MethodResearchResult }) {
 
   return (
     <Card size="small" title={`最近一轮自动研究 · ${formatDateTime(result.started_at)}`}>
-      <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+      <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
         <Alert
           type={passed ? 'success' : ranked.length > 0 ? 'info' : 'warning'}
           showIcon
@@ -223,7 +223,7 @@ function ResearchResultCard({ result }: { result: MethodResearchResult }) {
           }
           description={
             !passed && ranked.length > 0 ? (
-              <Space direction="vertical" size={6} style={{ display: 'flex' }}>
+              <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
                 {ranked.slice(0, 3).map((o, i) => (
                   <Text key={`${o.template_id}-${i}`} style={{ fontSize: 12 }}>
                     {i + 1}. <Text strong>{o.template_id}</Text>
@@ -260,7 +260,7 @@ function ResearchResultCard({ result }: { result: MethodResearchResult }) {
               key: 'outcomes',
               label: `候选明细（${result.outcomes.length} 条，按样本外胜率与交易数排序）`,
               children: (
-                <Space direction="vertical" size={6} style={{ display: 'flex' }}>
+                <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
                   {[...result.outcomes]
                     .sort((a, b) => candidateEvidenceScore(b) - candidateEvidenceScore(a))
                     .map((o, i) => (
@@ -438,7 +438,7 @@ function ResearchResultCard({ result }: { result: MethodResearchResult }) {
         </Space>
       }
     >
-      <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+      <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
         <Text type="secondary" style={{ fontSize: 12 }}>
           在冻结快照的全部股票上，逐日计算动量/反转、量比换手、价格水平、波动等可解释因子的截面值，
           用 RankIC/t 统计量度量每个因子「预测未来 5 日收益」的能力（t 用去重叠独立截面计算），
@@ -579,7 +579,7 @@ function FactorPicksCard() {
       }
     >
       {pickRun ? (
-        <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
           <Space wrap size={4}>
             <Tag color="geekblue">run {pickRun.run_id}</Tag>
             <Tag>截面日 {pickRun.as_of}</Tag>
@@ -963,7 +963,7 @@ export default function Methods() {
       width: 260,
       fixed: 'left',
       render: (_, m) => (
-        <Space direction="vertical" size={2} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={2} style={{ display: 'flex' }}>
           <Space size={6} wrap>
             <Text strong>{m.name}</Text>
             <Tag color={statusColor(m.status)}>{m.status}</Tag>
@@ -1087,7 +1087,7 @@ export default function Methods() {
   const gatePassed = useMemo(() => visible.filter(passesGate), [visible]);
 
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       <div>
         <Space align="center" wrap>
           <Title level={3} style={{ margin: 0 }}>高级研究与管理</Title>
@@ -1350,7 +1350,7 @@ export default function Methods() {
               {filtersActive || onlyGate ? (
                 <Button onClick={clearFilters}>清空筛选</Button>
               ) : (
-                <Space direction="vertical" size={8} style={{ display: 'flex', maxWidth: 560 }}>
+                <Space orientation="vertical" size={8} style={{ display: 'flex', maxWidth: 560 }}>
                   {rejectStats.length > 0 && (
                     <Text type="secondary" style={{ fontSize: 12 }}>
                       库里有 {rejectStats.reduce((n, s) => n + s.count, 0)} 条研究记录但全部未通过证据门槛
@@ -1384,7 +1384,7 @@ export default function Methods() {
         footer={null}
         width={Math.min(280 * Math.max(selectedCards.length, 1) + 80, 1100)}
       >
-        <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
           <Space wrap>
             {selectedCards.map((m) => (
               <Card
@@ -1437,7 +1437,7 @@ export default function Methods() {
         {!detail ? (
           <Spin />
         ) : (
-          <Space direction="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
+          <Space orientation="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
             <Descriptions bordered size="small" column={1}>
               <Descriptions.Item label="状态">
                 <Tag color={statusColor(detail.status)}>{detail.status}</Tag>
@@ -1579,7 +1579,7 @@ export default function Methods() {
                     key: e.id,
                     color: statusColor(e.to),
                     children: (
-                      <Space direction="vertical" size={2} style={{ display: 'flex' }}>
+                      <Space orientation="vertical" size={2} style={{ display: 'flex' }}>
                         <Space size={8} wrap>
                           <Text code>{e.from || '-'}</Text>
                           <span>→</span>
@@ -1615,7 +1615,7 @@ export default function Methods() {
         onCancel={() => setFbOpen(false)}
         destroyOnHidden
       >
-        <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
           <Text>你觉得该方法{fbUseful ? '好用' : '不好用'}，可选填一句原因：</Text>
           <Input.TextArea
             rows={3}

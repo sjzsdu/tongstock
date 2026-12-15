@@ -115,7 +115,7 @@ export function StockListTable({
           <Typography.Text type="secondary">共 {displayTotal} 只</Typography.Text>
         </Space>
       }
-      bodyStyle={{ padding: '16px' }}
+      styles={{ body: { padding: '16px' } }}
     >
       {loading ? (
         <Skeleton active paragraph={{ rows: 4 }} title={false} />

@@ -60,7 +60,7 @@ export default function OnboardingWizard({ onCompleted, onSkip }: { onCompleted?
 
   return (
     <Card
-      bordered={false}
+      variant="borderless"
       style={{ borderLeft: `3px solid ${STATUS_COLOR.info}` }}
       title={
         <Space>
@@ -69,16 +69,16 @@ export default function OnboardingWizard({ onCompleted, onSkip }: { onCompleted?
         </Space>
       }
     >
-      <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+      <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
         <Paragraph type="secondary" style={{ margin: 0 }}>
           不用自己摸索。点「一键走通」，系统会依次执行下面四步，直接落到今日决策页。
         </Paragraph>
 
         <Steps
-          direction="vertical"
+          orientation="vertical"
           size="small"
           current={result ? GUIDE_STEPS.length : -1}
-          items={GUIDE_STEPS.map((s) => ({ title: s.title, description: s.desc }))}
+          items={GUIDE_STEPS.map((s) => ({ title: s.title, content: s.desc }))}
         />
 
         <Space size={12} wrap>
@@ -108,7 +108,7 @@ export default function OnboardingWizard({ onCompleted, onSkip }: { onCompleted?
                 : `走通未完成：${result.blocked_reason || result.status}`
             }
             description={
-              <Space direction="vertical" size={4} style={{ display: 'flex' }}>
+              <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
                 {result.steps.map((step) => {
                   const tag = STEP_TAG[step.status];
                   return (

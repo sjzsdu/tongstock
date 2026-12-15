@@ -95,7 +95,7 @@ export default function Paradigms() {
   };
 
   const renderParadigmSummary = (name: string, record: ParadigmItem) => (
-    <Space direction="vertical" size={4} style={{ minWidth: 360, maxWidth: 520 }}>
+    <Space orientation="vertical" size={4} style={{ minWidth: 360, maxWidth: 520 }}>
       <Typography.Paragraph
         strong
         ellipsis={{ rows: 2, tooltip: name }}
@@ -156,7 +156,7 @@ export default function Paradigms() {
         <Button size="small" loading={busy} disabled={record.side !== 'buy'}>晋级为方法</Button>
       </Popconfirm>,
     );
-    return <Space direction="vertical" size={2}>{parts}</Space>;
+    return <Space orientation="vertical" size={2}>{parts}</Space>;
   };
 
   const columns: ColumnsType<ParadigmItem> = [
@@ -178,12 +178,12 @@ export default function Paradigms() {
         );
       },
     },
-    { title: '复盘', width: 110, render: (_, r) => <Space direction="vertical" size={0}><span>{r.review_status || 'pending'}</span>{typeof r.actual_return === 'number' && <Typography.Text type="secondary">{r.actual_return.toFixed(2)}%</Typography.Text>}</Space> },
+    { title: '复盘', width: 110, render: (_, r) => <Space orientation="vertical" size={0}><span>{r.review_status || 'pending'}</span>{typeof r.actual_return === 'number' && <Typography.Text type="secondary">{r.actual_return.toFixed(2)}%</Typography.Text>}</Space> },
     { title: '更新时间', dataIndex: 'updated_at', width: 180, render: v => v ? new Date(v).toLocaleString() : '-' },
     { title: '回测', width: 200, fixed: 'right', render: (_, r) => {
       const b = backtests[r.id];
       if (!b) return <Button size="small" onClick={() => runBacktest(r)}>回测</Button>;
-      return <Space direction="vertical" size={0}>
+      return <Space orientation="vertical" size={0}>
         <Typography.Text>样本 {b.metrics.total_trades ?? 0}</Typography.Text>
         <Typography.Text type="secondary">样本外胜率 {((b.metrics.win_rate ?? 0) * 100).toFixed(1)}%，净收益 {((b.metrics.total_return ?? 0) * 100).toFixed(2)}%</Typography.Text>
         <Typography.Text type="secondary">最大回撤 {((b.metrics.max_drawdown ?? 0) * 100).toFixed(2)}%</Typography.Text>
@@ -195,7 +195,7 @@ export default function Paradigms() {
   ];
 
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       <Typography.Title level={3}>范式管理</Typography.Title>
       {stats && (
         <Alert type="info" showIcon message={`共 ${stats.total} 个范式，高可靠 ${stats.high_reliability} 个，复盘胜率 ${(stats.win_rate * 100).toFixed(1)}%，平均收益 ${stats.average_return.toFixed(2)}%`} />

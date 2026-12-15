@@ -362,9 +362,9 @@ export default function Watchlist() {
   }, [groups]);
 
   return (
-    <Space direction="vertical" size={24} style={{ display: 'flex' }}>
-      <Card bordered={false} style={{ background: 'linear-gradient(135deg, rgba(22,119,255,0.22), rgba(14,165,233,0.12))' }}>
-        <Space direction="vertical" size={10} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={24} style={{ display: 'flex' }}>
+      <Card variant="borderless" style={{ background: 'linear-gradient(135deg, rgba(22,119,255,0.22), rgba(14,165,233,0.12))' }}>
+        <Space orientation="vertical" size={10} style={{ display: 'flex' }}>
           <Tag color="blue" style={{ width: 'fit-content', marginInlineEnd: 0 }}>自选股</Tag>
           <Typography.Title level={2} style={{ margin: 0 }}>
             自选股管理
@@ -385,7 +385,7 @@ export default function Watchlist() {
       </Card>
 
       <Card>
-        <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
           <Space>
             <StockOutlined />
             <Typography.Text strong>添加自选{activeGroup !== '__all__' && (
@@ -517,7 +517,7 @@ export default function Watchlist() {
                             }
                           }}
                           content={
-                            <Space direction="vertical" size={8} style={{ width: 220 }}>
+                            <Space orientation="vertical" size={8} style={{ width: 220 }}>
                               <Text strong>选择分组</Text>
                               <Select
                                 style={{ width: '100%' }}
@@ -550,7 +550,7 @@ export default function Watchlist() {
                             }
                           }}
                           content={
-                            <Space direction="vertical" size={8} style={{ width: 280 }}>
+                            <Space orientation="vertical" size={8} style={{ width: 280 }}>
                               <Text strong>编辑备注</Text>
                               <Input.TextArea
                                 value={noteDraft}
@@ -598,7 +598,7 @@ export default function Watchlist() {
                           ) : null
                         }
                       />
-                      <Space direction="vertical" size={0} style={{ alignItems: 'flex-end' }}>
+                      <Space orientation="vertical" size={0} style={{ alignItems: 'flex-end' }}>
                         <Typography.Text>{item.quote?.Price?.toFixed(2) ?? '--'}</Typography.Text>
                         <Typography.Text style={{ color }}>
                           {item.quote ? formatSignedPercent(item.change) : '--'}

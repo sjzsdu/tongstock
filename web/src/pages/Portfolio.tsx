@@ -15,6 +15,15 @@ const { Paragraph, Text, Title } = Typography;
 const formatAmount = (value: number) =>
   value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+/** 风险处置动作的产品文案：后端枚举直出会在中文界面里露出英文，这里统一映射。 */
+const POSITION_ACTION_LABEL: Record<PositionDecision['action'], string> = {
+  exit: '退出',
+  reduce: '减仓',
+  hold: '继续持有',
+  watch: '观察',
+  insufficient_data: '数据不足',
+};
+
 /** 卖出确认框正文：把名称、代码、股数、现价、预计金额和不可撤销提示摆在一起，供提交前复核。 */
 export function SellConfirmContent({ position, quote, quantity }: {
   position: TradeInfo;
@@ -178,7 +187,7 @@ export default function Portfolio() {
   return (
     <>
       {contextHolder}
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Space orientation="vertical" size={16} style={{ width: '100%' }}>
         <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
           <div>
             <Title level={3} style={{ margin: 0 }}>持仓卖出判断</Title>
@@ -191,7 +200,7 @@ export default function Portfolio() {
           </Button>
         </Flex>
 
-        {decisions.length > 0 && <Card title="AI 风险处置队列"><Space direction="vertical" style={{display:'flex'}}>{decisions.map((d)=><Alert key={d.code} type={d.action==='exit'?'error':d.action==='reduce'?'warning':'info'} showIcon message={`${d.code} ${d.name} · ${d.action}`} description={`${d.explanation}；最迟 ${d.deadline}${d.inferred?'；该持仓没有原始方法血缘，依据为推断':''}${d.constraint?`；${d.constraint}`:''}`}/>)}</Space></Card>}
+        {decisions.length > 0 && <Card title="AI 风险处置队列"><Space orientation="vertical" style={{display:'flex'}}>{decisions.map((d)=><Alert key={d.code} type={d.action==='exit'?'error':d.action==='reduce'?'warning':'info'} showIcon message={`${d.code} ${d.name} · ${POSITION_ACTION_LABEL[d.action] ?? d.action}`} description={`${d.explanation}；最迟 ${d.deadline}${d.inferred?'；该持仓没有原始方法血缘，依据为推断':''}${d.constraint?`；${d.constraint}`:''}`}/>)}</Space></Card>}
 
         {decisionFailed && (
           <Alert
@@ -276,7 +285,7 @@ export default function Portfolio() {
               showIcon
               message={failure.title}
               description={
-                <Space direction="vertical" size={8}>
+                <Space orientation="vertical" size={8}>
                   <Text>{failure.detail}</Text>
                   <Button icon={<ReloadOutlined />} onClick={() => void loadPositions()}>
                     重试

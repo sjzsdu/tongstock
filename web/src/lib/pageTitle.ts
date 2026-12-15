@@ -84,3 +84,17 @@ export function titleForPath(pathname: string): string {
   }
   return withBrand('页面不存在');
 }
+
+/**
+ * 文档级 h1 文案（不含品牌后缀）。
+ *
+ * 页面可见标题沿用既有层级（Typography.Title level=2/3），这里只补一个
+ * 屏幕阅读器可见、视觉隐藏的 h1，让每个路由的文档大纲都从 h1 开始；
+ * 详情页的具体名称仍由 useDocumentTitle 覆盖标签页标题。
+ */
+export function headingForPath(pathname: string): string {
+  if (pathname === '/' || pathname === '') return '今日决策';
+  const title = titleForPath(pathname);
+  const suffix = ` · ${BRAND}`;
+  return title.endsWith(suffix) ? title.slice(0, -suffix.length) : title;
+}

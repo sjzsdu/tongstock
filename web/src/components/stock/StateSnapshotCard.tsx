@@ -49,7 +49,7 @@ export function StateSnapshotCard({ series, date, hint, onReload }: Props) {
   if (!series) {
     return (
       <Card size="small" title="四维状态（状态型模型）">
-        <Space direction="vertical" size={4}>
+        <Space orientation="vertical" size={4}>
           <Typography.Text type="secondary">{hint ?? '状态带计算中…'}</Typography.Text>
           {onReload && <Button size="small" onClick={onReload}>重试</Button>}
         </Space>
@@ -77,7 +77,7 @@ export function StateSnapshotCard({ series, date, hint, onReload }: Props) {
         </Typography.Text>
       }
     >
-      <Space direction="vertical" size={10} style={{ display: 'flex' }}>
+      <Space orientation="vertical" size={10} style={{ display: 'flex' }}>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {series.dimensions.map((meta: DimensionMeta) => {
             const state = stateOf(current, meta.dim);

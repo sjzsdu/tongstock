@@ -179,7 +179,7 @@ export default function StockCompareView({
   });
 
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       {/* 个股概览 */}
       <Card size="small" style={{ background: 'rgba(22,119,255,0.08)' }}>
         <Row gutter={[16, 16]}>
@@ -285,7 +285,7 @@ function BlockCompareCard({
     >
       <Row gutter={[16, 16]}>
         <Col xs={24} md={12}>
-          <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+          <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
             <Typography.Text type="secondary">板块涨跌分布</Typography.Text>
             <Row gutter={[8, 8]}>
               <Col span={8}>
@@ -319,7 +319,7 @@ function BlockCompareCard({
           </Space>
         </Col>
         <Col xs={24} md={12}>
-          <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+          <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
             <Typography.Text type="secondary">板块平均涨跌幅</Typography.Text>
             <Statistic
               value={avgChange}

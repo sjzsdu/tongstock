@@ -91,7 +91,7 @@ export function SourceSelectorModal({
       />
 
       {sourceTab === 'watchlist' ? (
-        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Space orientation="vertical" size={12} style={{ width: '100%' }}>
           <Input
             prefix={<SearchOutlined />}
             value={inputCode}
@@ -148,7 +148,7 @@ export function SourceSelectorModal({
           </div>
         </Space>
       ) : sourceTab === 'all' ? (
-        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Space orientation="vertical" size={12} style={{ width: '100%' }}>
           <Alert
             type="info"
             showIcon
@@ -165,7 +165,7 @@ export function SourceSelectorModal({
           </Flex>
         </Space>
       ) : (
-        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Space orientation="vertical" size={12} style={{ width: '100%' }}>
           <Segmented
             block
             value={blockFile}

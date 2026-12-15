@@ -19,7 +19,7 @@ export function SyncResultModal({ result, onCancel }: SyncResultModalProps) {
       footer={<Button onClick={onCancel}>关闭</Button>}
       width={600}
     >
-      <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+      <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
         <Flex gap={24}>
           <Text>总数: <strong>{result.total}</strong></Text>
           <Text style={{ color: '#22c55e' }}>成功: <strong>{result.success}</strong></Text>

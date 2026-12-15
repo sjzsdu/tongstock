@@ -78,6 +78,21 @@ describe('Portfolio 失败态与未授权态', () => {
     expect(screen.queryByText('暂无持仓')).toBeNull()
   })
 
+  it('风险队列动作值显示中文，不把后端枚举英文直出给用户', async () => {
+    mocks.positionDecisionToday.mockResolvedValue({
+      decisions: [{
+        code: '600000', name: '浦发银行', action: 'exit', priority: 'high',
+        deadline: '2026-12-16', inferred: false, executable: false,
+        return_pct: -3.2, price_time: '2026-12-15', explanation: '跌破退出线',
+      }],
+    })
+
+    renderPage()
+
+    expect(await screen.findByText(/600000 浦发银行 · 退出/)).toBeTruthy()
+    expect(screen.queryByText(/· exit/)).toBeNull()
+  })
+
   it('加载态使用 PageLoading 的可访问占位，而非裸文字', async () => {
     let resolvePositions: (value: unknown) => void = () => {}
     mocks.tradePositions.mockReturnValue(new Promise((resolve) => { resolvePositions = resolve }))

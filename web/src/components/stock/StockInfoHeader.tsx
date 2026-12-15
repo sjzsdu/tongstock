@@ -37,10 +37,10 @@ export function StockInfoHeader({
 }: StockInfoHeaderProps) {
   const syncStatus = getSyncStatusPresentation(syncState?.status || 'unknown');
   return (
-    <Card bordered={false} style={{ background: 'linear-gradient(135deg, rgba(30,41,59,0.95), rgba(15,23,42,0.92))' }}>
+    <Card variant="borderless" style={{ background: 'linear-gradient(135deg, rgba(30,41,59,0.95), rgba(15,23,42,0.92))' }}>
       <Flex justify="space-between" align="flex-start" gap={16} wrap>
-        <Space direction="vertical" size={14} style={{ flex: 1, minWidth: 280 }}>
-          <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+        <Space orientation="vertical" size={14} style={{ flex: 1, minWidth: 280 }}>
+          <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
             <Space wrap size={[8, 8]}>
               <Tag color="blue">{quote.Code || code}</Tag>
               <Tag color={ktype === 'day' ? 'geekblue' : 'purple'}>{ktype.toUpperCase()}</Tag>

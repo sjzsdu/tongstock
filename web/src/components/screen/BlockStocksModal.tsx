@@ -57,7 +57,7 @@ export function BlockStocksModal({
                   navigate(`/stock/${stock.code}/chart`);
                 }}>
                   <Flex justify="space-between" align="center" gap={12}>
-                    <Space direction="vertical" size={2}>
+                    <Space orientation="vertical" size={2}>
                       <Text code>{stock.code}</Text>
                       <Text>{stock.name}</Text>
                     </Space>

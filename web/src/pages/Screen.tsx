@@ -389,7 +389,7 @@ export default function Screen() {
   return (
     <>
       {contextHolder}
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Space orientation="vertical" size={16} style={{ width: '100%' }}>
         <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
           <div>
             <Title level={3} style={{ margin: 0 }}>信号筛选</Title>

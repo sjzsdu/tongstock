@@ -120,7 +120,7 @@ export default function StockDetail() {
     <div style={fullscreen ? { position: 'fixed', inset: 0, zIndex: 1000, background: '#0b1220', padding: 24, overflow: 'auto' } : undefined}>
       {/* stale-while-revalidate 顶部细进度条：换股时旧内容保留，此条提示新数据加载中 */}
       {revalidating && <div className="revalidate-progress" aria-hidden="true" />}
-      <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+      <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
         {showTabs && quote && (
           <StockInfoHeader
             code={code}
@@ -153,7 +153,7 @@ export default function StockDetail() {
                 key: 'diagnostics',
                 label: <Space><InfoCircleOutlined />数据质量诊断</Space>,
                 children: (
-                  <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                  <Space orientation="vertical" size={12} style={{ width: '100%' }}>
                     <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
                       <Space size={16}>
                         <Tag color={syncStatus.color}>
@@ -255,7 +255,7 @@ export default function StockDetail() {
         )}
 
         {showTabs && tab === 'chart' && (klines.length > 0 || chartLoading) && (
-          <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+          <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
             <Card><ChartToolbar ktype={ktype} onKtypeChange={setKtype} mainOverlay={mainOverlay} onMainOverlayChange={setMainOverlay} subPanel={subPanel} onSubPanelChange={setSubPanel} /></Card>
             {chartLoading && klines.length === 0 ? (
               <Card><Flex justify="center" align="center" style={{ minHeight: 470 }}><Spin size="large" /></Flex></Card>
@@ -264,7 +264,7 @@ export default function StockDetail() {
                 {chartLoading && (
                   <div style={{ marginBottom: 8 }}><Typography.Text type="secondary">行情刷新中，展示的是上一份数据…</Typography.Text></div>
                 )}
-                <Card bodyStyle={{ padding: 0 }}>
+                <Card styles={{ body: { padding: 0 } }}>
                   <CandlestickChart focusDate={focusDate} code={code} ktype={ktype} klines={klines} indicator={indicator} mainOverlay={mainOverlay} subPanel={subPanel} stateSeries={stateSeries} stateHint={stateHint} />
                 </Card>
               </>
@@ -273,7 +273,7 @@ export default function StockDetail() {
         )}
 
         {showTabs && tab === 'signal' && (
-          <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+          <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
             <StateSnapshotCard series={stateSeries} date={focusDate} hint={stateHint} onReload={reloadStateSeries} />
             <SignalTabContent
               chartLoading={chartLoading}

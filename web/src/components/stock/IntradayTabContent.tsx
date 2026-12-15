@@ -88,7 +88,7 @@ export function IntradayTabContent({
   const selectedMinute = highlightedIdx >= 0 && highlightedIdx < minuteData.length ? minuteData[highlightedIdx] : null;
 
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       <Card>
         <Space wrap size={[16, 12]}>
           <Typography.Text type="secondary">{minuteDate || formatShortDate(new Date())}</Typography.Text>
@@ -101,7 +101,7 @@ export function IntradayTabContent({
       </Card>
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={15}>
-          <Card bodyStyle={{ padding: 0 }}>
+          <Card styles={{ body: { padding: 0 } }}>
             <MinuteChart
               data={minuteData}
               lastClose={lastClose}

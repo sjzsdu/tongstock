@@ -103,10 +103,10 @@ function ConfirmationDialog({
     >
       <div role="dialog" aria-modal="true" aria-label={title} style={{ width: 'min(520px, calc(100vw - 32px))' }}>
         <Card styles={{ body: { padding: 24 } }} style={{ boxShadow: '0 6px 24px rgba(0, 0, 0, 0.24)' }}>
-          <Space direction="vertical" size={20} style={{ width: '100%' }}>
+          <Space orientation="vertical" size={20} style={{ width: '100%' }}>
             <Space align="start">
               <ExclamationCircleOutlined style={{ color: danger ? STATUS_COLOR.blocked : STATUS_COLOR.attention, fontSize: 20, marginTop: 2 }} />
-              <Space direction="vertical" size={8}>
+              <Space orientation="vertical" size={8}>
                 <Typography.Text strong style={{ fontSize: 16 }}>{title}</Typography.Text>
                 <Typography.Text>{content}</Typography.Text>
               </Space>
@@ -195,7 +195,7 @@ function IndicatorEditors({
   onChange: (next: IndicatorParams) => void;
 }) {
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 16 }}>
         <NumberTagEditor
           label="MA 均线"
@@ -262,7 +262,7 @@ function PartialParamsEditor({
   };
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       {params.ma && (
         <ParamGroupCard title="MA 均线覆盖">
           <Space wrap>
@@ -410,7 +410,7 @@ function CategoriesTab({ config, onChange }: { config: IndicatorConfig; onChange
   }));
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <Alert type="info" showIcon message="优先级：个股覆盖 > 分类覆盖 > 默认参数" />
       <Collapse items={items} defaultActiveKey={items.map((item) => item.key)} />
       <Card size="small" title="新增分类覆盖">
@@ -481,7 +481,7 @@ function OverridesTab({ config, onChange }: { config: IndicatorConfig; onChange:
   }));
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <Alert type="info" showIcon message="个股覆盖优先级最高，适合处理少量特例股票。" />
       <Collapse items={items} defaultActiveKey={items.map((item) => item.key)} />
       <Card size="small" title="新增个股覆盖">
@@ -536,7 +536,7 @@ function ParamReference() {
             </Space>
           ),
           children: (
-            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+            <Space orientation="vertical" size={8} style={{ width: '100%' }}>
               {items.map((item) => (
                 <Flex key={item.key} justify="space-between" align="center" style={{ padding: '8px 0', borderBottom: '1px solid var(--ant-color-border-secondary)' }}>
                   <Space>
@@ -627,7 +627,7 @@ export default function SettingsPage() {
   return (
     <>
       {contextHolder}
-      <Space direction="vertical" size={16} style={{ width: '100%', maxWidth: 1200 }}>
+      <Space orientation="vertical" size={16} style={{ width: '100%', maxWidth: 1200 }}>
         <div>
           <Title level={3} style={{ marginBottom: 0 }}>
             <Space>

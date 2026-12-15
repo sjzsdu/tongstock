@@ -159,9 +159,9 @@ export default function Blocks() {
   };
 
   return (
-    <Space direction="vertical" size={24} style={{ display: 'flex' }}>
-      <Card bordered={false} style={{ background: 'linear-gradient(135deg, rgba(22,119,255,0.22), rgba(14,165,233,0.12))' }}>
-        <Space direction="vertical" size={10} style={{ display: 'flex' }}>
+    <Space orientation="vertical" size={24} style={{ display: 'flex' }}>
+      <Card variant="borderless" style={{ background: 'linear-gradient(135deg, rgba(22,119,255,0.22), rgba(14,165,233,0.12))' }}>
+        <Space orientation="vertical" size={10} style={{ display: 'flex' }}>
           <Tag color="blue" style={{ width: 'fit-content', marginInlineEnd: 0 }}>股票池管理</Tag>
           <Typography.Title level={2} style={{ margin: 0 }}>
             板块与股票池
@@ -285,7 +285,7 @@ export default function Blocks() {
 
             <Col xs={24} lg={19}>
               {currentPool ? (
-                <Space direction="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
+                <Space orientation="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
                   <StockPoolFilterPanel
                     pool={currentPool}
                     onEdit={() => handleEditPool(currentPool)}
@@ -326,7 +326,7 @@ export default function Blocks() {
             </Space>
           }
         >
-          <Space direction="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
+          <Space orientation="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
             <Card
               title={
                 <Space>
@@ -338,11 +338,11 @@ export default function Blocks() {
                   <Button size="small" onClick={resetStockInfoFilters}>重置</Button>
                 </Space>
               }
-              bodyStyle={{ padding: '16px' }}
+              styles={{ body: { padding: '16px' } }}
             >
               <Row gutter={[16, 12]}>
                 <Col xs={24} sm={12} lg={8}>
-                  <Space direction="vertical" size={4}>
+                  <Space orientation="vertical" size={4}>
                     <Typography.Text type="secondary">流通市值(亿)</Typography.Text>
                     <Space>
                       <InputNumber
@@ -364,7 +364,7 @@ export default function Blocks() {
                   </Space>
                 </Col>
                 <Col xs={24} sm={12} lg={8}>
-                  <Space direction="vertical" size={4}>
+                  <Space orientation="vertical" size={4}>
                     <Typography.Text type="secondary">股价(元)</Typography.Text>
                     <Space>
                       <InputNumber
@@ -386,7 +386,7 @@ export default function Blocks() {
                   </Space>
                 </Col>
                 <Col xs={24} sm={12} lg={8}>
-                  <Space direction="vertical" size={4}>
+                  <Space orientation="vertical" size={4}>
                     <Typography.Text type="secondary">换手率(%)</Typography.Text>
                     <Space>
                       <InputNumber
@@ -408,7 +408,7 @@ export default function Blocks() {
                   </Space>
                 </Col>
                 <Col xs={24} sm={12} lg={8}>
-                  <Space direction="vertical" size={4}>
+                  <Space orientation="vertical" size={4}>
                     <Typography.Text type="secondary">交易所</Typography.Text>
                     <Select
                       value={stockInfoFilters.exchange}
@@ -420,7 +420,7 @@ export default function Blocks() {
                   </Space>
                 </Col>
                 <Col xs={24} sm={12} lg={8}>
-                  <Space direction="vertical" size={4}>
+                  <Space orientation="vertical" size={4}>
                     <Typography.Text type="secondary">排除ST</Typography.Text>
                     <Switch
                       checked={stockInfoFilters.excludeST}

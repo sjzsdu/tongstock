@@ -184,7 +184,7 @@ export default function Monitoring() {
             </Button>
           }
         >
-          <Space direction="vertical" style={{ width: '100%' }} size={16}>
+          <Space orientation="vertical" style={{ width: '100%' }} size={16}>
             <Text>
               监控报告只由真实观测生成（前向账本 / 真实交易 / 自选组合行情），系统不会伪造模拟报告。
               下面是当前输入源的实际情况：
@@ -207,7 +207,7 @@ export default function Monitoring() {
             </Descriptions>
 
             {notes.length > 0 && (
-              <Space direction="vertical" style={{ width: '100%' }}>
+              <Space orientation="vertical" style={{ width: '100%' }}>
                 {notes.map((note, idx) => (
                   <Alert key={idx} type="warning" showIcon message={note} />
                 ))}
@@ -681,7 +681,7 @@ function AlertManagement({
 }) {
   if (alerts.length === 0) {
     return (
-      <Space direction="vertical" style={{ width: '100%', alignItems: 'center', padding: 24 }}>
+      <Space orientation="vertical" style={{ width: '100%', alignItems: 'center', padding: 24 }}>
         <CheckCircleOutlined style={{ fontSize: 48, color: STATUS_COLOR.ok }} />
         <Text strong style={{ fontSize: 16 }}>
           系统运行正常

@@ -34,7 +34,7 @@ export default function DecisionSummary({
     >
       <Row gutter={[24, 16]} align="middle">
         <Col>
-          <Space direction="vertical" size={0}>
+          <Space orientation="vertical" size={0}>
             <Text type="secondary" style={LABEL_STYLE}>今日候选</Text>
             <Space align="baseline" size={6}>
               <Text strong style={NUMBER_STYLE} data-testid="summary-candidates">{candidateCount}</Text>
@@ -43,7 +43,7 @@ export default function DecisionSummary({
           </Space>
         </Col>
         <Col>
-          <Space direction="vertical" size={0}>
+          <Space orientation="vertical" size={0}>
             <Text type="secondary" style={LABEL_STYLE}>{methodLabel}</Text>
             <Space align="baseline" size={6}>
               <Text strong style={NUMBER_STYLE} data-testid="summary-methods">{methodCount}</Text>
@@ -52,7 +52,7 @@ export default function DecisionSummary({
           </Space>
         </Col>
         <Col>
-          <Space direction="vertical" size={0}>
+          <Space orientation="vertical" size={0}>
             <Text type="secondary" style={LABEL_STYLE}>需处理持仓</Text>
             <Space align="baseline" size={6}>
               <Text strong style={NUMBER_STYLE} data-testid="summary-urgent">
@@ -63,7 +63,7 @@ export default function DecisionSummary({
           </Space>
         </Col>
         <Col flex="auto">
-          <Space direction="vertical" size={4}>
+          <Space orientation="vertical" size={4}>
             <Text type="secondary" style={LABEL_STYLE}>本地日线</Text>
             <Space size={8} wrap>
               <Text strong>{dataDate}</Text>

@@ -22,7 +22,7 @@ import StockSearchInput from './components/StockSearchInput';
 import ErrorBoundary from './components/ErrorBoundary';
 import AccessTokenModal from './components/AccessTokenModal';
 import { useDocumentTitle } from './hooks/useDocumentTitle';
-import { titleForPath } from './lib/pageTitle';
+import { headingForPath, titleForPath } from './lib/pageTitle';
 import { STATUS_COLOR } from './lib/palette';
 
 const Observations = lazy(lazyWithReload(() => import('./pages/Observations')));
@@ -299,6 +299,9 @@ function AppLayout({ children }: { children: React.ReactNode }) {
           className={`app-content${isFullscreen ? ' app-content-fill' : ''}`}
           style={{ padding: isFullscreen ? 0 : isMobile ? 12 : 24 }}
         >
+          {/* 文档大纲的 h1：视觉隐藏但可被屏幕阅读器与大纲工具识别，
+              页面可见标题仍沿用原有 level，避免视觉翻新 */}
+          <h1 className="sr-only">{headingForPath(location.pathname)}</h1>
           <Suspense fallback={<RouteFallback />}>
             {children}
           </Suspense>
@@ -369,7 +372,8 @@ function buildBreadcrumbs(pathname: string) {
   const items: { title: React.ReactNode }[] = [{ title: <Link to="/">TongStock</Link> }];
 
   if (parts.length === 0) {
-    items.push({ title: '首页' });
+    // 与左侧菜单「今日决策」及文档 h1 保持一致，避免面包屑叫「首页」
+    items.push({ title: '今日决策' });
     return items;
   }
 

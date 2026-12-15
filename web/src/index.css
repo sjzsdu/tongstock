@@ -1,6 +1,51 @@
 @import "tailwindcss";
 @import "github-markdown-css/github-markdown-dark.css";
 
+/* 间距与字阶 token：4px 基准栅格，字阶沿用界面实际使用的字号。
+   色值 token 由 main.tsx 注入（见 lib/palette.ts），这里只管空间与文字尺寸。 */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-base: 13px;
+  --font-size-md: 14px;
+  --font-size-lg: 16px;
+  --font-size-xl: 20px;
+  --font-size-2xl: 24px;
+}
+
+/* 动效敏感用户：停掉所有无限动画与过渡，静态状态保持可读。
+   revalidate 进度条原本无限滑动，停止动画后仍以静态条保留加载提示。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 文档大纲用的视觉隐藏 h1：占位不参与布局，屏幕阅读器仍可读 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 html,
 body,
 #root {
@@ -85,7 +130,7 @@ body {
 }
 
 .ant-statistic-content {
-  font-size: 24px;
+  font-size: var(--font-size-2xl);
 }
 
 .ant-table-wrapper .ant-table-thead > tr > th {
@@ -129,7 +174,7 @@ body {
 
 .global-stock-search .ant-input,
 .global-stock-search .ant-input::placeholder {
-  font-size: 13px;
+  font-size: var(--font-size-base);
 }
 
 /* 色值由 main.tsx 从 lib/palette.ts 注入，保持 TS/CSS 单一来源 */
@@ -308,7 +353,7 @@ body {
 .markdown-body {
   color: #e0e0e0;
   background-color: transparent;
-  font-size: 13px;
+  font-size: var(--font-size-base);
   line-height: 1.7;
   word-break: break-word;
 }
@@ -451,7 +496,7 @@ body {
 .chat-stream {
   max-width: 900px;
   margin: 0 auto;
-  padding: 16px 16px 8px;
+  padding: var(--space-4) var(--space-4) var(--space-2);
 }
 
 .chat-session-item {
@@ -518,7 +563,7 @@ body {
   min-height: 56px;
   max-height: 160px;
   padding: 9px 12px;
-  font-size: 13px;
+  font-size: var(--font-size-base);
   line-height: 1.6;
   outline: none;
   transition: border-color 0.2s, box-shadow 0.2s;
@@ -549,9 +594,9 @@ body {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  margin-top: 4px;
+  margin-top: var(--space-1);
   color: #9ca3af;
-  font-size: 13px;
+  font-size: var(--font-size-base);
   line-height: 1.6;
 }
 /* 下拉选项里的「名称 / 条数」两端对齐 */
@@ -562,7 +607,7 @@ body {
 }
 .news-facet-count {
   color: #9ca3af;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 /* ---------------- 市场情绪 ---------------- */
@@ -663,9 +708,9 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 8px;
+  gap: 2px var(--space-2);
   margin-top: 3px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: #94a3b8;
 }
 .news-hot-count {
@@ -679,7 +724,8 @@ body {
   white-space: nowrap;
 }
 .news-hot-age {
-  color: #64748b;
+  /* 旧灰色在深色卡片上对比度不足 4.5:1，提到 #94a3b8 达到 WCAG AA */
+  color: #94a3b8;
 }
 /* 热度条用「关联资讯条数」归一化：hotIndex 封顶后全是 100，画出来没有区分度 */
 .news-hot-bar {
