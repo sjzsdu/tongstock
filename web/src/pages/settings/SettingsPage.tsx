@@ -629,7 +629,7 @@ export default function SettingsPage() {
       {contextHolder}
       <Space orientation="vertical" size={16} style={{ width: '100%', maxWidth: 1200 }}>
         <div>
-          <Title level={3} style={{ marginBottom: 0 }}>
+          <Title level={1} style={{ marginBottom: 0 }}>
             <Space>
               <SettingOutlined />
               配置

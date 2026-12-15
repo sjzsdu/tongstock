@@ -96,7 +96,7 @@ export default function StockChoose() {
       <Card style={{ width: '100%', maxWidth: 720 }}>
         <Space orientation="vertical" size={24} style={{ display: 'flex' }}>
           <div style={{ textAlign: 'center' }}>
-            <Typography.Title level={2}>个股分析</Typography.Title>
+            <Typography.Title level={1}>个股分析</Typography.Title>
             <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
               输入股票代码、简称、拼音或首字母，快速定位个股并进入分析页面。
             </Typography.Paragraph>

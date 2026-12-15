@@ -100,7 +100,7 @@ export default function MethodSummaryCard({ method, screening, onScreen, onValid
               <Tag>{methodStatusLabel(method.status)}</Tag>
               {canScreen && <Tag icon={<CheckCircleOutlined />} color="green">可用于今日筛选</Tag>}
             </Space>
-            <Title level={3} className="method-summary__rule">{plainSummary(method)}</Title>
+            <Title level={2} className="method-summary__rule">{plainSummary(method)}</Title>
             {method.entry_summary && method.entry_summary !== plainSummary(method) && (
               <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
                 研究假设：{method.entry_summary}

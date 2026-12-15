@@ -362,7 +362,7 @@ export default function IndexDetail() {
                   <Tag color={ktype === 'day' ? 'geekblue' : 'purple'}>{ktype.toUpperCase()}</Tag>
                 </Space>
                 <Space wrap size={[8, 8]} align="center">
-                  <Typography.Title level={2} style={{ margin: 0 }}>{name}</Typography.Title>
+                  <Typography.Title level={1} style={{ margin: 0 }}>{name}</Typography.Title>
                   <Typography.Text style={{ fontSize: 32, fontWeight: 700, color: valueColor }}>
                     {lastBar?.Close?.toFixed(2) ?? '--'}
                   </Typography.Text>

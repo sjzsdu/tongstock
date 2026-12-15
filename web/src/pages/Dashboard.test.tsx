@@ -228,6 +228,26 @@ describe('Dashboard 搜索双行为', () => {
   })
 })
 
+describe('Dashboard 可访问性与术语', () => {
+  it('首页恰好一个 h1，且为 Hero 标题', async () => {
+    renderPage()
+
+    const headings = await screen.findAllByRole('heading', { level: 1 })
+    expect(headings).toHaveLength(1)
+    expect(headings[0].textContent).toBe('今天买什么，持仓什么时候卖')
+  })
+
+  it('帮助区有术语表入口，展开后六个术语都有解释', async () => {
+    renderPage()
+
+    const toggle = await screen.findByRole('button', { name: /帮助：术语表/ })
+    fireEvent.click(toggle)
+    for (const term of ['快照', '冻结', '验证门槛', '留出验证', '买入名额', '推断依据']) {
+      expect(screen.getByText(term)).toBeTruthy()
+    }
+  })
+})
+
 describe('Dashboard 持仓卖出判断标签', () => {
   it('清仓用红描边、减仓用橙描边、其它动作用灰描边，按严重度区分', async () => {
     mocks.dashboardToday.mockResolvedValue(todayWithCandidates)
@@ -248,5 +268,6 @@ describe('Dashboard 持仓卖出判断标签', () => {
     expect(screen.queryByText('exit')).toBeNull()
     expect(screen.queryByText('reduce')).toBeNull()
     expect(screen.queryByText('hold')).toBeNull()
+
   })
 })

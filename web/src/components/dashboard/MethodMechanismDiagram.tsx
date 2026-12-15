@@ -131,7 +131,7 @@ export default function MethodMechanismDiagram() {
             background: token.colorBgLayout,
           }}
         >
-          <Title level={5} style={{ marginTop: 0, marginBottom: 6 }}>
+          <Title level={2} style={{ marginTop: 0, marginBottom: 6 }}>
             一个真实例子
           </Title>
           <Paragraph style={{ margin: 0, fontSize: 13, lineHeight: 1.7 }}>

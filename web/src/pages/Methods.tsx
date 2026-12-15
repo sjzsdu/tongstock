@@ -1090,7 +1090,7 @@ export default function Methods() {
     <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       <div>
         <Space align="center" wrap>
-          <Title level={3} style={{ margin: 0 }}>高级研究与管理</Title>
+          <Title level={1} style={{ margin: 0 }}>高级研究与管理</Title>
           <Button size="small" href="/methods">返回我的选股方法</Button>
           <Button size="small" href="/paradigms">范式库</Button>
           <Button size="small" href="/monitoring">范式监控</Button>

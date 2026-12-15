@@ -48,8 +48,10 @@ import CandidateExplanation from '../components/dashboard/CandidateExplanation';
 import DecisionSummary from '../components/dashboard/DecisionSummary';
 import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
 import { resolveSearchAction, SEARCH_HINT } from '../lib/dashboardSearch';
+import { actionLabel, actionStatusClass, isUrgentAction } from '../lib/glossary';
 import { STATUS_COLOR } from '../lib/palette';
-import { POSITION_ACTION_LABEL } from '../lib/positionAction';
+import Term from '../components/Term';
+import GlossaryPanel from '../components/GlossaryPanel';
 import { OVERALL_LABEL } from '../lib/systemStatus';
 
 const { Text, Title } = Typography;
@@ -375,7 +377,7 @@ export default function Dashboard() {
   const selection = today?.selection;
   const candidates = selection?.candidates ?? [];
   const hasCandidates = candidates.length > 0;
-  const urgent = (positions?.decisions || []).filter((x) => x.action === 'exit' || x.action === 'reduce');
+  const urgent = (positions?.decisions || []).filter((x) => isUrgentAction(x.action));
 
   return (
     <Space orientation="vertical" size={20} style={{ display: 'flex' }}>
@@ -385,7 +387,7 @@ export default function Dashboard() {
           <Tag color="blue" style={{ width: 'fit-content' }}>
             AI 原生投资决策
           </Tag>
-          <Title level={2} style={{ margin: 0 }}>
+          <Title level={1} style={{ margin: 0 }}>
             今天买什么，持仓什么时候卖
           </Title>
           <Text type="secondary">
@@ -505,7 +507,7 @@ export default function Dashboard() {
                     扫描 {selection?.scanned_stocks} 只 · 通过资格方法 {selection?.eligible_methods} 个
                   </Text>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    快照 {selection?.snapshot_id}
+                    <Term name="snapshot" /> {selection?.snapshot_id}
                   </Text>
                 </Space>
               }
@@ -552,14 +554,11 @@ export default function Dashboard() {
                             {d.code} {d.name}
                           </b>
                           {/* ADR-0001 状态色：清仓最紧急用红描边，减仓需处理用橙描边，其余灰描边 */}
-                          <Tag className={
-                            d.action === 'exit' ? 'status-tag-blocked'
-                              : d.action === 'reduce' ? 'status-tag-attention'
-                              : 'status-tag-neutral'
-                          }>
-                            {POSITION_ACTION_LABEL[d.action] ?? d.action}
+                          <Tag className={actionStatusClass(d.action)}>
+                            {actionLabel(d.action)}
+
                           </Tag>
-                          {d.inferred && <Tag>推断依据</Tag>}
+                          {d.inferred && <Tag><Term name="inferred" /></Tag>}
                         </Space>
                       }
                       description={`${d.explanation}；最迟：${d.deadline}${d.constraint ? `；约束：${d.constraint}` : ''}`}
@@ -618,10 +617,13 @@ export default function Dashboard() {
             </Space>
           )}
 
-          {/* 8・页尾：帮助、快速开始与真实性声明 */}
+          {/* 8・页尾：帮助、术语表、快速开始与真实性声明 */}
           <Collapse
             ghost
-            items={[{ key: 'mechanism', label: '帮助：这套工具怎么思考？', children: <MethodMechanismDiagram /> }]}
+            items={[
+              { key: 'mechanism', label: '帮助：这套工具怎么思考？', children: <MethodMechanismDiagram /> },
+              { key: 'glossary', label: '帮助：术语表', children: <GlossaryPanel /> },
+            ]}
           />
 
           <Card title="快速开始" variant="borderless">

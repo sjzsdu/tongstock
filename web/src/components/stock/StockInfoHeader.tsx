@@ -59,7 +59,7 @@ export function StockInfoHeader({
               )}
             </Space>
             <Space wrap size={[8, 8]} align="center">
-              <Typography.Title level={2} style={{ margin: 0 }}>{quote.Name}</Typography.Title>
+              <Typography.Title level={1} style={{ margin: 0 }}>{quote.Name}</Typography.Title>
               <Typography.Text style={{ fontSize: 32, fontWeight: 700, color: valueColor }}>
                 {quote.Price?.toFixed(2)}
               </Typography.Text>

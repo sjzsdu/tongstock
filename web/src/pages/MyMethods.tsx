@@ -68,7 +68,7 @@ export default function MyMethods() {
     <Space className="methods-page" orientation="vertical" size={20}>
       <header className="methods-page__intro">
         <div>
-          <Title level={2}>我的选股方法</Title>
+          <Title level={1}>我的选股方法</Title>
           <Paragraph type="secondary" style={{ margin: 0, maxWidth: 760 }}>
             先看一句话规则和历史样本外结果，再用通过验证的方法筛选今日股票。历史验证胜率是统计结果，不是未来上涨概率。
           </Paragraph>

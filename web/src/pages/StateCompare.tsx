@@ -68,7 +68,7 @@ export default function StateCompare() {
       <Card>
         <Flex justify="space-between" align="center" wrap gap={12}>
           <div>
-            <Title level={4} style={{ margin: 0 }}>状态与股价对照</Title>
+            <Title level={1} style={{ margin: 0 }}>状态与股价对照</Title>
             <Text type="secondary">{codes.length} 只 · {from || '?'} ～ {to || '?'} · 同一交易日轴对齐</Text>
             <div><Text type="secondary" style={{ fontSize: 12 }}>收盘价为未复权原始价；持续段按窗口内首个有效状态起算，区间涨跌幅可用页面给出的起止价直接复算。</Text></div>
           </div>

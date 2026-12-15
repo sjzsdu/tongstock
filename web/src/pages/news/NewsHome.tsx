@@ -261,6 +261,7 @@ export default function NewsHome() {
 
   return (
     <Flex vertical gap={16}>
+      <Typography.Title level={1} className="visually-hidden">财经资讯</Typography.Title>
       {/* 筛选栏整行铺开：此前它被塞在 lg=17 的左列里，窄屏时和列表挤在一起、
           控件反复换行；拉通之后桌面端也更省一行 */}
       <Card styles={{ body: { padding: 16 } }}>

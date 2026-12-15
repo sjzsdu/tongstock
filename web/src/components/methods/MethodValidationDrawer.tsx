@@ -57,7 +57,7 @@ export default function MethodValidationDrawer({ open, method, audit, researchTr
         <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
           <div>
             <Text type="secondary">{method.name}</Text>
-            <Title level={3} style={{ margin: '4px 0 0' }}>{method.entry_summary}</Title>
+            <Title level={2} style={{ margin: '4px 0 0' }}>{method.entry_summary}</Title>
           </div>
 
           {!evidence ? (

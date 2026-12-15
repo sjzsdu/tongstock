@@ -392,7 +392,7 @@ export default function Screen() {
       <Space orientation="vertical" size={16} style={{ width: '100%' }}>
         <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
           <div>
-            <Title level={3} style={{ margin: 0 }}>信号筛选</Title>
+            <Title level={1} style={{ margin: 0 }}>信号筛选</Title>
             <Paragraph type="secondary" style={{ marginBottom: 0 }}>
               选一个交易日，用四个指标的状态同时筛股票；状态在收盘后算好，点击结果可以查看该股逐日状态变化。
             </Paragraph>

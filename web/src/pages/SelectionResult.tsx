@@ -477,7 +477,7 @@ export default function SelectionResult() {
   return (
     <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       <Space align="center" size={12} wrap>
-        <Title level={3} style={{ margin: 0 }}>
+        <Title level={1} style={{ margin: 0 }}>
           今日候选股票
         </Title>
         {run.requested_method_ids?.length ? (

@@ -252,6 +252,29 @@ body {
   color: var(--status-text-info);
 }
 
+/* 术语首次出现：虚线下划线提示可查看一句话解释（完整列表见帮助区「术语表」） */
+.glossary-term {
+  border-bottom: 1px dashed var(--status-neutral);
+  cursor: help;
+}
+.glossary-term:focus-visible {
+  outline: 2px solid var(--status-text-info);
+  outline-offset: 2px;
+}
+
+/* 只给辅助技术读的页面标题：视觉上不占位，但保证每页恰好一个 h1 */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* 统计数字沿用动作色，不再用 antd 预设红/橙硬编码 */
 .stat-action-buy .ant-statistic-content {
   color: var(--action-buy);
