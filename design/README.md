@@ -3,13 +3,15 @@
 tongstock 的设计文档与效果图。**只放设计与评审产物，不含产品源码。**
 状态：draft / review / approved / shipped。approved 需人类评审记录。
 
-**当前状态**：第 1 步 3 个子 issue 均 done；第 2 步「主路径重排」已批准并拆为 5 个开发 issue（WAN-395～WAN-399），状态 shipped；第 3–4 步仍是 draft。
+**当前状态**：第 1、2 步共 9 个 PR（#42–#51）已合入 master（`f8221ea`），绳墨评审通过；第 3+4 步已批准并拆为 2 个开发 issue（WAN-412、WAN-413），状态 shipped。
 
 ### 评审记录
 
 - 2026-12-10 14:09 UTC · sjzsdu（人类）在 WAN-372 评论「通过」，批准方向与第 1 步拆分。评论 ID `01a26049-3fbf-7934-8e7b-4ce8fde19438`。
 - 2026-12-10 14:06 UTC · 设计方向「把引擎主角换成用户决策闭环」获同一评论链认可。
 - 2026-12-11 01:46 UTC · sjzsdu（人类）评论「拆吧」，批准第 2 步设计并拆任务。评论 ID `01a262c7-7e26-7870-8135-63baa8542d59`。
+- 2026-12-15 09:49 UTC · 绳墨（代码评审）结论「通过，0 阻塞」：9 个 PR 合入 master，构建/类型/lint/192 测试全绿；收尾项归档为 WAN-411。
+- 2026-12-15 10:26 UTC · sjzsdu（人类）评论「合入；继续拆吧，issue 的粒度大一点」，批准第 3+4 步合并拆分。评论 ID `01a2793c-d73f-7f25-845c-4a2ed005a0a8`。
 
 ## 文档
 
@@ -25,6 +27,8 @@ tongstock 的设计文档与效果图。**只放设计与评审产物，不含�
 | [40-visual/tongstock/](40-visual/tongstock/index.html) | 4 个关键页面的效果图，含空 / 错误 / 无权限 / 窄屏 | approved | WAN-372 | 2026-12-09 |
 | [20-ux/tongstock/tasks.md](20-ux/tongstock/tasks.md) | 第 1 步开发任务表（3 个 issue） | shipped | WAN-372 | 2026-12-10 |
 | [20-ux/tongstock/step2-tasks.md](20-ux/tongstock/step2-tasks.md) | 第 2 步开发任务表（5 个 issue） | shipped | WAN-372 | 2026-12-11 |
+| [30-ui/tongstock/step3-spec.md](30-ui/tongstock/step3-spec.md) | 第 3+4 步：术语词典、队列并入卡片、适配收口 | approved | WAN-372 | 2026-12-15 |
+| [20-ux/tongstock/step3-tasks.md](20-ux/tongstock/step3-tasks.md) | 第 3+4 步开发任务表（2 个 issue） | shipped | WAN-372 | 2026-12-15 |
 | [50-review/2026-12-09-tongstock.md](50-review/2026-12-09-tongstock.md) | 29 条问题，含位置、现象、影响、严重度、证据 | approved | WAN-372 | 2026-12-09 |
 | [60-decisions/ADR-0001-semantic-color-layer.md](60-decisions/ADR-0001-semantic-color-layer.md) | 把颜色拆成行情 / 动作 / 状态三层 | accepted | WAN-372 | 2026-12-09 |
 
@@ -44,7 +48,8 @@ tongstock 的设计文档与效果图。**只放设计与评审产物，不含�
 | 页面覆盖 | 4 个关键页 + 全局壳 |
 | 状态覆盖 | 6 类全含（无权限为新增设计） |
 | 第 1 步 | 3 个 issue 已完成（WAN-390 / WAN-391 / WAN-392），见 [tasks.md](20-ux/tongstock/tasks.md) |
-| 第 2 步 | 5 个 issue 已拆并触发（WAN-395～WAN-399） |
+| 第 2 步 | 5 个 issue 全部 done（WAN-395～WAN-399） |
+| 第 3+4 步 | 2 个 issue 已拆：WAN-412（P1）、WAN-413（P2，依赖 412） |
 | 第 1 步范围 | R-01 卖出确认、R-02 成本口径、R-03 错误态、R-05 无权限态 |
 
 ## 仍缺的信息
