@@ -241,8 +241,12 @@ describe('Dashboard 持仓卖出判断标签', () => {
 
     renderPage()
 
-    expect((await screen.findByText('exit')).className).toContain('status-tag-blocked')
-    expect(screen.getByText('reduce').className).toContain('status-tag-attention')
-    expect(screen.getByText('hold').className).toContain('status-tag-neutral')
+    // 动作值显示中文，后端枚举不再直出（颜色仍按严重度区分）
+    expect((await screen.findByText('退出')).className).toContain('status-tag-blocked')
+    expect(screen.getByText('减仓').className).toContain('status-tag-attention')
+    expect(screen.getByText('继续持有').className).toContain('status-tag-neutral')
+    expect(screen.queryByText('exit')).toBeNull()
+    expect(screen.queryByText('reduce')).toBeNull()
+    expect(screen.queryByText('hold')).toBeNull()
   })
 })

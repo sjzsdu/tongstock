@@ -9,20 +9,12 @@ import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
 import { STATUS_COLOR } from '../lib/palette';
 import type { QuoteItem } from '../types/api';
 import { positionMetrics, portfolioSummary } from '../lib/portfolioPnL';
+import { POSITION_ACTION_LABEL } from '../lib/positionAction';
 
 const { Paragraph, Text, Title } = Typography;
 
 const formatAmount = (value: number) =>
   value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-/** 风险处置动作的产品文案：后端枚举直出会在中文界面里露出英文，这里统一映射。 */
-const POSITION_ACTION_LABEL: Record<PositionDecision['action'], string> = {
-  exit: '退出',
-  reduce: '减仓',
-  hold: '继续持有',
-  watch: '观察',
-  insufficient_data: '数据不足',
-};
 
 /** 卖出确认框正文：把名称、代码、股数、现价、预计金额和不可撤销提示摆在一起，供提交前复核。 */
 export function SellConfirmContent({ position, quote, quantity }: {

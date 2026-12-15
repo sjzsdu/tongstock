@@ -49,6 +49,7 @@ import DecisionSummary from '../components/dashboard/DecisionSummary';
 import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
 import { resolveSearchAction, SEARCH_HINT } from '../lib/dashboardSearch';
 import { STATUS_COLOR } from '../lib/palette';
+import { POSITION_ACTION_LABEL } from '../lib/positionAction';
 import { OVERALL_LABEL } from '../lib/systemStatus';
 
 const { Text, Title } = Typography;
@@ -556,7 +557,7 @@ export default function Dashboard() {
                               : d.action === 'reduce' ? 'status-tag-attention'
                               : 'status-tag-neutral'
                           }>
-                            {d.action}
+                            {POSITION_ACTION_LABEL[d.action] ?? d.action}
                           </Tag>
                           {d.inferred && <Tag>推断依据</Tag>}
                         </Space>

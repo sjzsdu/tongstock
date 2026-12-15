@@ -58,6 +58,7 @@ describe('pageTitle', () => {
     })
 
     it('常规页面 h1 去掉品牌后缀', () => {
+      expect(headingForPath('/stock/choose')).toBe('个股分析')
       expect(headingForPath('/portfolio')).toBe('持仓卖出')
       expect(headingForPath('/methods/selection/selection-123')).toBe('今日候选股票')
       expect(headingForPath('/news/event/abc123')).toBe('热点事件')
