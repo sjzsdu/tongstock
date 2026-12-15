@@ -209,7 +209,7 @@ export default function Monitoring() {
             {notes.length > 0 && (
               <Space orientation="vertical" style={{ width: '100%' }}>
                 {notes.map((note, idx) => (
-                  <Alert key={idx} type="warning" showIcon message={note} />
+                  <Alert key={idx} type="warning" showIcon title={note} />
                 ))}
               </Space>
             )}
@@ -252,7 +252,7 @@ export default function Monitoring() {
             type="info"
             showIcon
             style={{ marginBottom: 16 }}
-            message={
+            title={
               <Space size={8} wrap>
                 <Tag color="blue">数据源：{input.source_label || input.source}</Tag>
                 <Text type="secondary">
@@ -377,7 +377,7 @@ export default function Monitoring() {
             <Alert
               key={idx}
               type={idx === 0 ? 'error' : 'warning'}
-              message={rec}
+              title={rec}
               showIcon
               style={{ marginBottom: 8 }}
             />

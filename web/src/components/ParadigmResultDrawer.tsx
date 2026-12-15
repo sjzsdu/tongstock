@@ -96,7 +96,7 @@ function ParadigmInfo({ paradigm }: { paradigm: ParadigmItem }) {
       <Alert
         type="warning"
         showIcon
-        message="仅供研究，不构成投资建议"
+        title="仅供研究，不构成投资建议"
         description="AI 范式需要结合数据完整性、可自动验证比例和人工复盘结果使用。市场有风险，交易需自担风险。"
       />
       <Descriptions bordered column={1} size="small">
@@ -128,7 +128,7 @@ function ParadigmInfo({ paradigm }: { paradigm: ParadigmItem }) {
       </Descriptions>
 
       {paradigm.validation?.warnings && paradigm.validation.warnings.length > 0 && (
-        <Alert type="info" message="校验提示" description={paradigm.validation.warnings.join('；')} />
+        <Alert type="info" title="校验提示" description={paradigm.validation.warnings.join('；')} />
       )}
 
       <div>
@@ -155,7 +155,7 @@ function ParadigmInfo({ paradigm }: { paradigm: ParadigmItem }) {
       )}
 
       {paradigm.rationale && (
-        <Alert type="info" message="范式逻辑" description={paradigm.rationale} />
+        <Alert type="info" title="范式逻辑" description={paradigm.rationale} />
       )}
     </Space>
   );
@@ -293,7 +293,7 @@ function ReviewTab({ paradigm }: { paradigm: ParadigmItem }) {
 
   return (
     <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
-      <Alert type="info" showIcon message="复盘闭环" description="记录实际收益和主观评分后，可以逐步统计范式质量。" />
+      <Alert type="info" showIcon title="复盘闭环" description="记录实际收益和主观评分后，可以逐步统计范式质量。" />
       <Select
         value={status}
         onChange={setStatus}
@@ -519,7 +519,7 @@ export default function ParadigmResultDrawer({
 
       {!loading && !paradigm && agentText && (
         <div>
-          <Alert type="warning" message="未能提取结构化范式" style={{ marginBottom: 16 }} />
+          <Alert type="warning" title="未能提取结构化范式" style={{ marginBottom: 16 }} />
           <AnalysisTab agentText={agentText} stockCode={stockCode} stockName={stockName} />
         </div>
       )}

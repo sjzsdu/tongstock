@@ -469,7 +469,7 @@ export default function Blocks() {
         <Alert
           type="info"
           showIcon
-          message="提示"
+          title="提示"
           description="当前筛选条件将作为股票池的条件保存"
           style={{ marginTop: 12, fontSize: '12px' }}
         />

@@ -105,7 +105,7 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
           </Button>
         </Space.Compact>
 
-        {error && <Alert type="error" showIcon message="研究失败" description={error} />}
+        {error && <Alert type="error" showIcon title="研究失败" description={error} />}
 
         {running && (
           <Card size="small">
@@ -155,7 +155,7 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
               <Alert
                 type={passable > 0 ? 'success' : 'info'}
                 showIcon
-                message={passable > 0 ? '存在通过样本外验证的方法，可考虑入库' : '全部候选均被拒绝是有效结果'}
+                title={passable > 0 ? '存在通过样本外验证的方法，可考虑入库' : '全部候选均被拒绝是有效结果'}
                 description="系统不会为没有证据的候选放行。可换更大股票池、调整研究问题或使用 AI 助手研究更复杂的方法。"
               />
             </Space>

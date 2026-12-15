@@ -126,7 +126,7 @@ export function ProductStatusBanner({ state, onRetry, contextLabel }: StatusBase
       showIcon
       icon={cfg.icon}
       style={{ margin: 12 }}
-      message={
+      title={
         <Space>
           <span>{state.meta.label}</span>
           {contextLabel && (

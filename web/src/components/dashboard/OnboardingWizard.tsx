@@ -102,7 +102,7 @@ export default function OnboardingWizard({ onCompleted, onSkip }: { onCompleted?
           <Alert
             type={result.status === 'completed' ? 'success' : 'warning'}
             showIcon
-            message={
+            title={
               result.status === 'completed'
                 ? `走通完成 · ${result.trade_date ?? ''}`
                 : `走通未完成：${result.blocked_reason || result.status}`

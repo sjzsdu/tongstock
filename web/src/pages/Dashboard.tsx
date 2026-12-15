@@ -166,7 +166,7 @@ function SeedResultAlert({ result, onDismiss }: { result: MethodSeedResult; onDi
       showIcon
       closable
       onClose={onDismiss}
-      message={
+      title={
         allRejected
           ? `内置示例方法已用真实数据回测：${result.registered} 个已登记，0 个通过证据门槛`
           : `内置示例方法已用真实数据回测：${result.verified} 个通过证据门槛`
@@ -439,7 +439,7 @@ export default function Dashboard() {
         <Alert
           type="error"
           showIcon
-          message={todayFailure?.title ?? '今日状态读取失败'}
+          title={todayFailure?.title ?? '今日状态读取失败'}
           description={todayFailure?.detail ?? '后端未返回今日状态读模型。请重试。'}
           action={
             <Button size="small" onClick={() => void load()}>
@@ -456,7 +456,7 @@ export default function Dashboard() {
             <Alert
               type="warning"
               showIcon
-              message="部分数据读取失败"
+              title="部分数据读取失败"
               description={`以下数据未能更新：${degraded.join('、')}。其余信息仍可正常使用，可重试重新读取。`}
               action={<Button size="small" onClick={() => void load()}>重试</Button>}
             />
@@ -524,12 +524,12 @@ export default function Dashboard() {
             <Alert
               type="error"
               showIcon
-              message="持仓判断读取失败"
+              title="持仓判断读取失败"
               description="风险队列暂不可用；这不是空仓，重试可重新读取。"
               action={<Button size="small" onClick={() => void load()}>重试</Button>}
             />
           ) : !positions ? (
-            <Alert type="info" showIcon message="尚无持仓判断" description="没有真实持仓或尚未运行持仓决策。" />
+            <Alert type="info" showIcon title="尚无持仓判断" description="没有真实持仓或尚未运行持仓决策。" />
           ) : (
             <Card
               title="持仓卖出判断"

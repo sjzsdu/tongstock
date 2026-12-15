@@ -101,7 +101,7 @@ export function ExclusionBreakdown({
     <Alert
       type="info"
       showIcon
-      message="排除原因明细"
+      title="排除原因明细"
       description={
         <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
           <Space size={16} wrap>

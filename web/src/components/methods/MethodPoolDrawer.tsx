@@ -49,7 +49,7 @@ export default function MethodPoolDrawer({ open, method, onClose }: MethodPoolDr
       width={720}
       destroyOnHidden
     >
-      {error && <Alert type="error" showIcon message="股票池读取失败" description={error} />}
+      {error && <Alert type="error" showIcon title="股票池读取失败" description={error} />}
       {pool && (
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
           <Space size={8} wrap>
