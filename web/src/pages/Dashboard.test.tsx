@@ -243,7 +243,22 @@ describe('Dashboard 可访问性与术语', () => {
     const toggle = await screen.findByRole('button', { name: /帮助：术语表/ })
     fireEvent.click(toggle)
     for (const term of ['快照', '冻结', '验证门槛', '留出验证', '买入名额', '推断依据']) {
-      expect(screen.getByText(term)).toBeTruthy()
+      expect(screen.getAllByText(term).length).toBeGreaterThan(0)
+    }
+  })
+
+  it('六个术语在页面速览中各有一处带 title/aria-label 的 Term', async () => {
+    const { container } = renderPage()
+    await screen.findByText('决策摘要')
+
+    const terms = Array.from(container.querySelectorAll('.glossary-term'))
+    for (const term of ['快照', '冻结', '验证门槛', '留出验证', '买入名额', '推断依据']) {
+      const matches = terms.filter((el) => el.textContent === term)
+      expect(matches.length, `${term} 至少有一处 Term`).toBeGreaterThan(0)
+      for (const el of matches) {
+        expect(el.getAttribute('title')).toBeTruthy()
+        expect(el.getAttribute('aria-label')).toContain(term)
+      }
     }
   })
 })

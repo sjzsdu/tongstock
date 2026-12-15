@@ -51,7 +51,7 @@ import { resolveSearchAction, SEARCH_HINT } from '../lib/dashboardSearch';
 import { actionLabel, actionStatusClass, isUrgentAction } from '../lib/glossary';
 import { STATUS_COLOR } from '../lib/palette';
 import Term from '../components/Term';
-import GlossaryPanel from '../components/GlossaryPanel';
+import GlossaryPanel, { GlossaryQuickRef } from '../components/GlossaryPanel';
 import { OVERALL_LABEL } from '../lib/systemStatus';
 
 const { Text, Title } = Typography;
@@ -341,7 +341,7 @@ export default function Dashboard() {
           const res = await api.seedMethods({});
           setSeedResult(res);
           if (res.verified > 0) void message.success(`已登记 ${res.verified} 个通过验证的内置方法`);
-          else void message.warning('内置示例方法已用真实数据回测，但没有方法通过证据门槛');
+          else void message.warning(<span>内置示例方法已用真实数据回测，但没有方法通过<Term name="validation" /></span>);
           await load();
         } catch (e) {
           void message.error(e instanceof Error ? e.message : '载入内置示例方法失败');
@@ -527,7 +527,8 @@ export default function Dashboard() {
               type="error"
               showIcon
               title="持仓判断读取失败"
-              description="风险队列暂不可用；这不是空仓，重试可重新读取。"
+              description="卖出判断暂不可用；这不是空仓，重试可重新读取。"
+
               action={<Button size="small" onClick={() => void load()}>重试</Button>}
             />
           ) : !positions ? (
@@ -617,7 +618,8 @@ export default function Dashboard() {
             </Space>
           )}
 
-          {/* 8・页尾：帮助、术语表、快速开始与真实性声明 */}
+          {/* 8・页尾：术语速览常驻，帮助区提供完整术语表 */}
+          <GlossaryQuickRef />
           <Collapse
             ghost
             items={[

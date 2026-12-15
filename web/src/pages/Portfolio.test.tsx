@@ -83,7 +83,7 @@ describe('Portfolio 失败态与未授权态', () => {
     renderPage()
 
     expect(await screen.findByText('600000')).toBeTruthy()
-    expect(screen.getByText(/风险处置队列读取失败/)).toBeTruthy()
+    expect(screen.getByText(/持仓卖出判断读取失败/)).toBeTruthy()
     expect(screen.queryByText('AI 风险处置队列')).toBeNull()
     expect(screen.queryByText('暂无持仓')).toBeNull()
   })
@@ -209,5 +209,19 @@ describe('Portfolio 卖出判断并入卡片', () => {
     renderPage()
 
     const headings = await screen.findAllByRole('heading', { level: 1 })
-    expect(headings).toHaveLength(1)  })
+    expect(headings).toHaveLength(1)
+  })
+
+  it('六个术语各有一处带解释的 Term，不只在帮助折叠区', async () => {
+    const { container } = renderPage()
+    await screen.findByText('持仓卖出判断')
+
+    const terms = Array.from(container.querySelectorAll('.glossary-term'))
+    for (const term of ['快照', '冻结', '验证门槛', '留出验证', '买入名额', '推断依据']) {
+      const matches = terms.filter((el) => el.textContent === term)
+      expect(matches.length, `${term} 至少有一处 Term`).toBeGreaterThan(0)
+      expect(matches[0].getAttribute('title')).toBeTruthy()
+    }
+  })
+
 })

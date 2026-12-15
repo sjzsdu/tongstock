@@ -9,6 +9,7 @@ import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
 import { actionLabel, actionStatusClass, isUrgentAction } from '../lib/glossary';
 import { STATUS_COLOR } from '../lib/palette';
 import Term from '../components/Term';
+import { GlossaryQuickRef } from '../components/GlossaryPanel';
 import type { QuoteItem } from '../types/api';
 import { positionMetrics, portfolioSummary } from '../lib/portfolioPnL';
 import { POSITION_ACTION_LABEL } from '../lib/positionAction';
@@ -180,7 +181,9 @@ export default function Portfolio() {
 
   // 卖出判断按代码并入持仓卡片：一条判断只对应一只持仓，不再单独成队。
   const decisionByCode = new Map(decisions.map((d) => [d.code, d]));
-  const urgentCount = decisions.filter((d) => isUrgentAction(d.action)).length;
+  // 摘要 N 只数能落进持仓卡片的判断，避免与网格顺序/卡片数不一致。
+  const positionCodes = new Set(positions.map((p) => p.code));
+  const urgentCount = decisions.filter((d) => positionCodes.has(d.code) && isUrgentAction(d.action)).length;
   // 需处理（退出/减仓）排在网格前列，其余维持原顺序（Array.prototype.sort 稳定）。
   const sortedPositions = [...positions].sort((a, b) => {
     const urgency = (p: TradeInfo) => (isUrgentAction(decisionByCode.get(p.code)?.action) ? 0 : 1);
@@ -207,8 +210,9 @@ export default function Portfolio() {
           <Alert
             type="warning"
             showIcon
-            title="风险处置队列读取失败"
-            description="AI 风险队列暂不可用；持仓列表与行情不受影响，可重试重新读取。"
+            title="持仓卖出判断读取失败"
+            description="卖出判断暂不可用；持仓列表与行情不受影响，可重试重新读取。"
+
             action={<Button size="small" onClick={() => void loadPositions()}>重试</Button>}
           />
         )}
@@ -450,6 +454,8 @@ export default function Portfolio() {
             })}
           </div>
         )}
+
+        <GlossaryQuickRef />
 
         {positions.length > 0 && (
           <Card size="small" title="交易提示">

@@ -42,6 +42,8 @@ export const GLOSSARY: Record<GlossaryKey, GlossaryEntry> = {
   },
 };
 
+export const GLOSSARY_KEYS = Object.keys(GLOSSARY) as GlossaryKey[];
+
 export const GLOSSARY_LIST: GlossaryEntry[] = Object.values(GLOSSARY);
 
 /** 后端动作值 -> 中文文案。界面禁止直出英文动作值。 */

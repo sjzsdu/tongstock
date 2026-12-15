@@ -57,19 +57,25 @@ export default function EventDetail() {
 
   if (loading) {
     return (
-      <Card>
-        <Flex justify="center" align="center" style={{ minHeight: 400 }}>
-          <Spin size="large" />
-        </Flex>
-      </Card>
+      <>
+        <Typography.Title level={1} className="visually-hidden">热点事件</Typography.Title>
+        <Card>
+          <Flex justify="center" align="center" style={{ minHeight: 400 }}>
+            <Spin size="large" />
+          </Flex>
+        </Card>
+      </>
     );
   }
 
   if (!event) {
     return (
-      <Card>
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="事件不存在或已删除" />
-      </Card>
+      <>
+        <Typography.Title level={1} className="visually-hidden">热点事件</Typography.Title>
+        <Card>
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="事件不存在或已删除" />
+        </Card>
+      </>
     );
   }
 

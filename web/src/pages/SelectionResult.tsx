@@ -21,6 +21,7 @@ import {
 import { ExperimentOutlined, InfoCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { api, type SelectionCandidate, type SelectionRun } from '../api/client';
+import Term from '../components/Term';
 import DecisionEmpty from '../components/DecisionEmpty';
 import ObservationCreateButton from '../components/ObservationCreateButton';
 import ReviewSummary from '../components/ReviewSummary';
@@ -312,7 +313,7 @@ export default function SelectionResult() {
                 <Tag color="geekblue">同时被 {attribution.kept.length} 个方法选中</Tag>
               )}
               {c.action === 'buy' && attribution.kept.length === 1 && (
-                <Text type="secondary" style={{ fontSize: 11 }}>来自 1 个方法的买入名额</Text>
+                <Text type="secondary" style={{ fontSize: 11 }}>来自 1 个方法的<Term name="quota" /></Text>
               )}
             </Space>
           );
@@ -439,6 +440,7 @@ export default function SelectionResult() {
     if (loading) {
       return (
         <div style={{ padding: 48, textAlign: 'center' }}>
+          <Title level={1} className="visually-hidden">今日候选股票</Title>
           <Spin />
           <div style={{ marginTop: 12 }}>
             <Text type="secondary">正在读取选股结果…</Text>
@@ -447,19 +449,22 @@ export default function SelectionResult() {
       );
     }
     return (
-      <Empty
-        description={error || '找不到这次选股运行'}
-        style={{ padding: 48 }}
-      >
-        <Space>
-          {runId && (
-            <Button icon={<ReloadOutlined />} onClick={() => void load()}>
-              重试
-            </Button>
-          )}
-          <Link to="/methods">返回我的选股方法</Link>
-        </Space>
-      </Empty>
+      <>
+        <Title level={1} className="visually-hidden">今日候选股票</Title>
+        <Empty
+          description={error || '找不到这次选股运行'}
+          style={{ padding: 48 }}
+        >
+          <Space>
+            {runId && (
+              <Button icon={<ReloadOutlined />} onClick={() => void load()}>
+                重试
+              </Button>
+            )}
+            <Link to="/methods">返回我的选股方法</Link>
+          </Space>
+        </Empty>
+      </>
     );
   }
 
@@ -691,7 +696,7 @@ export default function SelectionResult() {
                       key: 'others',
                       label: (
                         <Text type="secondary" style={{ fontSize: 12 }}>
-                          该方法其它候选（未占买入名额：观察 / 回避 / 数据不足，{group.others.length} 只）
+                          该方法其它候选（未占<Term name="quota" />：观察 / 回避 / 数据不足，{group.others.length} 只）
                         </Text>
                       ),
                       children: renderCandidateTable(group.others, group.methodId, 10),

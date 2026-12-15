@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ExperimentOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Empty, Input, List, Space, Spin, Table, Tag, Typography } from 'antd';
 import { api } from '../api/client';
+import Term from './Term';
 
 type DiscoverRunResponse = Awaited<ReturnType<typeof api.discoverRun>>;
 
@@ -84,7 +85,7 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
           <span>规律发现研究</span>
         </Space>
       }
-      extra={<Typography.Text type="secondary">在真实冻结数据上挖掘候选规律，并在样本外验证</Typography.Text>}
+      extra={<Typography.Text type="secondary">在真实冻结数据上挖掘候选规律，并在<Term name="holdout" /></Typography.Text>}
     >
       <Space orientation="vertical" size={12} style={{ display: 'flex', width: '100%' }}>
         <Space.Compact style={{ width: '100%' }}>

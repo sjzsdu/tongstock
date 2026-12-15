@@ -32,7 +32,7 @@ function TdxContentBase({ sections }: { sections: Section[] }) {
       {sections.map((section, idx) => {
         switch (section.type) {
           case 'header':
-            return <h3 key={idx} className="tdx-header">{section.text}</h3>;
+            return <h2 key={idx} className="tdx-header">{section.text}</h2>;
 
           case 'table': {
             const maxCols = Math.max(...section.content.map((r) => r.length));

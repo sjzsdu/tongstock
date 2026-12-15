@@ -1,4 +1,5 @@
 import { Card, Space, Tag, Typography, theme } from 'antd';
+import Term from '../Term';
 
 const { Text, Paragraph, Title } = Typography;
 
@@ -137,8 +138,8 @@ export default function MethodMechanismDiagram() {
           <Paragraph style={{ margin: 0, fontSize: 13, lineHeight: 1.7 }}>
             以「均线多头排列」为例：<Text strong>研究</Text> 阶段把它写成
             「收盘价站上 ma5，且 ma5 &gt; ma10 &gt; ma20」；<Text strong>验证</Text>{' '}
-            阶段在冻结的真实日线上做样本外回测，得到夏普比率为负、胜率不足 30% 的结论——
-            系统据此把它标为 <Tag className="status-tag-blocked">未通过证据门槛</Tag>，
+            阶段在冻结的真实日线上做<Term name="holdout" />，得到夏普比率为负、胜率不足 30% 的结论——
+            系统据此把它标为 <Tag className="status-tag-blocked">未通过<Term name="validation" /></Tag>，
             它<Text strong>不会</Text>进入选股；因此今日候选里不会出现它。
             这不是故障，而是「证据不足就不推荐」在起作用。
           </Paragraph>

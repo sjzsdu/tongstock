@@ -1,4 +1,5 @@
 import { Alert, Button, Card, Collapse, Descriptions, Drawer, Empty, Skeleton, Space, Tag, Timeline, Typography } from 'antd';
+import Term from '../Term';
 import type { MethodAuditEvent, MethodCard, MethodResearchTraceSummary } from '../../api/client';
 import { formatDateTime } from '../../lib/datetime';
 import {
@@ -68,7 +69,7 @@ export default function MethodValidationDrawer({ open, method, audit, researchTr
                 type={methodCanScreen(method) ? 'success' : 'warning'}
                 showIcon
                 title={methodCanScreen(method) ? '历史验证已达到选股门槛' : '历史验证未达到选股门槛'}
-                description="这是在样本外数据上的历史统计结果，不是对未来上涨的保证。"
+                description={<span>这是在<Term name="holdout" />数据上的历史统计结果，不是对未来上涨的保证。</span>}
               />
 
               <Card size="small" title="验证结果">
