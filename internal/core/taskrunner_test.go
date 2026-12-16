@@ -70,3 +70,18 @@ func TestTaskRunnerRunPeriodicStopsOnCancel(t *testing.T) {
 		t.Fatalf("periodic task kept firing after cancel: %d -> %d", got, after)
 	}
 }
+
+func TestTaskRunnerRunAfterWaitIsNoop(t *testing.T) {
+	r := NewTaskRunner(context.Background())
+	var ran atomic.Int32
+	r.Run("before", func(ctx context.Context) { ran.Add(1) })
+	r.Wait()
+	if got := ran.Load(); got != 1 {
+		t.Fatalf("tasks run before Wait = %d, want 1", got)
+	}
+	r.Run("after", func(ctx context.Context) { ran.Add(1) })
+	r.Wait()
+	if got := ran.Load(); got != 1 {
+		t.Fatalf("task started after Wait: %d, want 1", got)
+	}
+}

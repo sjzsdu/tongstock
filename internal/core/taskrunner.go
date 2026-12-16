@@ -15,6 +15,7 @@ type TaskRunner struct {
 	mu      sync.Mutex
 	wg      sync.WaitGroup
 	nextID  uint64
+	closed  bool
 	cancels map[string]map[uint64]context.CancelFunc
 }
 
@@ -26,10 +27,16 @@ func NewTaskRunner(ctx context.Context) *TaskRunner {
 }
 
 // Run starts fn in its own goroutine with a derived, cancellable context.
-// Tasks are tracked; Wait blocks until all of them return.
+// Tasks are tracked; Wait blocks until all of them return. Run is a no-op
+// after Wait has been called, so shutdown cannot race a late Add on the
+// WaitGroup and no task can be started against an already-cancelled lifecycle.
 func (r *TaskRunner) Run(name string, fn func(ctx context.Context)) {
-	taskCtx, cancel := context.WithCancel(r.ctx)
 	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return
+	}
+	taskCtx, cancel := context.WithCancel(r.ctx)
 	id := r.nextID
 	r.nextID++
 	if r.cancels[name] == nil {
@@ -85,7 +92,12 @@ func (r *TaskRunner) Cancel(name string) {
 	}
 }
 
-// Wait blocks until all tasks started through this runner have returned.
+// Wait stops the runner from accepting new tasks and blocks until all tasks
+// started so far have returned. It is safe to call repeatedly and is the
+// shutdown hook used by Engine.Close.
 func (r *TaskRunner) Wait() {
+	r.mu.Lock()
+	r.closed = true
+	r.mu.Unlock()
 	r.wg.Wait()
 }
