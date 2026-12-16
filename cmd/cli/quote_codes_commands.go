@@ -23,9 +23,7 @@ func runQuote(cmd *cobra.Command, args []string) error {
 	defer cleanup()
 
 	for _, code := range args {
-		spec := stockdata.DataSpec{
-			Type: stockdata.DataQuote, Market: cliMarketForCode(code), Code: code,
-		}
+		spec := stockdata.QuoteSpec(code)
 		result, err := service.Query(cmd.Context(), cliDataRequest(spec))
 		if err != nil {
 			return fmt.Errorf("获取行情失败: %w", cliDataError(err, spec))
@@ -123,21 +121,8 @@ func init() {
 	codesStatsCmd.Flags().BoolVarP(&codesStats, "all", "a", false, "显示所有交易所统计")
 }
 
-// cliMarketForCode 根据 code 前缀推断子市场（用于 DataSpec.Market 字段）。
-// "SH" / "SZ" / "BJ" 三种结果，分别对应 6/0 开头，以及 4/8 开头（北交所）。
-// 其他代码回退到 "CN-A"，避免 panic。
-func cliMarketForCode(code string) string {
-	c := strings.TrimSpace(code)
-	switch {
-	case strings.HasPrefix(c, "6"):
-		return "SH"
-	case strings.HasPrefix(c, "0") || strings.HasPrefix(c, "3"):
-		return "SZ"
-	case strings.HasPrefix(c, "8") || strings.HasPrefix(c, "4"):
-		return "BJ"
-	}
-	return "CN-A"
-}
+// cliMarketForCode 委托共享的 DataSpec 构造器，确保 CLI 与桌面端同口径。
+func cliMarketForCode(code string) string { return stockdata.MarketForCode(code) }
 
 func runCodesStats(cmd *cobra.Command, args []string) error {
 	exchanges := []string{codesExchange}

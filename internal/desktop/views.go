@@ -126,11 +126,35 @@ func TodayView(svc DataService, sync SyncService) func() {
 					})
 					line(func() string {
 						t := today.Get()
+						if t == nil {
+							return ""
+						}
+						return fmt.Sprintf("持仓 %d 只 · 紧急动作 %d · 最近决策 %s",
+							t.Positions.HoldingCount, t.Positions.UrgentActions, t.Positions.LatestRunDate)
+					})
+					line(func() string {
+						t := today.Get()
+						if t == nil || t.Empty.Reason == "" || t.Empty.Reason == dashboard.ReasonHasCandidates {
+							return ""
+						}
+						return fmt.Sprintf("空榜单原因：%s — %s", t.Empty.Title, t.Empty.Message)
+					}).Style(labelStyle)
+					ui.For(func() []dashboard.WorkLogLine {
+						t := today.Get()
+						if t == nil || !t.WorkLog.Available {
+							return nil
+						}
+						if len(t.WorkLog.Lines) > 5 {
+							return t.WorkLog.Lines[:5]
+						}
+						return t.WorkLog.Lines
+					}, func(l dashboard.WorkLogLine) string { return l.Key }, func(l dashboard.WorkLogLine) {
+						line(func() string { return fmt.Sprintf("工作日志 %s %s: %d", l.Label, l.Detail, l.Value) }).Style(labelStyle)
+					})
+					line(func() string {
+						t := today.Get()
 						if t == nil || t.Selection == nil {
-							if t == nil {
-								return ""
-							}
-							return fmt.Sprintf("%s：%s", t.Empty.Title, t.Empty.Message)
+							return ""
 						}
 						return fmt.Sprintf("选股 %s · 候选 %d · 买入 %d",
 							t.Selection.SnapshotDate, t.Selection.CandidateCount, t.Selection.BuyCount)
@@ -155,8 +179,8 @@ func TodayView(svc DataService, sync SyncService) func() {
 
 			ui.Row().Style(style.Gap(8)).Children(func() {
 				ui.Text("同步代码").Style(labelStyle)
-				ui.TextInput(codes).Placeholder("000001,600519").Label("同步代码")
-				ui.PrimaryButton("同步数据").OnClick(startSync)
+				ui.TextInput(codes).Placeholder("000001,600519").Label("同步代码输入")
+				ui.PrimaryButton("同步数据").Disabled(func() bool { return running.Get() }).OnClick(startSync)
 				ui.Button("取消同步").Disabled(func() bool { return !running.Get() }).OnClick(func() { sync.Cancel() })
 			})
 			ui.Text(func() string {
@@ -222,6 +246,13 @@ func StockDetailView(svc DataService) func() {
 						return fmt.Sprintf("日K %d 根 · 财务快照：%t", d.KlineCount, d.FinanceAvailable)
 					}).Style(labelStyle)
 					line(func() string {
+						d := detail.Get()
+						if d.KlineError == "" && d.FinanceError == "" {
+							return ""
+						}
+						return fmt.Sprintf("子数据读取失败：日K[%s] 财务[%s]", d.KlineError, d.FinanceError)
+					}).Style(dangerStyle)
+					line(func() string {
 						r := detail.Get().Reason
 						if r == "" {
 							return ""
@@ -260,21 +291,50 @@ func SellQueueView(svc DataService) func() {
 					line(func() string { return queue.Get().Note }).Style(labelStyle)
 					line(func() string {
 						q := queue.Get()
-						return fmt.Sprintf("决策运行 %s · 快照 %s · %s", q.RunID, q.SnapshotDate, q.CreatedAt)
+						return fmt.Sprintf("决策运行 %s · %s · 快照 %s · 特征 %s · %s",
+							q.ID, q.RunHash, q.SnapshotDate, q.FeatureSnapshotID,
+							q.CreatedAt.Format(dateLayout))
+					}).Style(labelStyle)
+					line(func() string {
+						q := queue.Get()
+						return fmt.Sprintf("引擎 %s · 共 %d 条决策", q.EngineVersion, len(q.Decisions))
 					}).Style(labelStyle)
 					ui.ScrollView().Style(style.Grow(1), style.Gap(8)).Children(func() {
 						ui.For(func() []SellDecision { return queue.Get().Decisions },
-							func(d SellDecision) string { return d.RunKey() },
+							func(d SellDecision) string { return sellDecisionKey(d) },
 							func(d SellDecision) {
 								ui.Column().Style(cardStyle).Children(func() {
 									ui.Textf("%s %s · %s · %s", d.Code, d.Name, d.Action, d.Priority).Style(style.FontWeight(style.Bold))
-									ui.Textf("数量 %d · 现价 %.2f · 收益 %.2f%%", d.Quantity, d.CurrentPrice, d.ReturnPct)
-									ui.Textf("时限 %s · 价格时间 %s", d.Deadline, d.PriceTime).Style(labelStyle)
+									ui.Textf("数量 %d · 成本 %.2f · 现价 %.2f · 收益 %.2f%%", d.Quantity, d.Cost, d.CurrentPrice, d.ReturnPct)
+									ui.Textf("时限 %s · 价格时间 %s · 可执行 %t · 推断 %t", d.Deadline, d.PriceTime, d.Executable, d.Inferred).Style(labelStyle)
+									line(func() string {
+										if d.SnapshotID == "" && d.MethodID == "" {
+											return ""
+										}
+										return fmt.Sprintf("依据 快照 %s · 方法 %s · 版本 %s · 选股 %s",
+											d.SnapshotID, d.MethodID, d.MethodVersionID, d.SelectionRunID)
+									}).Style(labelStyle)
 									line(func() string {
 										if d.Constraint == "" {
 											return ""
 										}
 										return "约束: " + d.Constraint
+									}).Style(labelStyle)
+									line(func() string {
+										if len(d.Facts) == 0 {
+											return ""
+										}
+										parts := make([]string, 0, len(d.Facts))
+										for _, fact := range d.Facts {
+											parts = append(parts, fact.Detail)
+										}
+										return "事实: " + strings.Join(parts, "；")
+									}).Style(labelStyle)
+									line(func() string {
+										if len(d.CounterEvidence) == 0 {
+											return ""
+										}
+										return "反证: " + strings.Join(d.CounterEvidence, "；")
 									}).Style(labelStyle)
 									ui.Text(d.Explanation).Style(labelStyle)
 								})
@@ -286,7 +346,7 @@ func SellQueueView(svc DataService) func() {
 	}
 }
 
-// RunKey keeps For's keys unique when a code appears more than once in a run.
-func (d SellDecision) RunKey() string {
+// sellDecisionKey keeps For's keys unique when a code appears more than once.
+func sellDecisionKey(d SellDecision) string {
 	return d.Code + "|" + d.PriceTime + "|" + strconv.Itoa(d.Quantity)
 }

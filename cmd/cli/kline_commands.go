@@ -66,10 +66,8 @@ func queryKlines(cmd *cobra.Command, code, granularity string, ktype uint8) ([]*
 			return nil, stockdata.ResultMetadata{}, fmt.Errorf("连接服务器失败: %w", err)
 		}
 		defer cleanup()
-		spec := stockdata.DataSpec{
-			Type: stockdata.DataKline, Market: cliMarketForCode(code), Code: code,
-			Granularity: granularity, KType: ktype,
-		}
+		// day 走共享构造器，与桌面端共用同一份 Market/KType/Granularity。
+		spec := stockdata.DayKlineSpec(code)
 		result, err := service.Query(cmd.Context(), cliDataRequest(spec))
 		if err != nil {
 			return nil, stockdata.ResultMetadata{}, fmt.Errorf("获取K线失败: %w", cliDataError(err, spec))

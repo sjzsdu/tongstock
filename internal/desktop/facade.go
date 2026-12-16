@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sjzsdu/tongstock/internal/adapter/dashboardrepo"
@@ -19,6 +20,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
 	"github.com/sjzsdu/tongstock/internal/core"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
+	"github.com/sjzsdu/tongstock/internal/dblock"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/pkg/config"
 	"github.com/sjzsdu/tongstock/pkg/tdx"
@@ -44,32 +46,21 @@ type StockDetail struct {
 	Reason           string  `json:"reason"`
 	KlineCount       int     `json:"kline_count"`
 	FinanceAvailable bool    `json:"finance_available"`
+	// KlineError / FinanceError keep a failed sub-read visible instead of
+	// silently rendering it as 0 bars / no finance snapshot.
+	KlineError   string `json:"kline_error,omitempty"`
+	FinanceError string `json:"finance_error,omitempty"`
 }
 
-// SellDecision mirrors positiondecision.Decision so the desktop window shows
-// exactly what `tongstock position decide` prints.
-type SellDecision struct {
-	Code         string  `json:"code"`
-	Name         string  `json:"name"`
-	Action       string  `json:"action"`
-	Priority     string  `json:"priority"`
-	Deadline     string  `json:"deadline"`
-	Quantity     int     `json:"quantity"`
-	CurrentPrice float64 `json:"current_price"`
-	ReturnPct    float64 `json:"return_pct"`
-	PriceTime    string  `json:"price_time"`
-	Executable   bool    `json:"executable"`
-	Constraint   string  `json:"constraint,omitempty"`
-	Explanation  string  `json:"explanation"`
-}
+// SellDecision is the CLI's domain type itself, not a hand-copied subset:
+// facts, counter-evidence, method lineage, cost and inferred stay intact.
+type SellDecision = positiondecision.Decision
 
-// SellQueue is the read model behind the 持仓卖出 window.
+// SellQueue embeds the immutable CLI decision run verbatim, so run_hash,
+// engine_version, snapshot_id and feature_snapshot_id are never dropped.
 type SellQueue struct {
-	RunID        string         `json:"run_id"`
-	SnapshotDate string         `json:"snapshot_date"`
-	CreatedAt    string         `json:"created_at"`
-	Decisions    []SellDecision `json:"decisions"`
-	Note         string         `json:"note,omitempty"`
+	positiondecision.Run
+	Note string `json:"note,omitempty"`
 }
 
 // Facade is the bindable service for native UI. Every method is a thin struct
@@ -81,7 +72,8 @@ type Facade struct {
 	positions positiondecision.Repository
 	mode      stockdata.ConsistencyMode
 	offline   bool
-	closeOnce func()
+	closeOnce sync.Once
+	closeErr  error
 }
 
 // NewFacade assembles the kernel plus the read models the CLI/server use. When
@@ -152,7 +144,6 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 	return &Facade{
 		engine: engine, today: today, positions: pos,
 		mode: mode, offline: offline,
-		closeOnce: func() { _ = engine.Close() },
 	}, nil
 }
 
@@ -170,7 +161,9 @@ func (f *Facade) StockDetail(ctx context.Context, code string) (StockDetail, err
 	if code == "" {
 		return StockDetail{}, fmt.Errorf("请输入股票代码")
 	}
-	spec := stockdata.DataSpec{Type: stockdata.DataQuote, Code: code}
+	// Share the exact spec constructors with the CLI so the same code lands
+	// on the same freshness decision, watermark and diagnostics record.
+	spec := stockdata.QuoteSpec(code)
 	result, err := f.engine.StockData.Query(ctx, stockdata.DataRequest{Spec: spec, Mode: f.mode})
 	if err != nil {
 		return StockDetail{}, err
@@ -190,20 +183,24 @@ func (f *Facade) StockDetail(ctx context.Context, code string) (StockDetail, err
 		}
 	}
 
-	kline, err := f.engine.StockData.Query(ctx, stockdata.DataRequest{
-		Spec: stockdata.DataSpec{Type: stockdata.DataKline, Code: code, Granularity: "day"},
-		Mode: f.mode,
-	})
-	if err == nil {
+	klineSpec := stockdata.DayKlineSpec(code)
+	kline, err := f.engine.StockData.Query(ctx, stockdata.DataRequest{Spec: klineSpec, Mode: f.mode})
+	if err != nil {
+		out.KlineError = err.Error()
+	} else {
 		out.KlineCount = len(kline.Klines)
 		if len(kline.Klines) > 0 {
 			out.DataDate = formatTime(kline.Klines[len(kline.Klines)-1].Time)
 		}
 	}
 	finance, err := f.engine.StockData.Query(ctx, stockdata.DataRequest{
-		Spec: stockdata.DataSpec{Type: stockdata.DataFinance, Code: code}, Mode: f.mode,
+		Spec: stockdata.FinanceSpec(code), Mode: f.mode,
 	})
-	out.FinanceAvailable = err == nil && finance.Finance != nil
+	if err != nil {
+		out.FinanceError = err.Error()
+	} else {
+		out.FinanceAvailable = finance.Finance != nil
+	}
 	return out, nil
 }
 
@@ -216,22 +213,9 @@ func (f *Facade) SellQueue(ctx context.Context) (SellQueue, error) {
 		return SellQueue{}, fmt.Errorf("读取持仓决策失败: %w", err)
 	}
 	if len(runs) == 0 || runs[0] == nil {
-		return SellQueue{Decisions: []SellDecision{}, Note: "还没有持仓决策运行；先运行持仓判断后再查看。"}, nil
+		return SellQueue{Run: positiondecision.Run{Decisions: []SellDecision{}}, Note: "还没有持仓决策运行；先运行持仓判断后再查看。"}, nil
 	}
-	run := runs[0]
-	out := SellQueue{
-		RunID: run.ID, SnapshotDate: run.SnapshotDate,
-		CreatedAt: formatTime(run.CreatedAt), Decisions: make([]SellDecision, 0, len(run.Decisions)),
-	}
-	for _, d := range run.Decisions {
-		out.Decisions = append(out.Decisions, SellDecision{
-			Code: d.Code, Name: d.Name, Action: d.Action, Priority: d.Priority,
-			Deadline: d.Deadline, Quantity: d.Quantity, CurrentPrice: d.CurrentPrice,
-			ReturnPct: d.ReturnPct, PriceTime: d.PriceTime, Executable: d.Executable,
-			Constraint: d.Constraint, Explanation: d.Explanation,
-		})
-	}
-	return out, nil
+	return SellQueue{Run: *runs[0]}, nil
 }
 
 // BoundFacade exposes the read-only Facade methods through mygo.Bind. Native
@@ -263,7 +247,9 @@ func (b *BoundFacade) SellQueue(ctx context.Context) (SellQueue, error) {
 func (b *BoundFacade) IsOffline() bool { return b.facade.IsOffline() }
 
 // SyncController returns the long-task controller over the facade's kernel.
-func (f *Facade) SyncController() *SyncController { return &SyncController{engine: f.engine} }
+func (f *Facade) SyncController() *SyncController {
+	return &SyncController{tasks: f.engine.Tasks, syncer: f.engine.Data, lockPath: dblock.DefaultPath()}
+}
 
 // IsOffline reports whether the kernel fell back to cache-only mode at
 // startup. Views use it to render an explicit offline banner.
@@ -271,10 +257,12 @@ func (f *Facade) IsOffline() bool { return f.offline }
 
 // Close releases the kernel resources. It is safe to call more than once.
 func (f *Facade) Close() error {
-	if f.closeOnce != nil {
-		f.closeOnce()
-	}
-	return nil
+	f.closeOnce.Do(func() {
+		if f.engine != nil {
+			f.closeErr = f.engine.Close()
+		}
+	})
+	return f.closeErr
 }
 
 func formatTime(t time.Time) string {
@@ -284,10 +272,18 @@ func formatTime(t time.Time) string {
 	return t.Format(dateLayout)
 }
 
+// dailySyncer is the one operation the long task needs; *tdx.Service
+// implements it and tests can supply a fake.
+type dailySyncer interface {
+	SyncDailyKlines(codes []string, mode tdx.SyncMode, concurrency int) tdx.KlineBatchSyncResult
+}
+
 // SyncController runs a long sync task on the shared kernel's TaskRunner.
 // Progress is delivered on a channel and cancellation goes through Cancel.
 type SyncController struct {
-	engine *core.Engine
+	tasks    *core.TaskRunner
+	syncer   dailySyncer
+	lockPath string
 }
 
 // SyncProgress is one update from a running sync task.
@@ -304,16 +300,31 @@ type SyncProgress struct {
 // The returned channel is closed when the task ends. Progress is emitted after
 // each code so the UI can show a real progress bar without blocking a frame.
 func (c *SyncController) Start(codes []string) (<-chan SyncProgress, error) {
-	if c.engine == nil || c.engine.Data == nil {
+	if c.syncer == nil || c.tasks == nil {
 		return nil, fmt.Errorf("缓存离线模式不支持同步；请联网后重启桌面端")
 	}
 	if len(codes) == 0 {
 		return nil, fmt.Errorf("请先输入要同步的股票代码")
 	}
 	progress := make(chan SyncProgress, len(codes)+2)
-	c.engine.Tasks.Run("desktop-sync", func(taskCtx context.Context) {
+	lockPath := c.lockPath
+	if lockPath == "" {
+		lockPath = dblock.DefaultPath()
+	}
+	c.tasks.Run("desktop-sync", func(taskCtx context.Context) {
 		defer close(progress)
-		svc := c.engine.Data
+		// Take the same exclusive lock as CLI write commands, but only for
+		// the duration of this sync. The desktop session itself holds no
+		// session-wide lock, so both processes can stay open together.
+		lockCtx, cancelLock := context.WithTimeout(taskCtx, 30*time.Second)
+		defer cancelLock()
+		lock, err := dblock.Acquire(lockCtx, lockPath, dblock.Exclusive)
+		if err != nil {
+			progress <- SyncProgress{Done: 0, Total: len(codes), Message: "等待数据文件锁超时", Err: err.Error(), Ended: true}
+			return
+		}
+		defer lock.Release()
+		svc := c.syncer
 		for i, code := range codes {
 			select {
 			case <-taskCtx.Done():
@@ -340,7 +351,7 @@ func (c *SyncController) Start(codes []string) (<-chan SyncProgress, error) {
 
 // Cancel cancels the running sync task, if any.
 func (c *SyncController) Cancel() {
-	if c.engine != nil {
-		c.engine.Tasks.Cancel("desktop-sync")
+	if c.tasks != nil {
+		c.tasks.Cancel("desktop-sync")
 	}
 }

@@ -3,11 +3,13 @@ package desktop
 import (
 	"context"
 	"runtime"
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
+	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/internal/selection"
 )
 
@@ -30,21 +32,51 @@ func (f *fakeData) SellQueue(context.Context) (SellQueue, error) { f.calls++; re
 func (f *fakeData) IsOffline() bool                              { return false }
 
 type fakeSync struct {
-	started []string
-	cancel  int
-	ch      chan SyncProgress
+	mu       sync.Mutex
+	started  []string
+	cancel   int
+	cancelCh chan struct{}
+	hold     bool
 }
 
 func (f *fakeSync) Start(codes []string) (<-chan SyncProgress, error) {
+	if len(codes) == 0 {
+		return nil, context.Canceled
+	}
 	f.started = codes
 	ch := make(chan SyncProgress, 4)
+	stop := make(chan struct{})
+	f.mu.Lock()
+	f.cancelCh = stop
+	f.mu.Unlock()
 	ch <- SyncProgress{Done: 1, Total: 2, Code: codes[0], Message: "000001 成功 1 / 失败 0"}
-	ch <- SyncProgress{Done: 2, Total: 2, Message: "同步完成", Ended: true}
-	close(ch)
-	f.ch = ch
+	if f.hold {
+		go func() {
+			<-stop
+			ch <- SyncProgress{Done: 1, Total: 2, Message: "已取消", Err: "canceled", Ended: true}
+			close(ch)
+		}()
+	} else {
+		ch <- SyncProgress{Done: 2, Total: 2, Message: "同步完成", Ended: true}
+		close(ch)
+	}
 	return ch, nil
 }
-func (f *fakeSync) Cancel() { f.cancel++ }
+func (f *fakeSync) Cancel() {
+	f.mu.Lock()
+	f.cancel++
+	stop := f.cancelCh
+	f.cancelCh = nil
+	f.mu.Unlock()
+	if stop != nil {
+		close(stop)
+	}
+}
+func (f *fakeSync) cancelCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.cancel
+}
 
 // settle gives a NewAsync fetch (which runs on its own goroutine) a few frames
 // to deliver its result to the main thread.
@@ -79,11 +111,9 @@ func TestTodayViewShowsCandidatesAndSyncProgress(t *testing.T) {
 		}
 	}
 
-	if err := tt.Click("同步代码"); err != nil {
-		// TextInput has no click label; focus it by its Label through Type.
-		_ = err
+	if err := tt.Focus("同步代码输入"); err != nil {
+		t.Fatal(err)
 	}
-	tt.Focus("同步代码")
 	tt.Type("000001,600519")
 	if err := tt.Click("同步数据"); err != nil {
 		t.Fatal(err)
@@ -95,9 +125,33 @@ func TestTodayViewShowsCandidatesAndSyncProgress(t *testing.T) {
 	if !tt.HasText("2/2 同步完成") {
 		t.Fatalf("progress not shown; texts %q", tt.Texts())
 	}
+}
+
+func TestTodayViewCanCancelSync(t *testing.T) {
+	data := &fakeData{today: sampleToday()}
+	syncSvc := &fakeSync{hold: true}
+	tt := ui.NewTester(TodayView(data, syncSvc), 960, 680)
+	settle(tt)
+	if err := tt.Focus("同步代码输入"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("000001,600519")
+	if err := tt.Click("同步数据"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("1/2 000001 成功") {
+		t.Fatalf("running progress missing; texts %q", tt.Texts())
+	}
 	if err := tt.Click("取消同步"); err != nil {
-		// The button is disabled after the task ended; that is expected.
-		_ = err
+		t.Fatal(err)
+	}
+	settle(tt)
+	if syncSvc.cancelCount() != 1 {
+		t.Fatalf("Cancel called %d times, want 1", syncSvc.cancelCount())
+	}
+	if !tt.HasText("1/2 已取消") {
+		t.Fatalf("cancel progress missing; texts %q", tt.Texts())
 	}
 }
 
@@ -125,10 +179,10 @@ func TestStockDetailViewShowsSameFields(t *testing.T) {
 }
 
 func TestSellQueueViewShowsDecisionsAndEmptyState(t *testing.T) {
-	data := &fakeData{queue: SellQueue{
-		RunID: "run-1", SnapshotDate: "2026-12-16",
+	data := &fakeData{queue: SellQueue{Run: positiondecision.Run{
+		ID: "run-1", RunHash: "hash-1", SnapshotDate: "2026-12-16",
 		Decisions: []SellDecision{{Code: "600519", Name: "贵州茅台", Action: "reduce", Priority: "high", Quantity: 100, CurrentPrice: 1500, ReturnPct: 12.5}},
-	}}
+	}}}
 	tt := ui.NewTester(SellQueueView(data), 900, 640)
 	settle(tt)
 	for _, want := range []string{"持仓卖出", "600519 贵州茅台", "数量 100", "收益 12.50%"} {

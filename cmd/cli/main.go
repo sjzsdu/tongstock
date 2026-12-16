@@ -6,16 +6,29 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
 	"github.com/sjzsdu/tongstock/internal/core"
+	"github.com/sjzsdu/tongstock/internal/dblock"
 	"github.com/sjzsdu/tongstock/pkg/config"
 	"github.com/sjzsdu/tongstock/pkg/tdx"
 	"github.com/spf13/cobra"
 )
 
+// cliDataLock serializes CLI writers with the desktop app's sync task. It is
+// acquired in PersistentPreRunE and released in main, including on errors.
+var cliDataLock *dblock.Lock
+
+const cliLockTimeout = 30 * time.Second
+
 func main() {
-	if err := rootCmd.Execute(); err != nil {
+	err := rootCmd.Execute()
+	if cliDataLock != nil {
+		cliDataLock.Release()
+		cliDataLock = nil
+	}
+	if err != nil {
 		var exitErr *exitCodeError
 		if errors.As(err, &exitErr) {
 			if exitErr.msg != "" {
@@ -40,8 +53,24 @@ var rootCmd = &cobra.Command{
 		if forceRefresh && dataConsistency == "cache_only" {
 			return fmt.Errorf("--refresh 不能与 --consistency=cache_only 同时使用")
 		}
-		_, err := config.Load()
-		return err
+		if _, err := config.Load(); err != nil {
+			return err
+		}
+		// The legacy HTTP server is long-lived; holding a write lock for its
+		// whole lifetime would block the desktop. P4 removes this transport.
+		if cmd.Name() == "serve" || (cmd.Name() == "start" && cmd.Parent() != nil && cmd.Parent().Name() == "server") {
+			return nil
+		}
+		// CLI writes (sync, snapshot builds, decisions) must serialize with
+		// the desktop app's sync task on the same SQLite file.
+		ctx, cancel := context.WithTimeout(cmd.Context(), cliLockTimeout)
+		defer cancel()
+		lock, err := dblock.Acquire(ctx, dblock.DefaultPath(), dblock.Exclusive)
+		if err != nil {
+			return fmt.Errorf("等待数据文件锁超时（桌面端可能正在同步）: %w", err)
+		}
+		cliDataLock = lock
+		return nil
 	},
 }
 

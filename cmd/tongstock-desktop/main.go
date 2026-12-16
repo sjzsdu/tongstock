@@ -19,17 +19,13 @@ func main() {
 		log.Fatalf("加载配置失败: %v", err)
 	}
 
-	// MyGo keeps one desktop process; the advisory lock marks the shared
-	// SQLite file as in use so a second process cannot double-write it.
+	// MyGo keeps one desktop process. The shared write lock is taken per
+	// write task (see SyncController), not for the whole session, so a CLI
+	// command can run while the desktop is open.
 	if !mygo.App.RequestSingleInstanceLock() {
 		log.Println("TongStock 桌面端已在运行，已退出本次启动")
 		return
 	}
-	lock, err := desktop.AcquireDataLock()
-	if err != nil {
-		log.Fatalf("无法启动桌面端: %v", err)
-	}
-	defer lock.Release()
 
 	facade, err := desktop.NewFacade(cfg, stockdata.RequireFresh)
 	if err != nil {
