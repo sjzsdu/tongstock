@@ -57,19 +57,25 @@ export default function EventDetail() {
 
   if (loading) {
     return (
-      <Card>
-        <Flex justify="center" align="center" style={{ minHeight: 400 }}>
-          <Spin size="large" />
-        </Flex>
-      </Card>
+      <>
+        <Typography.Title level={1} className="visually-hidden">热点事件</Typography.Title>
+        <Card>
+          <Flex justify="center" align="center" style={{ minHeight: 400 }}>
+            <Spin size="large" />
+          </Flex>
+        </Card>
+      </>
     );
   }
 
   if (!event) {
     return (
-      <Card>
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="事件不存在或已删除" />
-      </Card>
+      <>
+        <Typography.Title level={1} className="visually-hidden">热点事件</Typography.Title>
+        <Card>
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="事件不存在或已删除" />
+        </Card>
+      </>
     );
   }
 
@@ -88,7 +94,7 @@ export default function EventDetail() {
       <Card>
         <Space orientation="vertical" size={16} style={{ display: 'flex', width: '100%' }}>
           <div>
-            <Typography.Title level={2} style={{ marginBottom: 8 }}>
+            <Typography.Title level={1} style={{ marginBottom: 8 }}>
               {formatEventTitle(event.title)}
             </Typography.Title>
             <Space size={16}>
@@ -177,7 +183,8 @@ export default function EventDetail() {
                 dot: <span style={{ fontSize: 12 }}>{news.hotScore}</span>,
                 children: (
                   <Space orientation="vertical" size={8} style={{ display: 'flex', width: '100%' }}>
-                    <Typography.Title level={4} style={{ margin: 0 }}>
+                    <Typography.Title level={2} style={{ margin: 0 }}>
+
                       {news.title}
                     </Typography.Title>
                     <Typography.Text type="secondary" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>

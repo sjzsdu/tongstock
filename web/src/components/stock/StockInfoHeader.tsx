@@ -59,7 +59,8 @@ export function StockInfoHeader({
               )}
             </Space>
             <Space wrap size={[8, 8]} align="center">
-              <Typography.Title level={2} style={{ margin: 0 }}>{quote.Name}</Typography.Title>
+              {/* 页面唯一 h1 由 StockDetail 常驻渲染；这里是卡片内的次级标题 */}
+              <Typography.Title level={2} style={{ margin: 0, fontSize: 38 }}>{quote.Name}</Typography.Title>
               <Typography.Text style={{ fontSize: 32, fontWeight: 700, color: valueColor }}>
                 {quote.Price?.toFixed(2)}
               </Typography.Text>

@@ -227,9 +227,10 @@ function AppLayout({ children }: { children: React.ReactNode }) {
               <Avatar shape="square" icon={<StockOutlined />} style={{ backgroundColor: STATUS_COLOR.info }} />
               {!collapsed && (
                 <div>
-                  <Typography.Title level={4} style={{ margin: 0, color: '#fff', fontSize: 16 }}>
+                  {/* 品牌名不是页面标题，用普通元素避免污染全站 h1/h2 大纲 */}
+                  <div style={{ margin: 0, color: '#fff', fontSize: 16, fontWeight: 600 }}>
                     TongStock
-                  </Typography.Title>
+                  </div>
                   <Typography.Text type="secondary" style={{ fontSize: 11 }}>
                     AI 投资决策
                   </Typography.Text>

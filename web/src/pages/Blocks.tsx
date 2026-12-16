@@ -163,7 +163,7 @@ export default function Blocks() {
       <Card variant="borderless" style={{ background: 'linear-gradient(135deg, rgba(22,119,255,0.22), rgba(14,165,233,0.12))' }}>
         <Space orientation="vertical" size={10} style={{ display: 'flex' }}>
           <Tag color="blue" style={{ width: 'fit-content', marginInlineEnd: 0 }}>股票池管理</Tag>
-          <Typography.Title level={2} style={{ margin: 0 }}>
+          <Typography.Title level={1} style={{ margin: 0 }}>
             板块与股票池
           </Typography.Title>
           <Typography.Text type="secondary">

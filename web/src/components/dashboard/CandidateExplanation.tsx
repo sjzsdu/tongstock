@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api, type MethodCard, type SelectionCandidate, type SelectionTrigger } from '../../api/client';
 import { historicalPerformance, referenceExitPrices, performancePercent, actionExplanation, aggregateCalculation, aggregateSummary, scoreContributions, tiedScoreGroups, retainedEvidenceExplanation, indicatorHelp, entryConditions, explainTriggerFacts, methodPurpose, methodScopeText } from '../../lib/candidateExplanation';
 import ObservationCreateButton from '../ObservationCreateButton';
+import Term from '../Term';
 import { exitRuleSummary } from '../../lib/methodPresentation';
 const { Text, Paragraph } = Typography;
 const priceBasis = (basis: string) => ({ forward: '前复权', backward: '后复权', none: '不复权', raw: '不复权' }[basis] || `复权口径：${basis || '未记录'}`);
@@ -48,8 +49,8 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
       size="small"
       items={[{
         key: 'builtin-methods',
-        label: <Text type="secondary" style={SMALL}>内置方法说明：命中只代表符合条件，买入另看评分、退出计划与名额</Text>,
-        children: <Alert type="info" showIcon title="内置方法是系统预置的筛选规则" description="命中只说明符合条件，是否买入另看评分、退出计划与名额。点击方法查看规则和本股数值。历史胜率按盈利交易统计，不是达到止盈价的概率。" />,
+        label: <Text type="secondary" style={SMALL}>内置方法说明：命中只代表符合条件，买入另看评分、退出计划与买入名额</Text>,
+        children: <Alert type="info" showIcon title="内置方法是系统预置的筛选规则" description="命中只说明符合条件，是否买入另看评分、退出计划与买入名额。点击方法查看规则和本股数值。历史胜率按盈利交易统计，不是达到止盈价的概率。" />,
       }]}
     />
     {methodError && <Alert type="warning" showIcon title={methodError} />}
@@ -131,10 +132,10 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
         </Space>
         <Card size="small" title="该方法的历史表现（不是本股未来概率）">
           <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
-            <Text strong>历史胜率 {performancePercent(performance.winRate)} · 样本外 {performance.trades ?? '未记录'} 笔</Text>
-            <Tooltip title="各标的/样本外窗口的最大回撤均值；不是整个组合最大回撤，也不是候选止损幅度。"><Text>历史回撤（均值）{performancePercent(performance.drawdown)}</Text></Tooltip>
+            <Text strong>历史胜率 {performancePercent(performance.winRate)} · <Term name="holdout" /> {performance.trades ?? '未记录'} 笔</Text>
+            <Tooltip title="各标的/留出验证窗口的最大回撤均值；不是整个组合最大回撤，也不是候选止损幅度。"><Text>历史回撤（均值）{performancePercent(performance.drawdown)}</Text></Tooltip>
             <Text>样本期：{performance.start || '未记录'} ~ {performance.end || '未记录'}；来源：{performance.source}。</Text>
-            <Text type="secondary">胜率按盈利交易数 / 已完成样本外交易数统计，不是达到止盈价的概率，也不表示当前股票上涨的概率。多方法胜率不得平均成“综合胜率”。</Text>
+            <Text type="secondary">胜率按盈利交易数 / 已完成留出验证交易数统计，不是达到止盈价的概率，也不表示当前股票上涨的概率。多方法胜率不得平均成“综合胜率”。</Text>
           </Space>
         </Card>
         <Card size="small" title="本股触发方法的各自历史表现">
@@ -160,11 +161,11 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
         <Card size="small" title="评分怎么计算 · 不是胜率">
           {isFactor ? <Text>来自截面因子排序，仅观察，无普通方法聚合买入门槛；因子分不是胜率。</Text> : <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
             <Text>方法评分 {selected.trigger.score.toFixed(4)}：历史证据及数据质量的确定性排序分，条件是否命中由上方事实单独判断。</Text>
-            <Text>入场条件是筛选门槛，评分不会按指标超出阈值的幅度加分。不同方法的样本外收益、交易笔数即使不同，只要落在同一证据档位和样本分界，且其他调整相同，就可能同分；同分不表示历史效果相同。</Text>
+            <Text>入场条件是筛选门槛，评分不会按指标超出阈值的幅度加分。不同方法的留出验证收益、交易笔数即使不同，只要落在同一证据档位和样本分界，且其他调整相同，就可能同分；同分不表示历史效果相同。</Text>
             {tiedScoreGroups(selected.candidate).map((group) => <Alert key={group.score} type="info" showIcon title={`${group.names.length}个方法同为 ${group.score.toFixed(4)} 分`} description={`本次同分方法：${group.names.join('、')}。这是本次运行保存的最终分；详细加减项以已保存数据为准。`} />)}
             <Text strong>本次所有触发方法的最终评分</Text>
-            <List size="small" dataSource={selected.candidate.triggers} renderItem={(trigger) => <List.Item><Space orientation="vertical" size={2}><Text>{trigger.method_name}：{trigger.score.toFixed(4)}</Text>{trigger.evidence && <Text type="secondary">触发时证据 {trigger.evidence.confidence}；样本外 {trigger.evidence.oos_trades} 笔；收益 {(trigger.evidence.oos_return * 100).toFixed(2)}%；回撤均值 {performancePercent(Math.abs(trigger.evidence.oos_max_drawdown))}。</Text>}</Space></List.Item>} />
-            <Text>评分规则：普通证据基础0.55，较强证据(strong)基础0.72；≥100笔样本外交易加0.04；最大回撤低于−20%扣0.08；成交额缺失或非正扣0.08；存在健康值时按75%调整后基础分 + 25%健康值混合。</Text>
+            <List size="small" dataSource={selected.candidate.triggers} renderItem={(trigger) => <List.Item><Space orientation="vertical" size={2}><Text>{trigger.method_name}：{trigger.score.toFixed(4)}</Text>{trigger.evidence && <Text type="secondary">触发时证据 {trigger.evidence.confidence}；留出验证 {trigger.evidence.oos_trades} 笔；收益 {(trigger.evidence.oos_return * 100).toFixed(2)}%；回撤均值 {performancePercent(Math.abs(trigger.evidence.oos_max_drawdown))}。</Text>}</Space></List.Item>} />
+            <Text>评分规则：普通证据基础0.55，较强证据(strong)基础0.72；≥100笔留出验证交易加0.04；最大回撤低于−20%扣0.08；成交额缺失或非正扣0.08；存在健康值时按75%调整后基础分 + 25%健康值混合。</Text>
             {score ? <>
               <Text>证据基础分 {score.evidence_base.toFixed(4)}（普通 0.55，strong 为 0.72）；样本≥100加分 +{score.sample_bonus.toFixed(4)}；回撤超过20%扣分 −{score.drawdown_penalty.toFixed(4)}；成交额缺失或非正扣分 −{score.missing_amount_penalty.toFixed(4)}。</Text>
               <Text>健康混合前：{score.before_health.toFixed(4)}。{score.health_score !== undefined ? `0.75 × ${score.before_health.toFixed(4)} + 0.25 × ${score.health_score.toFixed(4)} = ${score.score.toFixed(4)}` : `未应用健康混合，结果 ${score.score.toFixed(4)}`}（限制在0–1，四位小数）。</Text>
@@ -178,7 +179,7 @@ export default function CandidateExplanation({ candidates, stockNames, onStock, 
             <Text type="secondary">完整聚合公式：{aggregateCalculation(selected.candidate).formula}</Text>
             <Text>运行记录原始总评分：{selected.candidate.score.toFixed(4)}。额外触发方法逐项加 min(0.03, 方法评分×0.04)，总分上限0.9。</Text>
             <Text type="secondary">基础策略与其活跃股/小盘变体可能相关；多方法加分表示当前规则聚合，不代表多个统计独立证据，也不是上涨概率。系统会按登记的方法族去重，但不同方法族仍可能相关。</Text>
-            <Text>买入门槛为0.65，同时需要完整退出计划及方法内名额（每方法最多 {selected.candidate.score_explanation?.buy_cap_per_method || 5} 只）；分数不足则观察，达到门槛但退出不完整或名额已满也观察。</Text>
+            <Text>买入门槛为0.65，同时需要完整退出计划及方法内买入名额（每方法最多 {selected.candidate.score_explanation?.buy_cap_per_method || 5} 只）；分数不足则观察，达到门槛但退出不完整或买入名额已满也观察。</Text>
             <Text strong>{actionExplanation(selected.candidate)}</Text>
           </Space>}
         </Card>

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import Term from '../components/Term';
 import {
   Alert,
   Button,
@@ -68,9 +69,9 @@ export default function MyMethods() {
     <Space className="methods-page" orientation="vertical" size={20}>
       <header className="methods-page__intro">
         <div>
-          <Title level={2}>我的选股方法</Title>
+          <Title level={1}>我的选股方法</Title>
           <Paragraph type="secondary" style={{ margin: 0, maxWidth: 760 }}>
-            先看一句话规则和历史样本外结果，再用通过验证的方法筛选今日股票。历史验证胜率是统计结果，不是未来上涨概率。
+            先看一句话规则和历史留出验证结果，再用通过验证的方法筛选今日股票。历史验证胜率是统计结果，不是未来上涨概率。
           </Paragraph>
         </div>
         <Space wrap>
@@ -101,7 +102,7 @@ export default function MyMethods() {
           title="正在挖掘和验证新方法"
           description={(() => {
             const progress = researchStatus.progress;
-            const phase = researchStatus.phase === 'discovery' ? '发现候选规则' : researchStatus.phase === 'validation' ? '样本外验证' : '准备数据';
+            const phase = researchStatus.phase === 'discovery' ? '发现候选规则' : researchStatus.phase === 'validation' ? '留出验证' : '准备数据';
             const scan = progress?.discovery_codes_total ? `扫描 ${progress.discovery_codes_done ?? 0}/${progress.discovery_codes_total} 只股票` : '';
             const candidates = progress?.total_candidates ? `候选 ${progress.candidates_done ?? 0}/${progress.total_candidates}` : '';
             const outcomes = `已通过 ${progress?.verified ?? 0} · 未通过 ${progress?.rejected ?? 0}`;
@@ -114,7 +115,7 @@ export default function MyMethods() {
           type={researchResult.verified > 0 ? 'success' : 'warning'}
           showIcon
           title={researchResult.verified > 0 ? `最近一轮挖掘收下 ${researchResult.verified} 个新方法` : '最近一轮没有新方法通过验证'}
-          description={`候选中 ${researchResult.rejected} 个未达到证据门槛；这些方法不会进入今日选股。`}
+          description={<span>候选中 {researchResult.rejected} 个未达到<Term name="validation" />；这些方法不会进入今日选股。</span>}
         />
       )}
       {researchError && <Alert type="error" showIcon title="新方法挖掘启动失败" description={researchError} />}
@@ -127,7 +128,7 @@ export default function MyMethods() {
           label: '这些方法是怎么被使用的？',
           children: (
             <Paragraph type="secondary" style={{ margin: 0 }}>
-              每个方法都走同一条链路：① 研究 —— 挖掘或内置候选规则；② 快照验证 —— 在冻结的历史数据保留窗口上做样本外回测；③ 证据门槛 —— 命中率、收益、回撤等达标后才标记「已验证」；④ 今日筛选 —— 在当日市场快照的每只股票上执行结构化入场规则；⑤ 候选 —— 达标股票按证据分排序输出买入/观察名单；⑥ 退出 —— 每个候选都带退出计划（止损/止盈/移动止盈/最长持有天数），在「筛选今日股票」结果页展开任一候选即可看到。卡片右侧的「退出规则」就是这份计划的可读摘要。
+              每个方法都走同一条链路：① 研究 —— 挖掘或内置候选规则；② 快照验证 —— 在冻结的历史数据保留窗口上做<Term name="holdout" />；③ <Term name="validation" /> —— 命中率、收益、回撤等达标后才标记「已验证」；④ 今日筛选 —— 在当日市场快照的每只股票上执行结构化入场规则；⑤ 候选 —— 达标股票按证据分排序输出买入/观察名单；⑥ 退出 —— 每个候选都带退出计划（止损/止盈/移动止盈/最长持有天数），在「筛选今日股票」结果页展开任一候选即可看到。卡片右侧的「退出规则」就是这份计划的可读摘要。
             </Paragraph>
           ),
         }]}
@@ -196,7 +197,7 @@ export default function MyMethods() {
         </Empty>
       )}
 
-      <Text type="secondary">方法只有在历史样本外验证和证据等级同时达标后，才能用于“筛选今日股票”。退出规则在筛选结果的每个候选里生成退出计划（止损/止盈/最长持有），不会自动替你下单。</Text>
+      <Text type="secondary">方法只有在历史留出验证和证据等级同时达标后，才能用于“筛选今日股票”。退出规则在筛选结果的每个候选里生成退出计划（止损/止盈/最长持有），不会自动替你下单。</Text>
 
       <MethodPoolDrawer
         open={poolMethod !== null}

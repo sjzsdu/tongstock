@@ -352,7 +352,10 @@ export default function IndexDetail() {
   ];
   return (
     <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
+      {/* 唯一 h1 常驻：ready 之外的加载/失败态同样有一个 */}
+      <Typography.Title level={1} className="visually-hidden">{name || '指数详情'}</Typography.Title>
       <Card variant="borderless" style={{ background: 'linear-gradient(135deg, rgba(30,41,59,0.95), rgba(15,23,42,0.92))' }}>
+
         <Flex justify="space-between" align="flex-start" gap={16} wrap>
           <Space orientation="vertical" size={14} style={{ flex: 1, minWidth: 280 }}>
             {showTabs && (
@@ -362,7 +365,7 @@ export default function IndexDetail() {
                   <Tag color={ktype === 'day' ? 'geekblue' : 'purple'}>{ktype.toUpperCase()}</Tag>
                 </Space>
                 <Space wrap size={[8, 8]} align="center">
-                  <Typography.Title level={2} style={{ margin: 0 }}>{name}</Typography.Title>
+                  <Typography.Title level={2} style={{ margin: 0, fontSize: 32 }}>{name}</Typography.Title>
                   <Typography.Text style={{ fontSize: 32, fontWeight: 700, color: valueColor }}>
                     {lastBar?.Close?.toFixed(2) ?? '--'}
                   </Typography.Text>

@@ -121,6 +121,9 @@ export default function StockDetail() {
       {/* stale-while-revalidate 顶部细进度条：换股时旧内容保留，此条提示新数据加载中 */}
       {revalidating && <div className="revalidate-progress" aria-hidden="true" />}
       <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
+        {/* 唯一 h1 常驻：加载、无行情、正常态都有且仅有一个 */}
+        <Typography.Title level={1} className="visually-hidden">{quote?.Name || '个股详情'}</Typography.Title>
+
         {showTabs && quote && (
           <StockInfoHeader
             code={code}

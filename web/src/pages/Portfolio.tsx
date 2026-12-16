@@ -6,10 +6,12 @@ import { api, type PositionDecision, type TradeInfo } from '../api/client';
 import DecisionEmpty from '../components/DecisionEmpty';
 import PageLoading from '../components/PageLoading';
 import { describeReadFailure, type ReadFailure } from '../lib/apiFailure';
+import { actionLabel, actionStatusClass, isUrgentAction } from '../lib/glossary';
 import { STATUS_COLOR } from '../lib/palette';
+import Term from '../components/Term';
+import { GlossaryQuickRef } from '../components/GlossaryPanel';
 import type { QuoteItem } from '../types/api';
 import { positionMetrics, portfolioSummary } from '../lib/portfolioPnL';
-import { POSITION_ACTION_LABEL } from '../lib/positionAction';
 
 const { Paragraph, Text, Title } = Typography;
 
@@ -176,15 +178,26 @@ export default function Portfolio() {
     return metrics.hasQuote && metrics.costPrice > 0 && metrics.quotePrice! > metrics.costPrice;
   }).length;
 
+  // 卖出判断按代码并入持仓卡片：一条判断只对应一只持仓，不再单独成队。
+  const decisionByCode = new Map(decisions.map((d) => [d.code, d]));
+  // 摘要 N 只数能落进持仓卡片的判断，避免与网格顺序/卡片数不一致。
+  const positionCodes = new Set(positions.map((p) => p.code));
+  const urgentCount = decisions.filter((d) => positionCodes.has(d.code) && isUrgentAction(d.action)).length;
+  // 需处理（退出/减仓）排在网格前列，其余维持原顺序（Array.prototype.sort 稳定）。
+  const sortedPositions = [...positions].sort((a, b) => {
+    const urgency = (p: TradeInfo) => (isUrgentAction(decisionByCode.get(p.code)?.action) ? 0 : 1);
+    return urgency(a) - urgency(b);
+  });
+
   return (
     <>
       {contextHolder}
       <Space orientation="vertical" size={16} style={{ width: '100%' }}>
         <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
           <div>
-            <Title level={3} style={{ margin: 0 }}>持仓卖出判断</Title>
+            <Title level={1} style={{ margin: 0 }}>持仓卖出判断</Title>
             <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-              基于冻结真实行情和原始方法规则，回答继续持有、减仓还是退出。最终交易由你确认。
+              基于<Term name="frozen" />真实行情和原始方法规则，回答继续持有、减仓还是退出。最终交易由你确认。
             </Paragraph>
           </div>
           <Button icon={<ShoppingCartOutlined />} onClick={() => navigate('/')}>
@@ -192,14 +205,13 @@ export default function Portfolio() {
           </Button>
         </Flex>
 
-        {decisions.length > 0 && <Card title="AI 风险处置队列"><Space orientation="vertical" style={{display:'flex'}}>{decisions.map((d)=><Alert key={d.code} type={d.action==='exit'?'error':d.action==='reduce'?'warning':'info'} showIcon title={`${d.code} ${d.name} · ${POSITION_ACTION_LABEL[d.action] ?? d.action}`} description={`${d.explanation}；最迟 ${d.deadline}${d.inferred?'；该持仓没有原始方法血缘，依据为推断':''}${d.constraint?`；${d.constraint}`:''}`}/>)}</Space></Card>}
-
         {decisionFailed && (
           <Alert
             type="warning"
             showIcon
-            title="风险处置队列读取失败"
-            description="AI 风险队列暂不可用；持仓列表与行情不受影响，可重试重新读取。"
+            title="持仓卖出判断读取失败"
+            description="卖出判断暂不可用；持仓列表与行情不受影响，可重试重新读取。"
+
             action={<Button size="small" onClick={() => void loadPositions()}>重试</Button>}
           />
         )}
@@ -212,6 +224,12 @@ export default function Portfolio() {
                 value={positions.length}
                 suffix="只"
                 valueStyle={{ color: STATUS_COLOR.info }}
+              />
+              <Statistic
+                title="需处理"
+                value={urgentCount}
+                suffix="项"
+                valueStyle={{ color: urgentCount > 0 ? STATUS_COLOR.attention : STATUS_COLOR.neutral }}
               />
               <Statistic
                 title="持仓成本"
@@ -302,10 +320,12 @@ export default function Portfolio() {
           />
         ) : (
           <div className="position-grid">
-            {positions.map((position) => {
+            {sortedPositions.map((position) => {
+
               const metrics = positionMetrics(position, quotes[position.code]);
               const { quantity, quantityKnown, costPrice, hasQuote, quotePrice, profit, profitPct } = metrics;
               const isProfit = (profit ?? 0) >= 0;
+              const decision = decisionByCode.get(position.code);
 
               return (
                 <Card
@@ -405,11 +425,36 @@ export default function Portfolio() {
                       </Text>
                     </Flex>
                   </div>
+
+                  {/* 卖出判断并入持仓卡片：动作标签、理由与最迟日期就在同一张卡上 */}
+                  {decision && (
+                    <div className="position-decision" style={{ borderTop: '1px solid var(--ant-color-border-secondary)', paddingTop: 12, marginTop: 12 }}>
+                      <Space size={8} wrap style={{ marginBottom: 6 }}>
+                        <Tag className={actionStatusClass(decision.action)}>{actionLabel(decision.action)}</Tag>
+                        {decision.inferred && <Tag><Term name="inferred" /></Tag>}
+                      </Space>
+                      <Flex align="flex-start" gap={4} style={{ marginBottom: 4 }}>
+                        <MessageOutlined style={{ fontSize: 12, color: '#8c8c8c', flexShrink: 0, marginTop: 2 }} />
+                        <Text type="secondary" style={{ fontSize: 12, flex: 1 }}>{decision.explanation}</Text>
+                      </Flex>
+                      <Flex align="center" gap={4}>
+                        <CalendarOutlined style={{ fontSize: 12, color: '#8c8c8c', flexShrink: 0 }} />
+                        <Text type="secondary" style={{ fontSize: 12 }}>最迟 {decision.deadline}</Text>
+                      </Flex>
+                      {decision.constraint && (
+                        <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 4 }}>
+                          约束：{decision.constraint}
+                        </Text>
+                      )}
+                    </div>
+                  )}
                 </Card>
               );
             })}
           </div>
         )}
+
+        <GlossaryQuickRef />
 
         {positions.length > 0 && (
           <Card size="small" title="交易提示">

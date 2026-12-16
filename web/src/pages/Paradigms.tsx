@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Card, Input, Popconfirm, Select, Space, Table, Tag, Tooltip, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { api } from '../api/client';
+import Term from '../components/Term';
 import type { ParadigmBacktestItem, ParadigmItem, ParadigmPromotionStatusResponse, ParadigmStatsResponse } from '../types/api';
 
 const reliabilityColor: Record<string, string> = { high: 'green', medium: 'orange', low: 'red' };
@@ -149,7 +150,7 @@ export default function Paradigms() {
     parts.push(
       <Popconfirm
         key="btn"
-        title="对该范式执行晋级？将编译为方法候选，在真实冻结数据上做样本外回测，由机器证据决定 verified/rejected。"
+        title={<span>对该范式执行晋级？将编译为方法候选，在真实冻结数据上做<Term name="holdout" />，由机器证据决定 verified/rejected。</span>}
         onConfirm={() => promote(record)}
         disabled={busy || record.side !== 'buy'}
       >
@@ -185,7 +186,7 @@ export default function Paradigms() {
       if (!b) return <Button size="small" onClick={() => runBacktest(r)}>回测</Button>;
       return <Space orientation="vertical" size={0}>
         <Typography.Text>样本 {b.metrics.total_trades ?? 0}</Typography.Text>
-        <Typography.Text type="secondary">样本外胜率 {((b.metrics.win_rate ?? 0) * 100).toFixed(1)}%，净收益 {((b.metrics.total_return ?? 0) * 100).toFixed(2)}%</Typography.Text>
+        <Typography.Text type="secondary"><Term name="holdout" />胜率 {((b.metrics.win_rate ?? 0) * 100).toFixed(1)}%，净收益 {((b.metrics.total_return ?? 0) * 100).toFixed(2)}%</Typography.Text>
         <Typography.Text type="secondary">最大回撤 {((b.metrics.max_drawdown ?? 0) * 100).toFixed(2)}%</Typography.Text>
         <Typography.Text type="secondary" ellipsis={{ tooltip: b.experiment_id }}>实验 {b.experiment_id}</Typography.Text>
       </Space>;
@@ -196,7 +197,8 @@ export default function Paradigms() {
 
   return (
     <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
-      <Typography.Title level={3}>范式管理</Typography.Title>
+      <Typography.Title level={1}>范式管理</Typography.Title>
+
       {stats && (
         <Alert type="info" showIcon title={`共 ${stats.total} 个范式，高可靠 ${stats.high_reliability} 个，复盘胜率 ${(stats.win_rate * 100).toFixed(1)}%，平均收益 ${stats.average_return.toFixed(2)}%`} />
       )}

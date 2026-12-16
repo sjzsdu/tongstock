@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ExperimentOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Empty, Input, List, Space, Spin, Table, Tag, Typography } from 'antd';
 import { api } from '../api/client';
+import Term from './Term';
 
 type DiscoverRunResponse = Awaited<ReturnType<typeof api.discoverRun>>;
 
@@ -84,7 +85,7 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
           <span>规律发现研究</span>
         </Space>
       }
-      extra={<Typography.Text type="secondary">在真实冻结数据上挖掘候选规律，并在样本外验证</Typography.Text>}
+      extra={<Typography.Text type="secondary">在真实冻结数据上挖掘候选规律，并在<Term name="holdout" /></Typography.Text>}
     >
       <Space orientation="vertical" size={12} style={{ display: 'flex', width: '100%' }}>
         <Space.Compact style={{ width: '100%' }}>
@@ -109,7 +110,7 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
 
         {running && (
           <Card size="small">
-            <Spin tip={`正在为「${poolName}」冻结快照、挖掘候选并样本外验证…（多股票可能需要几分钟）`}>
+            <Spin tip={`正在为「${poolName}」冻结快照、挖掘候选并留出验证…（多股票可能需要几分钟）`}>
               <div style={{ height: 64 }} />
             </Spin>
           </Card>
@@ -120,7 +121,7 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
             <Space orientation="vertical" size={12} style={{ display: 'flex', width: '100%' }}>
               <Space wrap>
                 <Tag className="status-tag-info">候选 {result.candidate_count}</Tag>
-                <Tag className={passable > 0 ? 'status-tag-ok' : 'status-tag-attention'}>样本外通过 {passable}</Tag>
+                <Tag className={passable > 0 ? 'status-tag-ok' : 'status-tag-attention'}>留出验证通过 {passable}</Tag>
                 <Tag>结论 {result.conclusion}</Tag>
               </Space>
               {candidates.length === 0 ? (
@@ -143,7 +144,7 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
                       dataIndex: 'confidence',
                       width: 110,
                       // ADR-0001 层 3：验证结论是系统状态。通过=ok，拒绝=blocked。
-                      // 红色在这里明确表示「被证据门槛阻断」，不是普通错误标签。
+                      // 红色在这里明确表示「被验证门槛阻断」，不是普通错误标签。
                       render: (v: string) =>
                         v === 'passable'
                           ? <Tag className="status-tag-ok">通过</Tag>
@@ -155,7 +156,8 @@ export default function DiscoverResearchPanel({ poolId, poolName }: { poolId: st
               <Alert
                 type={passable > 0 ? 'success' : 'info'}
                 showIcon
-                title={passable > 0 ? '存在通过样本外验证的方法，可考虑入库' : '全部候选均被拒绝是有效结果'}
+                title={passable > 0 ? '存在通过留出验证的方法，可考虑入库' : '全部候选均被拒绝是有效结果'}
+
                 description="系统不会为没有证据的候选放行。可换更大股票池、调整研究问题或使用 AI 助手研究更复杂的方法。"
               />
             </Space>

@@ -1,4 +1,5 @@
 import { Alert, Button, Card, Collapse, Descriptions, Drawer, Empty, Skeleton, Space, Tag, Timeline, Typography } from 'antd';
+import Term from '../Term';
 import type { MethodAuditEvent, MethodCard, MethodResearchTraceSummary } from '../../api/client';
 import { formatDateTime } from '../../lib/datetime';
 import {
@@ -57,7 +58,7 @@ export default function MethodValidationDrawer({ open, method, audit, researchTr
         <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
           <div>
             <Text type="secondary">{method.name}</Text>
-            <Title level={3} style={{ margin: '4px 0 0' }}>{method.entry_summary}</Title>
+            <Title level={2} style={{ margin: '4px 0 0' }}>{method.entry_summary}</Title>
           </div>
 
           {!evidence ? (
@@ -68,23 +69,23 @@ export default function MethodValidationDrawer({ open, method, audit, researchTr
                 type={methodCanScreen(method) ? 'success' : 'warning'}
                 showIcon
                 title={methodCanScreen(method) ? '历史验证已达到选股门槛' : '历史验证未达到选股门槛'}
-                description="这是在样本外数据上的历史统计结果，不是对未来上涨的保证。"
+                description={<span>这是在<Term name="holdout" />数据上的历史统计结果，不是对未来上涨的保证。</span>}
               />
 
               <Card size="small" title="验证结果">
                 <Descriptions column={{ xs: 1, sm: 2 }} size="small" colon={false}>
                   <Descriptions.Item label="历史命中率"><Text strong>{formatPercent(evidence.outcome_hit_rate)}</Text></Descriptions.Item>
-                  <Descriptions.Item label="样本外交易胜率"><Text strong>{formatPercent(evidence.oos_win_rate)}</Text></Descriptions.Item>
+                  <Descriptions.Item label="留出验证交易胜率"><Text strong>{formatPercent(evidence.oos_win_rate)}</Text></Descriptions.Item>
                   <Descriptions.Item label="证据等级"><Tag color={TONE_COLOR[evidenceTone(evidence)]}>{evidenceLevel(evidence)}</Tag></Descriptions.Item>
-                  <Descriptions.Item label="样本外交易">{evidence.oos_trades} 笔</Descriptions.Item>
-                  <Descriptions.Item label="样本外收益">{formatPercent(evidence.oos_return)}</Descriptions.Item>
+                  <Descriptions.Item label="留出验证交易">{evidence.oos_trades} 笔</Descriptions.Item>
+                  <Descriptions.Item label="留出验证收益">{formatPercent(evidence.oos_return)}</Descriptions.Item>
                   <Descriptions.Item label="最大回撤">{formatPercent(evidence.oos_max_drawdown)}</Descriptions.Item>
                   <Descriptions.Item label="Sharpe / Sortino">{formatRatio(evidence.sharpe_ratio)} / {formatRatio(evidence.sortino_ratio)}</Descriptions.Item>
                   <Descriptions.Item label="成功定义">{outcomeLabel(method.outcome)}</Descriptions.Item>
                   {evidence.outcome_hit_rate !== undefined && <Descriptions.Item label="命中样本">{evidence.outcome_observations ?? '未记录'} 个</Descriptions.Item>}
                 </Descriptions>
                 <Paragraph type="secondary" style={{ margin: '8px 0 0', fontSize: 12 }}>
-                  历史命中率按「成功定义」逐样本统计；样本外交易胜率按真实回测交易的盈亏笔数统计，两者口径不同，数值可能不一致。
+                  历史命中率按「成功定义」逐样本统计；留出验证交易胜率按真实回测交易的盈亏笔数统计，两者口径不同，数值可能不一致。
                 </Paragraph>
               </Card>
 

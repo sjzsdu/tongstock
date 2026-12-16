@@ -348,7 +348,7 @@ export default function AgentWeb() {
         minHeight: 0,
       }}
     >
-      <Typography.Title level={5} style={{ color: token.colorTextLightSolid, margin: '0 0 16px' }}>
+      <Typography.Title level={1} style={{ color: token.colorTextLightSolid, margin: '0 0 16px', fontSize: 16 }}>
         <RobotOutlined /> AI 助手
       </Typography.Title>
 

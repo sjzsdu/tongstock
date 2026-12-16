@@ -161,6 +161,7 @@ export default function Monitoring() {
   if (loading && !report) {
     return (
       <div style={{ padding: 24, textAlign: 'center' }}>
+        <Typography.Title level={1} className="visually-hidden">范式监控</Typography.Title>
         <LoadingOutlined style={{ fontSize: 48 }} />
         <p style={{ marginTop: 16 }}>加载监控数据中...</p>
       </div>
@@ -171,6 +172,7 @@ export default function Monitoring() {
     const notes = input?.notes ?? [];
     return (
       <div style={{ padding: 24 }}>
+        <Typography.Title level={1} className="visually-hidden">范式监控</Typography.Title>
         <Card
           title={
             <Space>
@@ -230,6 +232,7 @@ export default function Monitoring() {
 
   return (
     <div style={{ padding: 24 }}>
+      <Typography.Title level={1} className="visually-hidden">范式监控</Typography.Title>
       {/* 顶部概览 */}
       <Card
         style={{ marginBottom: 16 }}

@@ -140,7 +140,7 @@ export default function Observations() {
   return (
     <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       <Space wrap style={{ justifyContent: 'space-between', width: '100%' }}>
-        <Title level={2} style={{ margin: 0 }}>走势验证</Title>
+        <Title level={1} style={{ margin: 0 }}>走势验证</Title>
         <Button onClick={() => void refresh()} loading={refreshing}>刷新观察</Button>
       </Space>
       <Alert

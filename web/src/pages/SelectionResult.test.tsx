@@ -118,7 +118,7 @@ function populatedRun() {
         action: 'watch',
         truncated_from_buy: true,
         truncated_by_method_ids: ['m1'],
-        explanation: '名额已满降级',
+        explanation: '买入名额已满降级',
       }),
     ],
   });
@@ -131,7 +131,7 @@ describe('SelectionResult 首屏精简（WAN-398）', () => {
     const statTitles = Array.from(container.querySelectorAll('.ant-statistic-title')).map(
       (el) => el.textContent,
     );
-    expect(statTitles).toEqual(['买入', '观察', '名额已满降级']);
+    expect(statTitles).toEqual(['买入', '观察', '买入名额已满降级']);
 
     // 诊断数字默认不可见，快照 ID 也不再占首屏
     expect(screen.queryByText('候选总数')).toBeNull();
@@ -213,10 +213,10 @@ describe('SelectionResult 首屏打磨（WAN-407）', () => {
     const statTitles = Array.from(container.querySelectorAll('.ant-statistic-title')).map(
       (el) => el.textContent,
     );
-    expect(statTitles).toEqual(['买入', '观察', '名额已满降级']);
+    expect(statTitles).toEqual(['买入', '观察', '买入名额已满降级']);
 
     const downgradeStat = Array.from(container.querySelectorAll('.ant-statistic')).find(
-      (el) => el.querySelector('.ant-statistic-title')?.textContent === '名额已满降级',
+      (el) => el.querySelector('.ant-statistic-title')?.textContent === '买入名额已满降级',
     );
     expect(downgradeStat?.querySelector('.ant-statistic-content')?.textContent).toBe('0');
   });
