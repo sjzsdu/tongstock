@@ -92,14 +92,17 @@ func TestProviderErrorMapsToSentinels(t *testing.T) {
 }
 
 func TestProviderErrorIsWrappable(t *testing.T) {
-	pe := &ProviderError{Provider: "fake", Code: CodeAuth, Message: "bad credentials"}
+	// ProviderError implements error with a value receiver; wrap the value so
+	// Go 1.27 vet keeps errors.Is effective (wrapping the pointer is flagged
+	// as defeating the value-receiver Is method).
+	pe := ProviderError{Provider: "fake", Code: CodeAuth, Message: "bad credentials"}
 	wrapped := fmt.Errorf("complete failed: %w", pe)
 	if !errors.Is(wrapped, ErrAuth) {
 		t.Fatal("wrapped ProviderError lost its sentinel mapping")
 	}
-	var target *ProviderError
+	var target ProviderError
 	if !errors.As(wrapped, &target) {
-		t.Fatal("errors.As did not recover *ProviderError")
+		t.Fatal("errors.As did not recover ProviderError")
 	}
 	if target.Provider != "fake" || target.Code != CodeAuth {
 		t.Fatalf("recovered ProviderError = %+v", target)
