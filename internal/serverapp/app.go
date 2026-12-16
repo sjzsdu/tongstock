@@ -30,6 +30,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/app/discoveryapp"
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
 	"github.com/sjzsdu/tongstock/internal/automation"
+	"github.com/sjzsdu/tongstock/internal/core"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/discovery"
 	"github.com/sjzsdu/tongstock/internal/factorlab"
@@ -81,6 +82,7 @@ type Options struct {
 // times and closes resources in the reverse order of construction.
 type App struct {
 	cfg         *config.Config
+	engine      *core.Engine
 	storage     *storage.Storage
 	executor    tdx.Executor
 	data        *tdx.Service
@@ -139,54 +141,23 @@ func NewApp(cfg *config.Config, opts Options) (_ *App, err error) {
 		app.setModule("parameters", "ready", "")
 	}
 
-	app.storage, err = storage.New(storage.Config{Driver: cfg.Database.Driver, DSN: cfg.Database.DSN})
-	if err != nil {
-		return nil, fmt.Errorf("初始化存储失败: %w", err)
-	}
-	app.setModule("database", "ready", "")
-
+	// Shared low-level foundation (storage / executor / tdx.Service /
+	// stockdata.Service / TaskRunner) is assembled in one place for both the
+	// CLI and the server. Transport-specific wiring stays here in serverapp.
+	var coreOpts []core.Option
 	if opts.ExecutorFactory != nil {
-		app.executor, err = opts.ExecutorFactory()
-	} else {
-		hosts := cfg.TDX.Hosts
-		if len(hosts) == 0 {
-			hosts = tdx.DefaultHosts
-		}
-		app.executor, err = tdx.NewExecutor(func() (*tdx.Client, error) {
-			return tdx.DialHosts(hosts, tdx.WithRedial(true))
-		}, 3)
+		coreOpts = append(coreOpts, core.WithExecutorFactory(opts.ExecutorFactory))
 	}
+	app.engine, err = core.New(app.runCtx, cfg, coreOpts...)
 	if err != nil {
-		return nil, fmt.Errorf("创建 TDX 执行器失败: %w", err)
+		return nil, err
 	}
+	app.storage = app.engine.Storage
+	app.executor = app.engine.Executor
+	app.data = app.engine.Data
+	app.stockData = app.engine.StockData
+	app.setModule("database", "ready", "")
 	app.setModule("tdx", "ready", "")
-
-	app.data, err = tdx.NewServiceWithExecutor(app.executor, app.storage)
-	if err != nil {
-		return nil, fmt.Errorf("创建股票数据服务失败: %w", err)
-	}
-	repository, err := stockdata.NewSQLiteRepository(app.storage)
-	if err != nil {
-		return nil, fmt.Errorf("创建股票数据仓库失败: %w", err)
-	}
-	provider, err := stockdata.NewTDXProvider(app.data)
-	if err != nil {
-		return nil, fmt.Errorf("创建 TDX 数据 Provider 失败: %w", err)
-	}
-	calendar, err := stockdata.NewSQLiteTradingCalendar(app.storage)
-	if err != nil {
-		return nil, fmt.Errorf("创建交易日历失败: %w", err)
-	}
-	app.stockData, err = stockdata.NewServiceWithContext(
-		app.runCtx,
-		repository,
-		provider,
-		stockdata.NewMarketFreshnessPolicy(calendar, time.Local),
-		stockdata.SystemClock{},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("创建统一股票数据服务失败: %w", err)
-	}
 
 	historyStore, err := history.New(app.storage)
 	if err != nil {
@@ -824,14 +795,11 @@ func (a *App) Shutdown(ctx context.Context) error {
 			a.api.WaitForBackgroundTasks()
 			a.shutdownErr = errors.Join(a.shutdownErr, a.api.Close())
 		}
-		if a.data != nil {
-			a.shutdownErr = errors.Join(a.shutdownErr, a.data.Close())
-		}
-		if a.executor != nil {
-			a.shutdownErr = errors.Join(a.shutdownErr, a.executor.Close())
-		}
-		if a.storage != nil {
-			a.shutdownErr = errors.Join(a.shutdownErr, a.storage.Close())
+		if a.engine != nil {
+			// The kernel owns data/executor/storage and the TaskRunner; closing
+			// it cancels the lifecycle, waits for tasks, then releases resources
+			// in reverse construction order. Safe to call more than once.
+			a.shutdownErr = errors.Join(a.shutdownErr, a.engine.Close())
 		}
 	})
 	return a.shutdownErr
@@ -929,24 +897,15 @@ func (a *App) startNewsBackgroundSync() {
 	}
 	// 热点事件挂在同步循环上：每次抓取完成后重建，「热点TOP10」才有数据。
 	a.newsService.SetClusterer(newsfeed.NewClusterer(a.newsfeed, newsfeed.DefaultClusterConfig()))
-	go func() {
-		ticker := time.NewTicker(10 * time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-a.runCtx.Done():
-				return
-			case <-ticker.C:
-				ctx, cancel := context.WithTimeout(a.runCtx, 60*time.Second)
-				n, degraded := a.newsService.GlobalSync(ctx)
-				cancel()
-				if n > 0 {
-					log.Printf("news: 后台同步写入 %d 条", n)
-				}
-				for _, d := range degraded {
-					log.Printf("news: 数据源 %s 降级 - %s", d.Source, d.Error)
-				}
-			}
+	a.engine.Tasks.RunPeriodic("news-sync", 10*time.Minute, func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		n, degraded := a.newsService.GlobalSync(ctx)
+		if n > 0 {
+			log.Printf("news: 后台同步写入 %d 条", n)
 		}
-	}()
+		for _, d := range degraded {
+			log.Printf("news: 数据源 %s 降级 - %s", d.Source, d.Error)
+		}
+	})
 }

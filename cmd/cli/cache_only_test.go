@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
+	"github.com/sjzsdu/tongstock/internal/core"
 	"github.com/sjzsdu/tongstock/pkg/config"
 	"github.com/sjzsdu/tongstock/pkg/storage"
 	"github.com/sjzsdu/tongstock/pkg/tdx"
@@ -33,21 +34,25 @@ func TestBuildStockDataServiceCacheOnlyNeverCreatesTDXService(t *testing.T) {
 	cfg.Database.DSN = path
 	cfg.TDX.Hosts = []string{"127.0.0.1:1"}
 	factoryCalls := 0
-	service, cleanup, err := buildStockDataService(
-		context.Background(), cfg, stockdata.CacheOnly,
-		func([]string, *storage.Storage) (*tdx.Service, error) {
+	engine, err := core.New(
+		context.Background(), cfg,
+		core.WithConsistencyMode(stockdata.CacheOnly),
+		core.WithExecutorFactory(func() (tdx.Executor, error) {
 			factoryCalls++
 			return nil, errors.New("network factory must not be called")
-		},
+		}),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
+	defer engine.Close()
 	if factoryCalls != 0 {
-		t.Fatalf("TDX service factory calls = %d, want 0", factoryCalls)
+		t.Fatalf("TDX executor factory calls = %d, want 0", factoryCalls)
 	}
-	result, err := service.Query(context.Background(), stockdata.DataRequest{
+	if engine.Executor != nil || engine.Data != nil {
+		t.Fatal("cache-only engine must not build TDX executor or service")
+	}
+	result, err := engine.StockData.Query(context.Background(), stockdata.DataRequest{
 		Mode: stockdata.CacheOnly,
 		Spec: stockdata.DataSpec{
 			Type: stockdata.DataKline, Market: "sh", Code: "600000",
@@ -66,13 +71,12 @@ func TestCacheOnlyMissHasExplicitRecoveryHint(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cache-only.db")
 	cfg := config.DefaultConfig()
 	cfg.Database.DSN = path
-	service, cleanup, err := buildStockDataService(
-		context.Background(), cfg, stockdata.CacheOnly, nil,
-	)
+	engine, err := core.New(context.Background(), cfg, core.WithConsistencyMode(stockdata.CacheOnly))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
+	defer engine.Close()
+	service := engine.StockData
 	spec := stockdata.DataSpec{
 		Type: stockdata.DataKline, Market: "sh", Code: "600999",
 		Granularity: "day", KType: 9,
@@ -110,12 +114,12 @@ func TestCacheOnlyMissingRequestedRangeIsCacheMiss(t *testing.T) {
 	}
 	cfg := config.DefaultConfig()
 	cfg.Database.DSN = path
-	service, cleanup, err := buildStockDataService(context.Background(), cfg, stockdata.CacheOnly, nil)
+	engine, err := core.New(context.Background(), cfg, core.WithConsistencyMode(stockdata.CacheOnly))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
-	_, err = service.Query(context.Background(), stockdata.DataRequest{
+	defer engine.Close()
+	_, err = engine.StockData.Query(context.Background(), stockdata.DataRequest{
 		Mode: stockdata.CacheOnly,
 		Spec: stockdata.DataSpec{
 			Type: stockdata.DataKline, Market: "sh", Code: "600000",
