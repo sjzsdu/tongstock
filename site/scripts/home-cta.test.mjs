@@ -65,3 +65,13 @@ test('install.md 顶部有官网下载页入口', () => {
   const top = install.split('\n').slice(0, 8).join('\n');
   assert.match(top, /预编译安装包见\[官网下载页\]\(\/download\/\)/);
 });
+
+test('install.md 与单 tag 发布口径一致，不再出现 desktop-v* 触发描述', () => {
+  // 允许在「已废弃」说明里提到历史 desktop-v*；禁止把它作为发布方式描述。
+  for (const line of install.split('\n')) {
+    if (line.includes('desktop-v')) assert.match(line, /已废弃/);
+  }
+  assert.doesNotMatch(install, /以 `desktop-v\*` 标签发布/);
+  assert.doesNotMatch(install, /分两条独立产物/);
+  assert.match(install, /同一个 `vX\.Y\.Z` release/);
+});
