@@ -9,6 +9,7 @@ const stats = generated.stats;
 const canonical = absoluteUrl('', Astro.site);
 const ogImage = absoluteUrl('og.png', Astro.site);
 const docsUrl = withBase(site.docsPath);
+const downloadUrl = withBase('download/');
 ---
 
 <!doctype html>
@@ -59,10 +60,11 @@ const docsUrl = withBase(site.docsPath);
         </a>
         <nav class="nav-links">
           <a href="#features">特性</a>
+          <a href={downloadUrl}>下载</a>
           <a href={docsUrl}>文档</a>
           <a href={site.repoUrl} target="_blank" rel="noreferrer">GitHub</a>
         </nav>
-        <a class="btn btn-primary btn-sm" href={`${docsUrl}getting-started/install/`}>开始使用</a>
+        <a class="btn btn-primary btn-sm" href={downloadUrl}>下载</a>
       </div>
     </header>
 
@@ -78,10 +80,10 @@ const docsUrl = withBase(site.docsPath);
               <strong>证据不足时，系统拒绝推荐。</strong>
             </p>
             <div class="cta-row">
-              <a class="btn btn-primary" href={`${docsUrl}getting-started/install/`}>十分钟跑起来</a>
+              <a class="btn btn-primary" href={downloadUrl}>下载 TongStock</a>
               <a class="btn btn-ghost" href={site.repoUrl} target="_blank" rel="noreferrer">查看源码</a>
             </div>
-            <p class="cta-note">CLI + MyGo 原生桌面端，无 HTTP 服务、无需账号。</p>
+            <p class="cta-note">CLI + MyGo 原生桌面端，Windows / macOS / Linux，无 HTTP 服务、无需账号。</p>
           </div>
 
           <div class="hero-term" aria-label="终端示例">
@@ -288,13 +290,13 @@ npx skills add sjzsdu/tongstock
           <h2>先在本地把它跑起来，再决定要不要信它。</h2>
           <p>不需要账号，不需要服务端口，数据不出机器。</p>
           <div class="cta-row center">
-            <a class="btn btn-primary" href={`${docsUrl}getting-started/install/`}>查看安装步骤</a>
+            <a class="btn btn-primary" href={downloadUrl}>下载 TongStock</a>
           </div>
           <div class="copy-line">
             <code id="cmd">make cli</code>
             <button class="copy" data-copy="#cmd" aria-label="复制命令">复制</button>
           </div>
-          <p class="cta-note">生成 <code>./tongstock</code> 后运行 <code>./tongstock --help</code>。</p>
+          <p class="cta-note">偏好源码编译？<code>make cli</code> 生成 <code>./tongstock</code>，或见<a href={`${docsUrl}getting-started/install/`}> 安装文档</a>。</p>
         </div>
       </section>
     </main>
@@ -307,6 +309,7 @@ npx skills add sjzsdu/tongstock
           <p>{site.disclaimer}</p>
         </div>
         <div class="footer-links">
+          <a href={downloadUrl}>下载</a>
           <a href={docsUrl}>文档</a>
           <a href={`${docsUrl}usage/cli-reference/`}>CLI 参考</a>
           <a href={site.repoUrl} target="_blank" rel="noreferrer">GitHub</a>
@@ -709,7 +712,8 @@ npx skills add sjzsdu/tongstock
       }
       .card-meta code,
       .trust code,
-      .mx-desc code {
+      .mx-desc code,
+      .cta-note a {
         color: #8fb4f0;
       }
 
@@ -950,8 +954,7 @@ npx skills add sjzsdu/tongstock
         .cta-row {
           flex-direction: column;
         }
-        /* 只有堆叠后的 CTA 行需要按钮占满整行；不加限定会把导航栏里那颗
-           「进入控制台」也撑到 60% 以上的宽度，把品牌挤成小字。 */
+        /* 只有堆叠后的 CTA 行需要按钮占满整行；不加限定会把导航 CTA 也撑满，把品牌挤成小字。 */
         .cta-row .btn {
           width: 100%;
         }
