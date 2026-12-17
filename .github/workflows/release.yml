@@ -1,6 +1,6 @@
 name: Release
 
-# Two artifacts from ONE pushed `v*` tag (single-tag release, ADR-0001):
+# Two artifacts from ONE pushed `v*` tag (single-tag release, ADR-0002):
 #   * CLI: plain binaries built natively per OS (CGO is required by go-sqlite3),
 #     uploaded to the draft release of that tag.
 #   * Desktop: installers + signed auto-updates produced by MyGo's own build
@@ -9,7 +9,10 @@ name: Release
 #     reads the update feed from the repository's latest `v*` release: there is
 #     no second tag and no separate desktop release. The two jobs are
 #     independent — a desktop failure (e.g. missing signing keys) never blocks
-#     the CLI release. Only `v*` tags trigger this workflow.
+#     the CLI release. The final `publish` job flips the shared draft to a
+#     published release so the download page and the MyGo update feed become
+#     reachable (`releases/latest` returns 404 while every release is a draft).
+#     Only `v*` tags trigger this workflow.
 #
 # Repository configuration for the desktop job:
 #   Required: variables.MYGO_UPDATER_PUBLIC_KEY (mygo-update.pub contents) and
@@ -247,3 +250,26 @@ jobs:
           draft: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # A draft-only repository has no `releases/latest` and its assets 404 for
+  # anonymous users, so the download page and MyGo auto-update both stay empty.
+  # Publish the shared release after the builds. `always()` lets a desktop
+  # failure (e.g. missing signing keys) still ship a good CLI release; the CLI
+  # result is the gate. The tag guard keeps manual dispatch from publishing.
+  publish:
+    name: Publish vX.Y.Z release
+    needs: [cli, desktop]
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.cli.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          args=(--draft=false)
+          if [[ "$VERSION" == *-* ]]; then
+            args+=(--prerelease) # MyGo clients skip prereleases by default
+          fi
+          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" "${args[@]}"

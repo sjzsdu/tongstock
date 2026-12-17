@@ -59,6 +59,10 @@ jobs:
         working-directory: site
         run: pnpm build
 
+      - name: Run site tests
+        working-directory: site
+        run: pnpm test:downloads && pnpm test:home
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
 

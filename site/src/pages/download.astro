@@ -8,7 +8,7 @@
  *   2. 依据 navigator 给当前系统的桌面端卡片加「推荐」徽标
  * 两者都不渲染时，页面信息依然完整、下载按钮依然可点。
  *
- * 状态分支（见 design/20-ux/site-download-refresh/states.md）：
+ * 状态分支（清单字段与空/error 态定义见 scripts/gen-downloads.mjs）：
  *   error:true        → 顶部说明条 + 各区「暂不可用」占位（下载清单生成失败）
  *   空清单（非 error）→ 空态占位，主 CTA 切「从源码编译」
  *   单端缺包          → 该端卡片 badge，其余平台/CLI 不受影响
