@@ -2,7 +2,7 @@ package signalstate
 
 // Direction 是状态的方向语义。前端只读它，不得自己推导买卖方向：
 // 「突破上轨 = 买、跌破下轨 = 卖」这类口径一旦出现在前端，就会像旧的
-// web/src/types/screen.ts / SIGNAL_OPTIONS 那样和后端漂移。
+// 前端另写一份映射表那样和后端漂移。
 type Direction string
 
 const (

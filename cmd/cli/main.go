@@ -56,11 +56,6 @@ var rootCmd = &cobra.Command{
 		if _, err := config.Load(); err != nil {
 			return err
 		}
-		// The legacy HTTP server is long-lived; holding a write lock for its
-		// whole lifetime would block the desktop. P4 removes this transport.
-		if cmd.Name() == "serve" || (cmd.Name() == "start" && cmd.Parent() != nil && cmd.Parent().Name() == "server") {
-			return nil
-		}
 		// CLI writes (sync, snapshot builds, decisions) must serialize with
 		// the desktop app's sync task on the same SQLite file.
 		ctx, cancel := context.WithTimeout(cmd.Context(), cliLockTimeout)

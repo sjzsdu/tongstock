@@ -7,7 +7,7 @@
 //
 // 本包是维度、三态、以及「哪个态算买入哪个态算卖出」的唯一事实源。前端、接口、
 // 后续各期的筛选与回溯都必须从这里派生，禁止在别处再写一套方向映射
-// （历史上 web/src/types/screen.ts 的 SIGNAL_OPTIONS 就是这么漂移的）。
+// （历史上前端另写一份 SIGNAL_OPTIONS 映射表就是这么漂移的）。
 //
 // 内核是纯函数：只依赖传入的前缀 K 线（klines[0..t]），不允许 time.Now、网络、
 // 数据库，也不允许 signal.Detect 的事件语义与 filterSignalsByTrend 的窗口末端
