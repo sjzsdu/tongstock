@@ -1,12 +1,14 @@
 // Package background assembles the long-lived domain services that used to be
-// owned by the HTTP composition root (internal/serverapp) and registers the
-// four schedulers on the shared kernel TaskRunner. The MyGo desktop app is the
-// only long-lived process after WAN-418, so this is where those tasks run.
+// owned by the HTTP composition root (internal/serverapp) and registers their
+// schedulers on the shared kernel TaskRunner. The MyGo desktop app is the only
+// long-lived process after WAN-418, so this is where those tasks run.
 package background
 
 import (
 	"context"
 	"fmt"
+	"log"
+	"time"
 
 	"github.com/sjzsdu/tongstock/internal/adapter/automationrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/marketsnapshotrepo"
@@ -23,7 +25,11 @@ import (
 	"github.com/sjzsdu/tongstock/internal/paradigms"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/internal/selection"
+	"github.com/sjzsdu/tongstock/pkg/newsfeed"
+	"github.com/sjzsdu/tongstock/pkg/newsfeed/sources"
+	"github.com/sjzsdu/tongstock/pkg/storage"
 	"github.com/sjzsdu/tongstock/pkg/trading"
+	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
 // Services are the domain services kept alive by the desktop process. They are
@@ -33,11 +39,12 @@ type Services struct {
 	Automation     *automation.Orchestrator
 	MethodHealth   *methodhealth.Evaluator
 	ParadigmAlerts *paradigmalert.Scanner
+	News           *newsfeed.Service
 }
 
-// Start assembles the services from the kernel and schedules the four
-// background loops on engine.Tasks. It is safe to call once per engine; later
-// calls return the already-started services.
+// Start assembles the services from the kernel and schedules their background
+// loops on engine.Tasks. It is safe to call once per engine; later calls
+// return the already-started services.
 func Start(engine *core.Engine) (*Services, error) {
 	if engine == nil {
 		return nil, fmt.Errorf("nil kernel")
@@ -107,6 +114,11 @@ func Start(engine *core.Engine) (*Services, error) {
 	}
 	scanner := paradigmalert.New(engine.Data, paradigmStore)
 
+	// News sync was previously owned by serverapp. Keep it as part of the
+	// long-lived desktop process so 快讯 does not go stale when nobody clicks
+	// "fetch" in the CLI. A failure here degrades news only.
+	newsService := startNewsSync(engine, store)
+
 	// Background loops run on the kernel TaskRunner and inherit its lifecycle.
 	engine.ScheduleObservations(observations, engine.Data, 0)
 	engine.ScheduleAutomation(automationRunner, &readySnapshots{repo: snapshots}, 0)
@@ -115,8 +127,59 @@ func Start(engine *core.Engine) (*Services, error) {
 
 	return &Services{
 		Observations: observations, Automation: automationRunner,
-		MethodHealth: health, ParadigmAlerts: scanner,
+		MethodHealth: health, ParadigmAlerts: scanner, News: newsService,
 	}, nil
+}
+
+// startNewsSync migrates serverapp.startNewsBackgroundSync. The aggregator's
+// own StartBackgroundFetch had no callers, so wiring it to the kernel
+// lifecycle is what keeps global 快讯 fresh; the hotspot cluster is rebuilt on
+// every pass so 「热点TOP10」 has data too.
+func startNewsSync(engine *core.Engine, store *storage.Storage) *newsfeed.Service {
+	newsStore, err := newsfeed.NewStoreWithStorage(store)
+	if err != nil {
+		log.Printf("news: 初始化存储降级，跳过后台同步: %v", err)
+		return nil
+	}
+	feeds := make([]newsfeed.Feed, 0, 2)
+	for _, feed := range sources.NewAllSources() {
+		if feed != nil {
+			feeds = append(feeds, feed)
+		}
+	}
+	service, err := newsfeed.NewService(newsStore, feeds, newsfeed.NewDBDirectory(store.DB()))
+	if err != nil {
+		log.Printf("news: 初始化服务降级，跳过后台同步: %v", err)
+		return nil
+	}
+	service.SetClusterer(newsfeed.NewClusterer(newsStore, newsfeed.DefaultClusterConfig()))
+	if wl, err := watchlist.New(store); err == nil {
+		service.SetStockPoolProvider(func(ctx context.Context) ([]string, error) {
+			stocks, err := wl.GetAll()
+			if err != nil {
+				return nil, err
+			}
+			codes := make([]string, 0, len(stocks))
+			for _, stock := range stocks {
+				codes = append(codes, stock.Code)
+			}
+			return codes, nil
+		})
+	} else {
+		log.Printf("news: 自选股池降级（仅全局快讯）: %v", err)
+	}
+	engine.Tasks.RunPeriodic("news-sync", 10*time.Minute, func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		n, degraded := service.GlobalSync(ctx)
+		if n > 0 {
+			log.Printf("news: 后台同步写入 %d 条", n)
+		}
+		for _, d := range degraded {
+			log.Printf("news: 数据源 %s 降级 - %s", d.Source, d.Error)
+		}
+	})
+	return service
 }
 
 type readySnapshots struct {
