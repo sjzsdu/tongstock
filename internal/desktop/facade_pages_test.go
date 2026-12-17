@@ -12,7 +12,6 @@ import (
 	"github.com/sjzsdu/tongstock/internal/methodregistry"
 	"github.com/sjzsdu/tongstock/internal/paradigms"
 	"github.com/sjzsdu/tongstock/internal/selection"
-	"github.com/sjzsdu/tongstock/pkg/stockpool"
 	"github.com/sjzsdu/tongstock/pkg/storage"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
@@ -64,14 +63,13 @@ func seedPages(s *storage.Storage) {
 		CreatedAt:  now, UpdatedAt: now,
 	})
 
-	pools, err := stockpool.New(s)
-	if err != nil {
-		panic(err)
-	}
-	_ = pools.Upsert(stockpool.StockPool{
-		ID: "pool-1", Name: "银行池", Description: "银行股",
-		CreatedAt: now, UpdatedAt: now,
-	})
+	// stockpool.Store.Upsert overwrites updated_at with time.Now(), so seed the
+	// row directly at a fixed instant to keep the DataDate assertion independent
+	// of the day this test runs. GetAll decodes it with time.Unix in time.Local,
+	// the same zone pageDate formats in.
+	fixed := time.Date(2026, 12, 16, 12, 0, 0, 0, time.Local).Unix()
+	_, _ = s.DB().ExecContext(ctx, `INSERT INTO stockpool(id,name,description,filters,created_at,updated_at) VALUES(?,?,?,?,?,?)`,
+		"pool-1", "银行池", "银行股", "[]", fixed, fixed)
 }
 
 func seedPagesAndKlines(s *storage.Storage) {
