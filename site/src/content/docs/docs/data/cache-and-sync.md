@@ -41,7 +41,7 @@ description: 一份 SQLite 数据库如何同时承载业务数据、缓存与�
 ./tongstock sync daily --codes 000001 --mode auto          # 默认，按水位判断
 ```
 
-HTTP 侧的同步入口在 `/api/sync/*`，健康与诊断在 `/health/data-sync`。
+同步入口只有 CLI（`sync daily`）和桌面端的同步任务；两者共用同一个内核与水位表，不再有 HTTP 同步或健康端点。
 
 ## 与一致性模式的配合
 

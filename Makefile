@@ -33,7 +33,7 @@ fmt-check:
 # exercise concurrency so the step stays bounded on developer machines.
 go-check:
 	$(GO) test ./...
-	$(GO) test -race ./pkg/tdx/... ./internal/app/... ./internal/core/... ./internal/desktop/... ./internal/backtest ./internal/quality
+	$(GO) test -race ./pkg/tdx/... ./internal/app/... ./internal/core/... ./internal/paradigmalert/... ./internal/desktop/... ./internal/backtest ./internal/quality
 
 # Architecture static gates: dependency direction, import cycles, no
 # mock/random/hardcoded in production, dead production callers, duplicate

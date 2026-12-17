@@ -126,7 +126,7 @@ const docsUrl = withBase(site.docsPath);
               <div class="card-icon">◆</div>
               <h3>决策，不是数据</h3>
               <p>今日候选不只有代码和价格，还有真实数据日期、方法证据等级、买入窗口、仓位上限与退出计划。没有方法通过门槛时，榜单就是空的。</p>
-              <p class="card-meta">对应 <code>/api/dashboard/today</code>、<code>/api/selections/today</code></p>
+              <p class="card-meta">对应桌面端「今日决策」与 <code>select run</code>、<code>select list</code></p>
             </article>
             <article class="card">
               <div class="card-icon">◇</div>
@@ -666,7 +666,7 @@ npx skills add sjzsdu/tongstock
 
       .cards-3 {
         display: grid;
-        /* 卡片里有 /api/selections/today、~/.tongstock/cache/tongstock.db 这类长标识符；
+        /* 卡片里有 select run、~/.tongstock/cache/tongstock.db 这类长标识符；
            裸 1fr 的轨道最小值是 min-content，会被它撑到比视口还宽。 */
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 20px;

@@ -36,7 +36,7 @@ make desktop    # 构建 ./tongstock-desktop（开发版，无签名/自动更�
 make check      # 格式、测试、架构门禁、迁移幂等
 
 ./tongstock --help
-./tongstock sync --code 000001
+./tongstock sync daily --codes 000001
 ./tongstock quote 000001
 ```
 
