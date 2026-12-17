@@ -18,7 +18,7 @@ const asset = (name, size = 10 * 1024 * 1024) => ({
   browser_download_url: `https://github.com/sjzsdu/tongstock/releases/download/t/${name}`,
 });
 
-const release = (tag_name, assets) => ({ tag_name, assets });
+const release = (tag_name, assets, extra = {}) => ({ tag_name, assets, ...extra });
 
 test('selectLatestRelease 取最高 v* tag，忽略 desktop-v* 与非 v 前缀', () => {
   const latest = selectLatestRelease([
@@ -31,7 +31,17 @@ test('selectLatestRelease 取最高 v* tag，忽略 desktop-v* 与非 v 前缀',
   assert.equal(latest.tag_name, 'v0.3.1');
 });
 
-test('selectLatestRelease 在没有 v* release 时返回 null', () => {
+test('selectLatestRelease 过滤 draft，只认已发布的 v* release', () => {
+  const latest = selectLatestRelease([
+    release('v0.4.0', [], { draft: true }), // 更高版本但是 draft，必须忽略
+    release('v0.3.1', []),
+    release('v0.3.0', [], { draft: true }),
+  ]);
+  assert.equal(latest.tag_name, 'v0.3.1');
+});
+
+test('selectLatestRelease 在没有已发布 v* release 时返回 null', () => {
+  assert.equal(selectLatestRelease([release('v0.4.0', [], { draft: true })]), null);
   assert.equal(selectLatestRelease([release('desktop-v0.4.0', [])]), null);
   assert.equal(selectLatestRelease([]), null);
 });

@@ -3,14 +3,15 @@
  * 构建期从 GitHub Releases 生成官网下载页数据：
  *   site/src/data/downloads.json
  *
- * 字段契约以 design/40-visual/site-download-refresh/mock-data.js 为准：
+ * 字段契约（snapshotDate / cli / desktop）由 buildManifest 与 emptyManifest
+ * 定义，下载页 src/pages/download.astro 按此渲染：
  *   { snapshotDate, cli:{tag,releaseUrl,assets[]},
  *     desktop:{tag,releaseUrl,available,assets[]} }
  * 拉取整体失败时写入带 error:true 的空清单并以 0 退出——站点构建绝不因
  * GitHub 暂时不可用而失败（下载页据此渲染「全部失败」态）。
  *
- * 单 tag（ADR-0001）：只读最新 v* release，忽略历史 desktop-v*；cli 与
- * desktop 共用同一 tag 与 Release 链接。
+ * 单 tag（ADR-0002）：只读最新「已发布」的 v* release，忽略 draft 与历史
+ * desktop-v*；cli 与 desktop 共用同一 tag 与 Release 链接。
  *
  * 用法：node scripts/gen-downloads.mjs [--check]
  *   --check  重新生成并与磁盘文件逐字节比对，用于幂等校验。
@@ -44,7 +45,7 @@ const rel = (p) => relative(ROOT, p);
 
 const todayUTC = () => new Date().toISOString().slice(0, 10);
 
-/** 字节数 → 带单位的展示值，与 mock-data.js 的 "9.8 MB" 口径一致。 */
+/** 字节数 → 带单位的展示值，统一保留一位小数（如 "9.8 MB"）。 */
 export function formatSize(bytes) {
   const n = Number(bytes);
   if (!Number.isFinite(n) || n < 0) return '—';
@@ -76,12 +77,13 @@ export function compareTags(a, b) {
 }
 
 /**
- * 从 release 列表里选最新的 v* release。
- * releases/latest 在本仓库不可用（历史产物全是 draft），所以走列表并按版本排序；
- * desktop-v* 与无 v 前缀的 tag 一律忽略（ADR-0001）。
+ * 从 release 列表里选最新「已发布」的 v* release。
+ * draft 的资产对未认证用户不可下载，且 releases/latest 对全 draft 仓库返回
+ * 404，所以必须过滤 draft 后按版本排序（ADR-0002）；desktop-v* 与无 v 前缀
+ * 的 tag 一律忽略。无候选时返回 null，由调用方写空清单。
  */
 export function selectLatestRelease(releases) {
-  const candidates = releases.filter((r) => /^v\d/.test(r.tag_name || ''));
+  const candidates = releases.filter((r) => !r.draft && /^v\d/.test(r.tag_name || ''));
   if (!candidates.length) return null;
   candidates.sort((a, b) => compareTags(b.tag_name, a.tag_name));
   return candidates[0];
