@@ -3,6 +3,8 @@ title: 安装
 description: CLI 二进制、MyGo 桌面端安装包、源码编译、Docker 四条安装路径，以及各自的依赖前提。
 ---
 
+预编译安装包见[官网下载页](/download/)。
+
 ## 前提
 
 源码构建需要：
