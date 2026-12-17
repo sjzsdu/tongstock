@@ -8,9 +8,12 @@ import (
 )
 
 func TestTransportLayersDoNotReachIntoRawTDXClient(t *testing.T) {
+	// The HTTP transport (pkg/server) was removed in WAN-418. The remaining
+	// transports are the CLI and the MyGo desktop app; both must go through
+	// the typed service boundary instead of reaching into *tdx.Client.
 	for _, directory := range []string{
 		filepath.Join("..", "..", "..", "cmd", "cli"),
-		filepath.Join("..", "..", "..", "pkg", "server"),
+		filepath.Join("..", "..", "..", "internal", "desktop"),
 	} {
 		entries, err := os.ReadDir(directory)
 		if err != nil {

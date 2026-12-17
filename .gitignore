@@ -3,18 +3,14 @@
 
 # Build outputs
 /tongstock
+/tongstock-desktop
 /bin/
 tongstock-cli
-tongstock-server
-tongstock-menubar
-/server
-pkg/web/dist
-pkg/site/dist
 tmp
+dist/
 
-# Web dependencies
-web/node_modules
-web/.vite
+# MyGo updater private key must never be committed
+mygo-update.key
 
 # Local AI/config state
 .tt/
@@ -37,15 +33,6 @@ sessions
 .freebuff
 /cli
 
-# Frontend build output (embedded copy lives in pkg/web/dist)
-web/dist/
-
-# Stray root-level node_modules (frontend deps belong to web/)
-/node_modules/
-
 # Local runtime state (manual exports, scratch data)
 /state/
-
-# GitHub Pages 组装产物（site/dist + web/dist 合并，由 site/scripts/assemble-pages.mjs 生成）
-/pages-dist/
 docs/acceptance-4th-2026-11-11

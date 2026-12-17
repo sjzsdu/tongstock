@@ -13,7 +13,7 @@ import (
 )
 
 // Resolver 把股票池的过滤器条件解析为真实股票代码列表。
-// 过滤语义与 web 端（web/src/hooks/useStockPool.ts applyFilter）保持一致：
+// 过滤语义与桌面端视图保持一致：
 // marketCap/price/turnoverRate/changePct 走数值比较，exchange 走字符串，
 // excludeST 排除 ST，volumeRatio/board 因本地库无对应字段而忽略。
 type Resolver struct {

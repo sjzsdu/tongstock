@@ -5,45 +5,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	yaml "gopkg.in/yaml.v3"
 )
 
-// 服务器配置的环境变量覆盖项（容器部署用）。优先级：env > config.yaml > 默认值。
-const (
-	// EnvServerPort 覆盖 Server.Port
-	EnvServerPort = "TONGSTOCK_SERVER_PORT"
-	// EnvServerBindAddress 覆盖 Server.BindAddress
-	EnvServerBindAddress = "TONGSTOCK_SERVER_BIND_ADDRESS"
-	// EnvServerAccessToken 覆盖 Server.AccessToken
-	EnvServerAccessToken = "TONGSTOCK_SERVER_ACCESS_TOKEN"
-)
-
-// Config 架构定义
+// Config 架构定义。TongStock 只有 CLI 与 MyGo 桌面端两种形态，不再有
+// HTTP 服务配置（server.port / bind_address / access_token 已移除）。
 type Config struct {
-	Server   ServerConfig   `yaml:"server"`
 	TDX      TDXConfig      `yaml:"tdx"`
 	Cache    CacheConfig    `yaml:"cache"`
 	Database DatabaseConfig `yaml:"database"`
 	Agent    AgentConfig    `yaml:"agent"`
-}
-
-// ServerConfig HTTP 服务器配置
-type ServerConfig struct {
-	// Port is the TCP port the server binds to.
-	Port int `yaml:"port"`
-	// BindAddress is the address the server listens on. Use "127.0.0.1"
-	// (default) for local-only access, or "0.0.0.0" for all interfaces.
-	// Binding to a non-loopback address requires AccessToken to be set.
-	BindAddress string `yaml:"bind_address"`
-	// AccessToken is a shared secret required for non-loopback access. When
-	// empty the server only accepts requests from the loopback interface
-	// (see BindAddress). When set, clients must send
-	// "Authorization: Bearer <token>" to access protected routes.
-	AccessToken string `yaml:"access_token"`
 }
 
 // TDXConfig 通达信相关配置
@@ -83,7 +57,7 @@ type AgentConfig struct {
 	// adapter default.
 	MaxTokens int `yaml:"max_tokens"`
 	// Streaming records the preferred response mode. It is a caller-side
-	// preference: the HTTP layer still streams when the client asks for it.
+	// preference: the adapter still streams when the caller asks for it.
 	Streaming bool `yaml:"streaming"`
 	// AgentPaths is an ordered, file-level replacement list. It does not merge
 	// with defaults when a configuration file supplies one or more paths.
@@ -92,8 +66,7 @@ type AgentConfig struct {
 	Session    string   `yaml:"session"`
 	// Defaults maps a usage scenario to the default agent ID. It is the
 	// single place where "which agent serves which scene" is declared;
-	// both the HTTP handlers and the web UI read it through
-	// /api/agent/state.
+	// both the CLI and the desktop UI read it from this section.
 	Defaults AgentScenarioDefaults `yaml:"defaults"`
 
 	// Agent and StockAgent are the legacy flat fields. They still load and
@@ -173,8 +146,8 @@ func (c AgentConfig) ParseTimeout() (time.Duration, error) {
 }
 
 // ExpandHome resolves a leading "~/" against the current user's home
-// directory. Server and CLI both run agent paths through it so a single
-// config.yaml value behaves identically in every entrypoint.
+// directory. Every entrypoint runs agent paths through it so a single
+// config.yaml value behaves identically in CLI and desktop.
 func ExpandHome(value string) string {
 	value = strings.TrimSpace(value)
 	if strings.HasPrefix(value, "~/") {
@@ -188,7 +161,6 @@ func ExpandHome(value string) string {
 // DefaultConfig 返回一个包含默认值的 Config 实例
 func DefaultConfig() *Config {
 	return &Config{
-		Server:   ServerConfig{Port: 8106, BindAddress: "127.0.0.1"},
 		TDX:      TDXConfig{Hosts: nil},
 		Cache:    CacheConfig{Backend: "sqlite", Dir: CacheDir()},
 		Database: DatabaseConfig{Driver: "sqlite3", DSN: DBPath()},
@@ -198,17 +170,7 @@ func DefaultConfig() *Config {
 func defaultConfigTemplate() string {
 	return `# TongStock 配置文件
 # 通达信股票数据工具配置
-
-# HTTP 服务配置
-server:
-  # 监听端口
-  port: 8106
-  # 监听地址，默认仅本机访问
-  # - 127.0.0.1: 仅本机 (安全默认值)
-  # - 0.0.0.0  所有网卡，此时必须配置 access_token
-  bind_address: 127.0.0.1
-  # 远程访问时需要的 Bearer Token。留空则仅允许本机访问
-  # access_token: "please-change-me"
+# TongStock 只有 CLI 与桌面端两种形态，不再提供 HTTP 服务。
 
 # 通达信服务器配置
 tdx:
@@ -231,7 +193,7 @@ database:
   # 连接字符串
   # dsn: ~/.tongstock/cache/tongstock.db
 
-# AI Agent 配置（可选；Server 与 CLI 共用同一段配置）
+# AI Agent 配置（可选；桌面端与 CLI 共用同一段配置）
 # 模型访问统一走 TongStock 自有的 OpenAI-compatible 适配层。
 # 旧字段 backend / home / config 已退役：仍配置它们会在启动时直接报错，
 # 字段对应关系见 README「Agent 配置迁移」。
@@ -246,7 +208,7 @@ database:
 #   # streaming: true       # 优先流式返回（客户端仍可选择非流式接口）
 #   # agent_paths: [~/.tongstock/agents]
 #   session: ""
-#   # 按场景声明默认角色（HTTP handler 和 Web UI 都从这里取）
+#   # 按场景声明默认角色（CLI 与桌面端都从这里取）
 #   defaults:
 #     chat: stock-analyst    # 通用对话：/agent 页、不带 agent 的 API 请求
 #     stock: stock-analyst   # 个股详情分析面板
@@ -258,7 +220,7 @@ database:
 }
 
 // Load 读取并合并配置，若无配置文件则写入默认模板并返回默认配置。
-// 合并优先级：环境变量 > config.yaml > 内置默认值。
+// 合并优先级：config.yaml > 内置默认值。
 func Load() (*Config, error) {
 	if err := EnsureHomeDir(); err != nil {
 		return nil, err
@@ -269,9 +231,7 @@ func Load() (*Config, error) {
 		if err := writeDefaultConfig(path); err != nil {
 			return nil, err
 		}
-		cfg := DefaultConfig()
-		applyEnvOverrides(cfg)
-		return cfg, nil
+		return DefaultConfig(), nil
 	} else if err != nil {
 		return nil, err
 	}
@@ -285,7 +245,7 @@ func Load() (*Config, error) {
 
 // parseConfig validates and merges one config.yaml payload. It is the single
 // place where retired agent fields are rejected, shared by Load and tests.
-// 合并优先级：环境变量 > config.yaml > 内置默认值。
+// 合并优先级：config.yaml > 内置默认值。
 func parseConfig(data []byte) (*Config, error) {
 	tmp := &Config{}
 	if err := yaml.Unmarshal(data, tmp); err != nil {
@@ -296,15 +256,6 @@ func parseConfig(data []byte) (*Config, error) {
 	}
 
 	merged := DefaultConfig()
-	if tmp.Server.Port != 0 {
-		merged.Server.Port = tmp.Server.Port
-	}
-	if tmp.Server.BindAddress != "" {
-		merged.Server.BindAddress = tmp.Server.BindAddress
-	}
-	if tmp.Server.AccessToken != "" {
-		merged.Server.AccessToken = tmp.Server.AccessToken
-	}
 	if len(tmp.TDX.Hosts) > 0 {
 		merged.TDX.Hosts = tmp.TDX.Hosts
 	}
@@ -368,25 +319,7 @@ func parseConfig(data []byte) (*Config, error) {
 		merged.Agent.StockAgent = tmp.Agent.StockAgent
 	}
 
-	applyEnvOverrides(merged)
 	return merged, nil
-}
-
-// applyEnvOverrides 用环境变量覆盖服务器配置，供容器部署通过 compose 的
-// environment/secret 注入端口、监听地址与 access_token，密钥无需落盘。
-// 仅覆盖实际设置了的变量；非法值（如非数字端口）保持原配置不变。
-func applyEnvOverrides(cfg *Config) {
-	if v := strings.TrimSpace(os.Getenv(EnvServerPort)); v != "" {
-		if port, err := strconv.Atoi(v); err == nil && port > 0 && port <= 65535 {
-			cfg.Server.Port = port
-		}
-	}
-	if v := strings.TrimSpace(os.Getenv(EnvServerBindAddress)); v != "" {
-		cfg.Server.BindAddress = v
-	}
-	if v := strings.TrimSpace(os.Getenv(EnvServerAccessToken)); v != "" {
-		cfg.Server.AccessToken = v
-	}
 }
 
 // Save 将 Config 写入配置文件

@@ -62,7 +62,7 @@ UI 上看到的“证据等级”就是这份 bundle 的状态，不是一个人
 
 上线不是终点。前向运行记录真实表现，监控对漂移、衰减、集中度打分并产出告警；告警必须显式 `ack` 与 `resolve`，不会“刷新一下自动消失”。
 
-相关端点：`/api/forward/*`、`/api/monitoring/*`，见[范式、监控与前向跟踪](/docs/api/paradigm-monitoring-forward/)。
+相关命令：`forward`、`method health`、`paradigm`；CLI 参数见[CLI 命令参考](/docs/usage/cli-reference/)。
 
 ## 一句话总结
 

@@ -133,7 +133,7 @@ func (r *runner) dependencyDirection() GateResult {
 		Passed: true,
 		Allowed: []string{
 			"internal/adapter/*: adapters may depend on storage/tdx",
-			"pkg/server: transport may depend on gin",
+			"internal/core: composition kernel wires storage/tdx via ports",
 		},
 	}
 	for pkg, forbidden := range forbiddenDomainImports {
@@ -319,12 +319,21 @@ func (r *runner) noMockNoRandomNoHardcoded() GateResult {
 func (r *runner) noDeadProductionCallers() GateResult {
 	res := GateResult{Name: "no-dead-production-callers", Passed: true}
 	whitelist := map[string]string{
-		"internal/ai_critic":            "wired via HTTP handlers + experiment tooling",
+		"internal/ai_critic":            "agent critic retained for CLI/desktop research tooling",
 		"internal/archguard":            "command-only entry, wired in cmd/cli",
-		"internal/adapter/paradigmrepo": "injected at composition root in serverapp",
+		"internal/adapter/paradigmrepo": "injected at the desktop background composition root",
 		"pkg/tdx/adjust":                "used by cmd/* through tdx.Service, indirectly via adjust.{ApplyForward|Split}",
 		"internal/llm":                  "stage-1 core abstraction (WAN-64); business wiring lands in the WAN-63 agentservice migration",
 		"internal/llm/openai":           "stage-2 provider adapter (WAN-65); business wiring lands in the WAN-63 agentservice migration",
+		// WAN-418 removed the HTTP transport, which was the only production
+		// caller of these retained domain services. They are kept deliberately
+		// for CLI/desktop features and must be wired or deleted in a follow-up.
+		"internal/ai_tools":         "agent toolset retained for CLI/desktop agent actions; HTTP caller removed in WAN-418",
+		"internal/monitoring":       "forward monitors retained for CLI quality tooling; HTTP caller removed in WAN-418",
+		"internal/paradigmspromote": "paradigm→method promotion retained for a future desktop view; HTTP caller removed in WAN-418",
+		"internal/onboarding":       "first-run wizard retained for a future desktop view; HTTP caller removed in WAN-418",
+		"internal/serviceproc":      "daemon PID helper retained for local tooling; the serve daemon was removed in WAN-418",
+		"pkg/history":               "query-history store retained for CLI/desktop history views; HTTP caller removed in WAN-418",
 	}
 	const prefix = "github.com/sjzsdu/tongstock/"
 	importedBy := map[string]bool{}

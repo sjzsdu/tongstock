@@ -60,10 +60,9 @@ const docsUrl = withBase(site.docsPath);
         <nav class="nav-links">
           <a href="#features">特性</a>
           <a href={docsUrl}>文档</a>
-          <a href={`${docsUrl}api/endpoints/`}>API</a>
           <a href={site.repoUrl} target="_blank" rel="noreferrer">GitHub</a>
         </nav>
-        <a class="btn btn-primary btn-sm" href={site.appUrl}>进入控制台</a>
+        <a class="btn btn-primary btn-sm" href={`${docsUrl}getting-started/install/`}>开始使用</a>
       </div>
     </header>
 
@@ -72,24 +71,23 @@ const docsUrl = withBase(site.docsPath);
       <section class="hero">
         <div class="wrap hero-inner">
           <div class="hero-copy">
-            <p class="eyebrow">自托管 · MIT · Go + React</p>
+            <p class="eyebrow">本地优先 · MIT · Go + MyGo</p>
             <h1>{site.tagline}</h1>
             <p class="lede">
               AI 提出投资规律，确定性引擎用真实 A 股数据编译、冻结、回测并审查证据。
               <strong>证据不足时，系统拒绝推荐。</strong>
             </p>
             <div class="cta-row">
-              <a class="btn btn-primary" href={site.appUrl}>进入控制台</a>
-              <a class="btn btn-ghost" href={`${docsUrl}getting-started/install/`}>十分钟跑起来</a>
+              <a class="btn btn-primary" href={`${docsUrl}getting-started/install/`}>十分钟跑起来</a>
+              <a class="btn btn-ghost" href={site.repoUrl} target="_blank" rel="noreferrer">查看源码</a>
             </div>
-            <p class="cta-note">{site.appUrlNote}</p>
+            <p class="cta-note">CLI + MyGo 原生桌面端，无 HTTP 服务、无需账号。</p>
           </div>
 
           <div class="hero-term" aria-label="终端示例">
             <div class="term-bar"><span></span><span></span><span></span><em>bash</em></div>
             <pre><code><span class="d">$</span> make cli
-<span class="d">$</span> ./tongstock serve
-  <span class="m">监听 http://127.0.0.1:8106</span>
+<span class="d">$</span> ./tongstock sync --code 000001
 
 <span class="d">$</span> ./tongstock quote 000001
   <span class="m">000001 平安银行</span>
@@ -128,19 +126,19 @@ const docsUrl = withBase(site.docsPath);
               <div class="card-icon">◆</div>
               <h3>决策，不是数据</h3>
               <p>今日候选不只有代码和价格，还有真实数据日期、方法证据等级、买入窗口、仓位上限与退出计划。没有方法通过门槛时，榜单就是空的。</p>
-              <p class="card-meta">对应 <code>/api/dashboard/today</code>、<code>/api/selections/today</code></p>
+              <p class="card-meta">对应桌面端「今日决策」与 <code>select run</code>、<code>select list</code></p>
             </article>
             <article class="card">
               <div class="card-icon">◇</div>
               <h3>方法可审计</h3>
               <p>一句话规则被编译成稳定结构并哈希版本化，在冻结的真实数据上回测，再由前向监控跟踪衰减。停牌或 T+1 时不会假装已经成交。</p>
-              <p class="card-meta">对应 <code>method compile</code>、<code>/api/forward/*</code>、<code>/api/monitoring/*</code></p>
+              <p class="card-meta">对应 <code>method compile</code>、<code>select run</code>、<code>position decide</code></p>
             </article>
             <article class="card">
               <div class="card-icon">▣</div>
               <h3>数据留在你自己的机器上</h3>
-              <p>TDX 行情写入本地 SQLite 单库，数据、缓存与同步水位同库管理。默认只监听回环地址，要从别的机器访问必须显式配令牌，否则服务拒绝启动。</p>
-              <p class="card-meta">对应 <code>~/.tongstock/cache/tongstock.db</code>、<code>server.access_token</code></p>
+              <p>TDX 行情写入本地 SQLite 单库，数据、缓存与同步水位同库管理。CLI 与桌面端共用同一份文件，没有云端依赖、没有访问令牌。</p>
+              <p class="card-meta">对应 <code>~/.tongstock/cache/tongstock.db</code></p>
             </article>
           </div>
         </div>
@@ -150,11 +148,11 @@ const docsUrl = withBase(site.docsPath);
       <section class="section section-alt">
         <div class="wrap">
           <h2 class="section-title">三种用同一个引擎的方式</h2>
-          <p class="section-sub">同一个 DB-first 数据服务，被 CLI、HTTP API 和 AI 助手共用。</p>
+          <p class="section-sub">同一个 DB-first 数据服务与内核，被 CLI、MyGo 桌面端和 AI 助手共用。</p>
           <div class="tabs" data-tabs>
             <div class="tab-bar" role="tablist">
               <button class="tab is-active" role="tab" data-tab="cli" aria-selected="true">CLI</button>
-              <button class="tab" role="tab" data-tab="http" aria-selected="false">HTTP API</button>
+              <button class="tab" role="tab" data-tab="desktop" aria-selected="false">桌面端</button>
               <button class="tab" role="tab" data-tab="skill" aria-selected="false">AI 助手</button>
             </div>
 
@@ -170,16 +168,13 @@ const docsUrl = withBase(site.docsPath);
 ./tongstock block show --code 600519</code></pre>
             </div>
 
-            <div class="tab-panel" data-panel="http">
-              <pre><code><span class="c"># 服务默认只监听 127.0.0.1:8106</span>
-curl "http://localhost:8106/api/quote?code=000001"
+            <div class="tab-panel" data-panel="desktop">
+              <pre><code><span class="c"># 从 Release 安装原生桌面端，无 webview、无端口</span>
+open TongStock.app
 
-<span class="c"># 非本机访问必须带令牌，且服务端要配 access_token</span>
-curl -H "Authorization: Bearer $TONGSTOCK_ACCESS_TOKEN" \
-  "http://server-host:8106/api/kline?code=000001&type=day"
-
-<span class="c"># 契约与路由由测试双向比对，唯一事实源是 api/openapi.json</span>
-curl "http://localhost:8106/api/methods"</code></pre>
+<span class="c"># 菜单进入：今日决策 / 个股详情 / 持仓卖出</span>
+<span class="c"># 长任务（同步、自动研究）共用内核 TaskRunner，可取消</span>
+<span class="c"># 与 CLI 同时运行时通过文件锁串行化写操作</span></code></pre>
             </div>
 
             <div class="tab-panel" data-panel="skill">
@@ -212,19 +207,14 @@ npx skills add sjzsdu/tongstock
               <span class="mx-desc">MA / MACD / KDJ / BOLL / RSI / 量比，参数可覆盖</span>
             </div>
             <div class="mx">
-              <span class="mx-num">{stats.apiPaths}</span>
-              <span class="mx-label">条 API 路径</span>
-              <span class="mx-desc">共 {stats.httpOperations} 个方法端点，契约落在 <code>api/openapi.json</code></span>
-            </div>
-            <div class="mx">
               <span class="mx-num">{stats.cliTopLevel}</span>
               <span class="mx-label">个 CLI 顶层命令</span>
               <span class="mx-desc">行情查询、指标、筛选、方法与决策流水线</span>
             </div>
             <div class="mx">
-              <span class="mx-num">{stats.webPages}</span>
-              <span class="mx-label">个 Web 页面</span>
-              <span class="mx-desc">今日决策、选股方法、持仓卖出、个股详情等</span>
+              <span class="mx-num">3</span>
+              <span class="mx-label">端交付形态</span>
+              <span class="mx-desc">本地 CLI、macOS / Windows / Linux 原生桌面端</span>
             </div>
             <div class="mx">
               <span class="mx-num">{stats.newsSources}</span>
@@ -250,8 +240,8 @@ npx skills add sjzsdu/tongstock
               decoding="async"
             />
             <figcaption>
-              个股详情（<code>/stock/:code</code>）的上半屏：个股行情概览与 K 线、技术指标区。
-              截图取自本地 <code>./tongstock serve</code> 实例，数据来自通达信行情服务器。
+              个股详情窗口的行情概览与 K 线、技术指标区。
+              截图取自 MyGo 原生桌面端，数据来自通达信行情服务器。
             </figcaption>
           </figure>
         </div>
@@ -272,7 +262,7 @@ npx skills add sjzsdu/tongstock
             </article>
             <article class="card plain">
               <h3>要自托管的团队</h3>
-              <p>一个二进制加一个 SQLite 文件就是全部依赖；Docker 镜像已发布，反向代理与令牌有明确约束。</p>
+              <p>一个 CLI 二进制（或桌面安装包）加一个 SQLite 文件就是全部依赖；Docker 镜像仅用于批处理任务。</p>
             </article>
           </div>
         </div>
@@ -286,9 +276,8 @@ npx skills add sjzsdu/tongstock
           <ul class="trust">
             <li><strong>MIT 许可</strong><span>代码、文档、Skills 定义都在同一个仓库里。</span></li>
             <li><strong>无云依赖</strong><span>不需要注册账号，不需要 API key 就能查行情；数据落在本地 SQLite。</span></li>
-            <li><strong>统一质量门禁</strong><span><code>make check</code> 串联格式基线、单元测试、竞态检测、架构检查、迁移幂等、前端 lint/typecheck/契约校验/构建。</span></li>
-            <li><strong>契约双向比对</strong><span>Go 侧测试比对实际 Gin 路由与 OpenAPI，前端校验生成的 DTO 没有漂移。</span></li>
-            <li><strong>一条命令起服务</strong><span><code>make cli</code> 后 <code>./tongstock serve</code>，或者拉 Docker 镜像。</span></li>
+            <li><strong>统一质量门禁</strong><span><code>make check</code> 串联格式基线、单元测试、竞态检测、架构检查与迁移幂等。</span></li>
+            <li><strong>CLI + 桌面端</strong><span><code>make cli</code> 得二进制，<code>make desktop</code> 得原生应用；发布用安装包由 CI 生成。</span></li>
           </ul>
         </div>
       </section>
@@ -297,16 +286,15 @@ npx skills add sjzsdu/tongstock
       <section class="final">
         <div class="wrap final-inner">
           <h2>先在本地把它跑起来，再决定要不要信它。</h2>
-          <p>默认只监听回环地址，不需要账号，数据不出机器。</p>
+          <p>不需要账号，不需要服务端口，数据不出机器。</p>
           <div class="cta-row center">
             <a class="btn btn-primary" href={`${docsUrl}getting-started/install/`}>查看安装步骤</a>
-            <a class="btn btn-ghost" href={site.appUrl}>进入控制台</a>
           </div>
           <div class="copy-line">
-            <code id="cmd">{site.localCommand}</code>
+            <code id="cmd">make cli</code>
             <button class="copy" data-copy="#cmd" aria-label="复制命令">复制</button>
           </div>
-          <p class="cta-note">{site.appUrlNote}</p>
+          <p class="cta-note">生成 <code>./tongstock</code> 后运行 <code>./tongstock --help</code>。</p>
         </div>
       </section>
     </main>
@@ -320,7 +308,7 @@ npx skills add sjzsdu/tongstock
         </div>
         <div class="footer-links">
           <a href={docsUrl}>文档</a>
-          <a href={`${docsUrl}api/endpoints/`}>API 端点</a>
+          <a href={`${docsUrl}usage/cli-reference/`}>CLI 参考</a>
           <a href={site.repoUrl} target="_blank" rel="noreferrer">GitHub</a>
           <a href={site.releasesUrl} target="_blank" rel="noreferrer">Release</a>
           <a href={site.dockerHubUrl} target="_blank" rel="noreferrer">Docker Hub</a>
@@ -678,7 +666,7 @@ npx skills add sjzsdu/tongstock
 
       .cards-3 {
         display: grid;
-        /* 卡片里有 /api/selections/today、~/.tongstock/cache/tongstock.db 这类长标识符；
+        /* 卡片里有 select run、~/.tongstock/cache/tongstock.db 这类长标识符；
            裸 1fr 的轨道最小值是 min-content，会被它撑到比视口还宽。 */
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 20px;

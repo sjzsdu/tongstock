@@ -56,9 +56,9 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${
   <g transform="translate(80, 540)">
     <rect width="230" height="52" rx="10" fill="#2f6fed"/>
     <text x="115" y="34" text-anchor="middle" font-family="PingFang SC, Hiragino Sans GB, sans-serif"
-          font-size="22" font-weight="600" fill="#ffffff">进入控制台</text>
+          font-size="22" font-weight="600" fill="#ffffff">查看文档</text>
     <text x="262" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
-          font-size="22" fill="#7fa8f0">./tongstock serve</text>
+          font-size="22" fill="#7fa8f0">make cli</text>
   </g>
 
   <text x="1120" y="576" text-anchor="end" font-family="PingFang SC, Hiragino Sans GB, sans-serif"

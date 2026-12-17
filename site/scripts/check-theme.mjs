@@ -550,7 +550,7 @@ const BROWSER_CANDIDATES = [
 const RENDER_PAGES = [
   { path: '/', label: '落地页', themes: [null] },
   { path: '/docs/getting-started/overview/', label: '文档页', themes: ['dark', 'light'] },
-  { path: '/docs/api/endpoints/', label: '文档页（端点参考）', themes: ['dark', 'light'] },
+  { path: '/docs/usage/cli-reference/', label: '文档页（CLI 参考）', themes: ['dark', 'light'] },
 ];
 const RENDER_WIDTHS = [1440, 1024, 390];
 

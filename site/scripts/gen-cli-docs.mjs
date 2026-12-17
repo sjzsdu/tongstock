@@ -60,7 +60,7 @@ function resolveBinary() {
   fail(
     [
       '找不到 tongstock 二进制，无法生成 CLI 参考。',
-      '先构建：make cli（会连带构建 Web 并嵌入 pkg/web/dist），',
+      '先构建：make cli，',
       '或用 TONGSTOCK_BIN=/path/to/tongstock 指定已有二进制。',
     ].join('\n'),
   );
@@ -302,7 +302,7 @@ function anchorOf(label) {
 
 function readGenerated() {
   if (!existsSync(OUT_DATA)) {
-    fail('缺少 site/src/data/generated.json，先跑 node scripts/gen-api-docs.mjs');
+    fail('缺少 site/src/data/generated.json');
   }
   try {
     return JSON.parse(readFileSync(OUT_DATA, 'utf8'));

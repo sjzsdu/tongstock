@@ -291,9 +291,12 @@ func SellQueueView(svc DataService) func() {
 					line(func() string { return queue.Get().Note }).Style(labelStyle)
 					line(func() string {
 						q := queue.Get()
+						created := "未知"
+						if !q.CreatedAt.IsZero() {
+							created = q.CreatedAt.Format(dateLayout)
+						}
 						return fmt.Sprintf("决策运行 %s · %s · 快照 %s · 特征 %s · %s",
-							q.ID, q.RunHash, q.SnapshotDate, q.FeatureSnapshotID,
-							q.CreatedAt.Format(dateLayout))
+							q.ID, q.RunHash, q.SnapshotDate, q.FeatureSnapshotID, created)
 					}).Style(labelStyle)
 					line(func() string {
 						q := queue.Get()

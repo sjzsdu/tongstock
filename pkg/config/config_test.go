@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -112,15 +113,27 @@ func TestParseConfigRejectsInvalidTimeout(t *testing.T) {
 // Empty agent/session/model must keep parsing and stay empty so the service
 // layer applies its defaults; an absent agent section is not an error.
 func TestParseConfigAllowsEmptyAgentDefaults(t *testing.T) {
-	cfg, err := parseConfig([]byte("server:\n  port: 8200\n"))
+	cfg, err := parseConfig([]byte("tdx:\n  hosts: [127.0.0.1:7709]\n"))
 	if err != nil {
 		t.Fatalf("parseConfig: %v", err)
 	}
 	if cfg.Agent.Enabled || cfg.Agent.Model != "" || cfg.Agent.Session != "" || cfg.Agent.BaseURL != "" {
 		t.Fatalf("agent = %+v, want zero values from an absent section", cfg.Agent)
 	}
-	if cfg.Server.Port != 8200 {
-		t.Fatalf("server.port = %d, want 8200", cfg.Server.Port)
+	if len(cfg.TDX.Hosts) != 1 || cfg.TDX.Hosts[0] != "127.0.0.1:7709" {
+		t.Fatalf("tdx.hosts = %#v, want parsed hosts", cfg.TDX.Hosts)
+	}
+}
+
+// The retired HTTP server settings are gone: a config.yaml that still carries
+// them must not resurrect a port/token in the loaded config.
+func TestParseConfigIgnoresRetiredServerSettings(t *testing.T) {
+	cfg, err := parseConfig([]byte("server:\n  port: 8200\n  bind_address: 0.0.0.0\n  access_token: secret\n"))
+	if err != nil {
+		t.Fatalf("parseConfig: %v", err)
+	}
+	if _, ok := reflect.TypeOf(*cfg).FieldByName("Server"); ok {
+		t.Fatal("Config must not carry a Server section after the HTTP transport was removed")
 	}
 }
 
@@ -141,72 +154,5 @@ func TestDefaultConfigTemplateIsValidYAML(t *testing.T) {
 	var cfg Config
 	if err := yaml.Unmarshal([]byte(defaultConfigTemplate()), &cfg); err != nil {
 		t.Fatalf("default config template is invalid: %v", err)
-	}
-}
-
-func TestApplyEnvOverrides(t *testing.T) {
-	t.Setenv(EnvServerPort, "9999")
-	t.Setenv(EnvServerBindAddress, "0.0.0.0")
-	t.Setenv(EnvServerAccessToken, "test123")
-
-	cfg := DefaultConfig()
-	// 模拟 config.yaml 里已有的值：env 优先级更高，必须覆盖
-	cfg.Server.Port = 8106
-	cfg.Server.BindAddress = "127.0.0.1"
-	cfg.Server.AccessToken = "from-yaml"
-	applyEnvOverrides(cfg)
-
-	if cfg.Server.Port != 9999 {
-		t.Errorf("Port = %d, want 9999 (env override)", cfg.Server.Port)
-	}
-	if cfg.Server.BindAddress != "0.0.0.0" {
-		t.Errorf("BindAddress = %q, want %q (env override)", cfg.Server.BindAddress, "0.0.0.0")
-	}
-	if cfg.Server.AccessToken != "test123" {
-		t.Errorf("AccessToken = %q, want %q (env beats yaml)", cfg.Server.AccessToken, "test123")
-	}
-}
-
-func TestApplyEnvOverridesNoEnvKeepsConfig(t *testing.T) {
-	// 确保没有相关环境变量时不改动配置（防止继承自 shell 的同名变量干扰断言）
-	t.Setenv(EnvServerPort, "")
-	t.Setenv(EnvServerBindAddress, "")
-	t.Setenv(EnvServerAccessToken, "")
-
-	cfg := DefaultConfig()
-	cfg.Server.Port = 8200
-	cfg.Server.BindAddress = "127.0.0.1"
-	cfg.Server.AccessToken = "keep"
-	applyEnvOverrides(cfg)
-
-	if cfg.Server.Port != 8200 || cfg.Server.BindAddress != "127.0.0.1" || cfg.Server.AccessToken != "keep" {
-		t.Fatalf("empty env must not override: got %+v", cfg.Server)
-	}
-}
-
-func TestApplyEnvOverridesInvalidPortIgnored(t *testing.T) {
-	t.Setenv(EnvServerPort, "not-a-number")
-
-	cfg := DefaultConfig()
-	cfg.Server.Port = 8106
-	applyEnvOverrides(cfg)
-
-	if cfg.Server.Port != 8106 {
-		t.Errorf("invalid port must be ignored, got %d", cfg.Server.Port)
-	}
-}
-
-func TestApplyEnvOverridesPartial(t *testing.T) {
-	// 只设置 token 一项，其余字段不动 —— 对应 compose 只注入密钥的场景
-	t.Setenv(EnvServerAccessToken, "only-token")
-
-	cfg := DefaultConfig()
-	applyEnvOverrides(cfg)
-
-	if cfg.Server.AccessToken != "only-token" {
-		t.Errorf("AccessToken = %q, want %q", cfg.Server.AccessToken, "only-token")
-	}
-	if cfg.Server.Port != 8106 || cfg.Server.BindAddress != "127.0.0.1" {
-		t.Errorf("unrelated fields must keep defaults: got %+v", cfg.Server)
 	}
 }

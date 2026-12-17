@@ -6,7 +6,7 @@ description: 由 tongstock --help 实跑输出生成的命令与参数表，请�
 本页由 `site/scripts/gen-cli-docs.mjs` 调用二进制自身的 `--help` 生成，**不要手工编辑**。
 参数的事实源永远是二进制：任何一处不一致，都以 `tongstock <cmd> --help` 的输出为准。
 
-- 顶层命令：**29** 个（已省略 cobra 自动生成的 `completion` 与 `help`）
+- 顶层命令：**28** 个（已省略 cobra 自动生成的 `completion` 与 `help`）
 - 每个命令都有的 `-h, --help` 已省略，不重复列出
 - 想给 AI 助手用，见 [AI 助手集成](/docs/usage/skills/)；想看决策流水线怎么串，见 [决策流水线](/docs/usage/decision-pipeline/)。
 
@@ -45,7 +45,6 @@ description: 由 tongstock --help 实跑输出生成的命令与参数表，请�
 | [`tongstock reconcile`](#tongstock-reconcile) | 对账诊断命令（旁路，不写入正式结果） |
 | [`tongstock screen`](#tongstock-screen) | 批量筛选股票信号 |
 | [`tongstock select`](#tongstock-select) | 在冻结真实数据上生成可审计的每日买入候选 |
-| [`tongstock serve`](#tongstock-serve) | 启动、停止、查看状态或重启 TongStock HTTP 服务。不带子命令时默认以前台模式运行。旧命令名 server 仍可作为别名使用。 |
 | [`tongstock stockinfo`](#tongstock-stockinfo) | 获取指定股票的基础信息，包括价格、市值、财务指标等。 |
 | [`tongstock sync`](#tongstock-sync) | 同步本地行情数据 |
 | [`tongstock topic`](#tongstock-topic) | 从各大新闻站点抓取指定日期的全局资讯，聚合出当日被新闻提及最多的热门股票。 |
@@ -1059,78 +1058,6 @@ tongstock select run [market_snapshot_id] [flags]
 
 ```bash
 tongstock select show <run_id> [flags]
-```
-
-**Flags**
-
-该命令没有自己的 flag。
-
-## `tongstock serve`
-
-启动、停止、查看状态或重启 TongStock HTTP 服务。不带子命令时默认以前台模式运行。旧命令名 server 仍可作为别名使用。
-
-```bash
-tongstock serve [flags]
-tongstock serve [command]
-```
-
-**Flags**
-
-| Flag | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `--daemon` | bool | — | 以后台模式运行 |
-
-**子命令**
-
-| 子命令 | 作用 |
-| --- | --- |
-| [`tongstock serve restart`](#tongstock-serve-restart) | 停止并重新启动 TongStock 服务。 |
-| [`tongstock serve start`](#tongstock-serve-start) | 在后台启动 TongStock HTTP 服务，自动写入 PID 文件以便后续管理。 |
-| [`tongstock serve status`](#tongstock-serve-status) | 显示 TongStock 服务的运行状态、PID 和端口信息。 |
-| [`tongstock serve stop`](#tongstock-serve-stop) | 优雅停止正在运行的 TongStock 服务（先 SIGTERM，超时后 SIGKILL）。 |
-
-## `tongstock serve restart`
-
-停止并重新启动 TongStock 服务。
-
-```bash
-tongstock serve restart [flags]
-```
-
-**Flags**
-
-该命令没有自己的 flag。
-
-## `tongstock serve start`
-
-在后台启动 TongStock HTTP 服务，自动写入 PID 文件以便后续管理。
-
-```bash
-tongstock serve start [flags]
-```
-
-**Flags**
-
-该命令没有自己的 flag。
-
-## `tongstock serve status`
-
-显示 TongStock 服务的运行状态、PID 和端口信息。
-
-```bash
-tongstock serve status [flags]
-```
-
-**Flags**
-
-该命令没有自己的 flag。
-
-## `tongstock serve stop`
-
-优雅停止正在运行的 TongStock 服务（先 SIGTERM，超时后 SIGKILL）。
-
-```bash
-tongstock serve stop [flags]
 ```
 
 **Flags**

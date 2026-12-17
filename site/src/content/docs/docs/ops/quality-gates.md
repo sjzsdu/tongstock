@@ -11,7 +11,7 @@ description: make check 每一步在验什么，以及为什么还有一道需�
 make check
 ```
 
-依次执行六个目标，**任何一个失败都会让整条命令失败**（不存在“警告继续”）：
+依次执行四个目标，**任何一个失败都会让整条命令失败**（不存在“警告继续”）：
 
 | 目标 | 在验什么 |
 | --- | --- |
@@ -19,8 +19,8 @@ make check
 | `go-check` | `go test ./...`，并在真正涉及并发的包上跑 `-race` |
 | `go-arch-check` | 架构静态门禁（见下） |
 | `go-migration-check` | SQLite 迁移的幂等性与 schema 兼容性 |
-| `web-check` | 前端 lint、`tsc` 类型检查、`api:check` 契约校验、vitest |
-| `web-build-check` | 生产构建，专门抓“类型能过但打包失败”的情况（例如仅类型导入） |
+
+WAN-418 删除 Web/HTTP 传输层后，原先的 `web-check` / `web-build-check` 与 API 契约双向比对已移除；`site/` 的构建与自检独立运行，不进入本门禁。
 
 ## 架构门禁在查什么
 
@@ -38,14 +38,9 @@ go run ./cmd/cli arch check --root .
 
 最后一条最值得说：**生产路径里出现 mock 或随机数会直接让门禁失败**，这是“不许在真数据上造假结论”的工程化保障。
 
-## 契约门禁
+## CLI 参数门禁
 
-HTTP 契约不是文档，是测试对象：
-
-- Go 侧的契约测试**双向比对**实际 Gin 路由与 `api/openapi.json`：加了路由没写契约、或契约里有不存在的路由，都会失败；
-- 前端 `api:check` 校验从契约生成的 DTO / 操作表没有漂移——手改了生成代码会被抓出来。
-
-所以本站的[端点参考](/docs/api/endpoints/)可以直接从 `api/openapi.json` 生成而不担心失真。
+CLI 参数表由二进制 `--help` 实跑生成，本站的 [CLI 参考](/docs/usage/cli-reference/) 与二进制保持一致；`pnpm gen:check` 会比对生成结果，防止“代码改了但文档没跟上”。
 
 ## `make quality-check` —— 需要真实数据的门禁
 
@@ -78,9 +73,10 @@ make quality-check
 
 ```bash
 cd site
-pnpm gen:check      # 端点表与 CLI 参考是否与仓库现状一致
-pnpm check:links    # 站内死链 + 文档里引用的 /api 路径是否真的存在
+pnpm gen:check      # CLI 参考是否与仓库现状一致
+pnpm check:links    # 站内死链自检
 pnpm build
+pnpm check:theme    # 主题 / 对比度 / 布局自检
 ```
 
 `site/` 不参与 `make check`，避免官网工具链影响仓库主门禁；它在自己的 CI 步骤里按路径过滤运行。

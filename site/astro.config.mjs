@@ -85,27 +85,11 @@ export default defineConfig({
         {
           label: '使用方式',
           items: [
-            { label: 'Web UI 指南', slug: 'docs/usage/web-ui' },
             { label: 'CLI 指南', slug: 'docs/usage/cli' },
             { label: 'CLI 命令与参数参考', slug: 'docs/usage/cli-reference' },
             { label: '决策流水线', slug: 'docs/usage/decision-pipeline' },
             { label: '一致性模式', slug: 'docs/usage/consistency' },
             { label: 'AI 助手集成（Skills）', slug: 'docs/usage/skills' },
-          ],
-        },
-        {
-          label: 'HTTP API',
-          items: [
-            { label: '认证与安全', slug: 'docs/api/auth' },
-            { label: '端点参考', slug: 'docs/api/endpoints' },
-            { label: '行情与基础数据', slug: 'docs/api/market-data' },
-            { label: 'K 线、分时与分笔', slug: 'docs/api/kline-minute-trade' },
-            { label: '指标与信号筛选', slug: 'docs/api/indicator-screen' },
-            { label: '财务、公司与板块', slug: 'docs/api/finance-company-block' },
-            { label: '方法与选股', slug: 'docs/api/methods-selections' },
-            { label: '范式、监控与前向跟踪', slug: 'docs/api/paradigm-monitoring-forward' },
-            { label: '持仓决策', slug: 'docs/api/position-decisions' },
-            { label: '资讯', slug: 'docs/api/news' },
           ],
         },
         {
@@ -119,10 +103,9 @@ export default defineConfig({
           ],
         },
         {
-          label: '运维与部署',
+          label: '运维与发布',
           items: [
-            { label: 'Docker 部署', slug: 'docs/ops/deploy' },
-            { label: '远程访问与令牌', slug: 'docs/ops/remote-access' },
+            { label: '发布与数据目录', slug: 'docs/ops/deploy' },
             { label: '质量门禁', slug: 'docs/ops/quality-gates' },
           ],
         },
