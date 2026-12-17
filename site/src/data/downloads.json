@@ -1,0 +1,43 @@
+{
+  "snapshotDate": "2026-12-17",
+  "cli": {
+    "tag": "v0.1.8",
+    "releaseUrl": "https://github.com/sjzsdu/tongstock/releases/tag/v0.1.8",
+    "assets": [
+      {
+        "os": "Linux (x86_64)",
+        "goosarch": "linux-amd64",
+        "file": "tongstock-cli-v0.1.8-linux-amd64",
+        "size": "13.8 MB",
+        "url": "https://github.com/sjzsdu/tongstock/releases/download/v0.1.8/tongstock-cli-v0.1.8-linux-amd64"
+      },
+      {
+        "os": "Linux (ARM64)",
+        "goosarch": "linux-arm64",
+        "file": "tongstock-cli-v0.1.8-linux-arm64",
+        "size": "13.8 MB",
+        "url": "https://github.com/sjzsdu/tongstock/releases/download/v0.1.8/tongstock-cli-v0.1.8-linux-arm64"
+      },
+      {
+        "os": "macOS (Apple Silicon)",
+        "goosarch": "darwin-arm64",
+        "file": "tongstock-cli-v0.1.8-darwin-arm64",
+        "size": "13.2 MB",
+        "url": "https://github.com/sjzsdu/tongstock/releases/download/v0.1.8/tongstock-cli-v0.1.8-darwin-arm64"
+      },
+      {
+        "os": "Windows (x86_64)",
+        "goosarch": "windows-amd64",
+        "file": "tongstock-cli-v0.1.8-windows-amd64.exe",
+        "size": "24.2 MB",
+        "url": "https://github.com/sjzsdu/tongstock/releases/download/v0.1.8/tongstock-cli-v0.1.8-windows-amd64.exe"
+      }
+    ]
+  },
+  "desktop": {
+    "tag": "v0.1.8",
+    "releaseUrl": "https://github.com/sjzsdu/tongstock/releases/tag/v0.1.8",
+    "available": false,
+    "assets": []
+  }
+}
