@@ -75,12 +75,22 @@ const platforms = [
 ];
 const assetFor = (os: string) => data.desktop.assets.find((a) => a.os === os);
 
-/** 解包命令取一个真实的 cli 资产文件名；没有 tar.gz（如纯 Windows 包）时退回源码路径。 */
-const tarball = data.cli.assets.find((a) => /\.tar\.gz$/i.test(a.file)) ?? data.cli.assets[0];
+/** 源码编译兜底命令。 */
+const sourceCmd = `git clone ${site.repoUrl}.git && cd tongstock && make cli`;
+
+/**
+ * 安装命令按资产形态分支，绝不把非归档资产套进 tar -xzf：
+ *  - .tar.gz → 解包后安装（release.yml 的打包目录内是 tongstock 二进制）
+ *  - 无扩展名的裸二进制 → chmod + install 到 ~/.local/bin/tongstock
+ *  - .zip / .exe 等 → 没有可用的 tar/chmod 路径，退回源码编译
+ */
+const tarball = data.cli.assets.find((a) => /\.tar\.gz$/i.test(a.file));
+const bareBinary = data.cli.assets.find((a) => !/\.[A-Za-z0-9]+$/.test(a.file));
 const installCmd = tarball
   ? `tar -xzf ${tarball.file} && install -m 755 ${tarball.file.replace(/\.tar\.gz$/i, '')}/tongstock ~/.local/bin/`
-  : `git clone ${site.repoUrl}.git && cd tongstock && make cli`;
-const sourceCmd = `git clone ${site.repoUrl}.git && cd tongstock && make cli`;
+  : bareBinary
+    ? `chmod +x ${bareBinary.file} && install -m 755 ${bareBinary.file} ~/.local/bin/tongstock`
+    : sourceCmd;
 ---
 
 <!doctype html>
