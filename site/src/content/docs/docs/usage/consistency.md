@@ -1,6 +1,6 @@
 ---
 title: 一致性模式
-description: require_fresh / allow_stale / cache_only / refresh 四档语义，以及在 CLI 和 HTTP 里怎么用。
+description: require_fresh / allow_stale / cache_only / refresh 四档语义，以及在 CLI 里怎么用。
 ---
 
 TongStock 的读取路径是 DB-first：先看本地 SQLite 里的数据与同步水位，结合当前日期、交易时段和交易日历判断新鲜度；缺什么就从 TDX 同步那部分，在事务里同时写入业务数据和水位，然后再从数据库读出来返回。
@@ -9,21 +9,16 @@ TongStock 的读取路径是 DB-first：先看本地 SQLite 里的数据与同�
 
 ## 四档语义
 
-| 模式 | CLI | HTTP 参数 | 行为 |
-| --- | --- | --- | --- |
-| 要求新鲜 | `--consistency=require_fresh`（默认） | `consistency=require_fresh` | 必要时同步；同步失败返回错误，不拿旧数据糊过去 |
-| 允许陈旧 | `--consistency=allow_stale` | `consistency=allow_stale` | 同步失败时允许返回数据库里的旧数据 |
-| 只读本地 | `--consistency=cache_only` | `consistency=cache_only` | 完全不连接 TDX，只读数据库；缺数据即报错 |
-| 强制刷新 | `--refresh` | `refresh=true` | 先从 TDX 刷新，再回读数据库 |
+| 模式 | CLI | 行为 |
+| --- | --- | --- |
+| 要求新鲜 | `--consistency=require_fresh`（默认） | 必要时同步；同步失败返回错误，不拿旧数据糊过去 |
+| 允许陈旧 | `--consistency=allow_stale` | 同步失败时允许返回数据库里的旧数据 |
+| 只读本地 | `--consistency=cache_only` | 完全不连接 TDX，只读数据库；缺数据即报错 |
+| 强制刷新 | `--refresh` | 先从 TDX 刷新，再回读数据库 |
 
 ```bash
 ./tongstock quote 000001 --consistency=cache_only
 ./tongstock indicator --code 000001 --type day --refresh
-```
-
-```bash
-curl "http://localhost:8106/api/quote?code=000001&consistency=allow_stale"
-curl "http://localhost:8106/api/kline?code=000001&type=day&refresh=true"
 ```
 
 ## 组合约束
@@ -39,7 +34,7 @@ curl "http://localhost:8106/api/kline?code=000001&type=day&refresh=true"
 | 盘中要看今天的行情 | `require_fresh`（默认），失败就让它失败，比看到滞后数据更安全 |
 | 网络不稳、只想看已同步数据 | `allow_stale`，并注意返回数据的日期 |
 | 离线分析、CI、无网的机器 | `cache_only`，前提是已经显式同步过 |
-| 已知数据要更新，想一次刷干净 | `refresh=true` |
+| 已知数据要更新，想一次刷干净 | `--refresh` |
 | 回测与验证 | 走冻结快照（`market freeze`），不用这三档来“凑”新鲜度 |
 
 ## 缓存未命中怎么办

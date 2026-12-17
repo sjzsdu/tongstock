@@ -1,23 +1,23 @@
 ---
 title: 安装
-description: Release 二进制、源码编译、Docker 三条安装路径，以及各自的依赖前提。
+description: CLI 二进制、MyGo 桌面端安装包、源码编译、Docker 四条安装路径，以及各自的依赖前提。
 ---
 
 ## 前提
 
 源码构建需要：
 
-- **Go 1.25+**（仓库 `go.mod` 声明的版本为准，当前是 `1.25.13`）
-- **Node.js 22+**
-- **pnpm 10**
+- **Go 1.27.3+**（`go.mod` 为准）
+- C 编译器（内嵌的 `mattn/go-sqlite3` 需要 CGO）
 
-只想跑二进制的话，只需要对应平台的可执行文件，不需要 Go 与 Node。
+二进制和安装包不需要 Go 或 Node。桌面端是 MyGo 原生 UI，无 webview、无浏览器运行时。
 
-## 路径一：下载 Release 二进制
+## 路径一：下载 Release
 
-Release 产物命名为 `tongstock-<tag>-<goos>-<goarch>.tar.gz`（Windows 为 `.zip`），覆盖 linux / darwin / windows 的 amd64 与 arm64 组合。解包后目录名与包名一致，里面是 `tongstock` 可执行文件。
+Release 分两条独立产物：
 
-把解出来的二进制放进 `PATH` 即可：
+- **CLI**：`tongstock-<tag>-<goos>-<goarch>.tar.gz`（Windows 为 `.zip`），覆盖 linux / darwin / windows。解包后把 `tongstock` 放进 `PATH`。
+- **桌面端**：以 `desktop-v*` 标签发布，由 MyGo 打包为 macOS `.app`/`.dmg`、Windows 安装程序、Linux 包/安装脚本，并安装后自动更新。
 
 ```bash
 tar -xzf tongstock-vX.Y.Z-darwin-arm64.tar.gz
@@ -31,17 +31,12 @@ tongstock --help
 git clone https://github.com/sjzsdu/tongstock.git
 cd tongstock
 
-# 先把 Web UI 装好依赖：CLI 会把 web/dist 嵌进二进制
-cd web && pnpm install --frozen-lockfile && cd ..
-
-# 构建二进制（make cli = 构建前端 + go build）
-make cli
-
-# 启动服务
-./tongstock serve
+make cli        # ./tongstock
+make desktop    # ./tongstock-desktop（开发构建，无签名/自动更新）
+make check      # 格式化、测试、架构门禁、迁移测试
 ```
 
-`make cli` 会先执行 `pnpm build` 生成 `web/dist`，再复制到 `pkg/web/dist` 由 Go 侧 `//go:embed` 嵌进二进制——所以**跳过前端构建会导致编译失败或界面缺失**。
+发布用的桌面安装包与自动更新由 `.github/workflows/release.yml` 调用 MyGo 的 `mygo build --upload` 生成；本地 `make desktop` 只验证能编译和启动。
 
 装到用户目录：
 
@@ -49,31 +44,29 @@ make cli
 make install          # 默认 ~/.local/bin，可用 BINDIR=/path 覆盖
 ```
 
-仓库自带全部 Go 依赖，源码构建不再需要任何相邻仓库（`go.mod` 里没有 `replace` 指向本地目录）。
+仓库自带全部 Go 依赖，`go.mod` 里没有 `replace` 指向本地目录。
 
 ## 路径三：Docker
 
-镜像已发布为 `sjzsdu/tongstock`，构建入口在仓库根的 `Dockerfile`：
+镜像只跑 CLI（定时任务/批处理），不提供 HTTP 服务、端口或令牌：
 
 ```bash
-docker run --rm -p 8106:8106 \
+docker run --rm \
   -v "$HOME/.tongstock:/root/.tongstock" \
-  sjzsdu/tongstock:latest
+  sjzsdu/tongstock:latest quote 000001
 ```
 
-本地自己构建：
+本地构建：
 
 ```bash
-make docker-build     # docker build -t sjzsdu/tongstock:latest -t <tag>
+make docker-build
 make docker-push
 ```
 
-从别的机器访问容器里的服务必须配 `access_token`，否则服务按设计拒绝启动——细节见[远程访问与令牌](/docs/ops/remote-access/)。
-
 ## 装完先做什么
 
-1. `./tongstock serve`，浏览器打开 `http://127.0.0.1:8106/`。
-2. 想用命令行验证一下：`./tongstock quote 000001`。
+1. 桌面端从菜单进入「今日决策」；或 `./tongstock sync` 后 `./tongstock quote 000001`。
+2. 想用命令行验证一下：`./tongstock --help`。
 3. 想把能力接进 AI 助手：`npx skills add sjzsdu/tongstock`，见 [AI 助手集成](/docs/usage/skills/)。
 
 配置项与目录结构见[首次运行与配置](/docs/getting-started/first-run/)。

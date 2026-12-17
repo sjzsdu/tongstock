@@ -14,17 +14,17 @@ TongStock 围绕两个问题组织产品：**今天买什么**，以及**持仓�
 | AI 层 | 提出和解释投资规律：把自然语言研究问题转成结构化候选 | `internal/agents`、`internal/agentservice` |
 | 确定性引擎 | 编译、哈希版本化、冻结快照、回测、证据审查、每日选股、卖出判断 | `internal/methods`、`internal/selection`、`internal/backtest`、`internal/paradigms` |
 | 数据层 | TDX 协议接入、本地 SQLite、DB-first 读取与同步水位 | `pkg/tdx`、`pkg/storage`、`internal/app/stockdata` |
+| 内核与多端 | 共享装配内核、后台任务、CLI 与 MyGo 原生桌面端 | `internal/core`、`internal/background`、`internal/desktop`、`cmd/` |
 
 关键分工是：**AI 不直接产生买卖建议**。它产出的是可被确定性代码编译和验证的候选；能不能进入“今日决策”，取决于验证结果。
 
-## 四种使用方式
+## 三种使用方式
 
-1. **Web UI** —— `./tongstock serve` 后打开浏览器，覆盖今日决策、选股方法、持仓卖出、个股详情、板块、资讯等 20 个页面。
-2. **CLI** —— `quote`、`indicator`、`screen`、`block` 等轻量查询命令，加上 `method`、`select`、`position`、`automation` 完整的决策流水线。
-3. **HTTP API** —— 上述能力全部有 REST 入口，契约见仓库 `api/openapi.json`，与 Gin 实际路由做双向比对。
-4. **AI 助手（Skills）** —— `npx skills add sjzsdu/tongstock` 后，在支持 Skills 的助手里直接用自然语言调用上述能力。
+1. **MyGo 桌面端** —— 原生窗口（今日决策、个股详情、持仓卖出、选股方法、自选股、K 线等），无 webview、不监听端口。
+2. **CLI** —— `quote`、`indicator`、`screen`、`block` 等查询命令，加上 `method`、`select`、`position`、`automation` 完整的决策流水线。
+3. **AI 助手（Skills）** —— `npx skills add sjzsdu/tongstock` 后，在支持 Skills 的助手里直接用自然语言调用 CLI。
 
-四种方式共用同一个 DB-first 数据服务：先查本地 SQLite 与同步水位，数据缺失或过期时只从 TDX 同步缺失部分，再回读数据库。
+三种方式进程内共用同一个 DB-first 数据服务与 `internal/core` 内核：先查本地 SQLite 与同步水位，数据缺失或过期时只从 TDX 同步缺失部分，再回读数据库。桌面端与 CLI 同时运行时通过文件锁串行化写操作。
 
 ## 为什么会出现空榜单
 

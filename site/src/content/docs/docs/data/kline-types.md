@@ -3,7 +3,7 @@ title: K 线类型
 description: 十种 K 线周期参数的对照表，以及默认返回条数与计算窗口的区别。
 ---
 
-`type` 参数取值如下（CLI 与 HTTP 通用）：
+`--type` 参数取值如下：
 
 | `type` | 周期 | 备注 |
 | --- | --- | --- |
@@ -23,14 +23,14 @@ description: 十种 K 线周期参数的对照表，以及默认返回条数与�
 ## 返回条数：全量与窗口
 
 ```bash
-# 不带 start/count：库内全部历史
-curl "http://localhost:8106/api/kline?code=000001&type=day"
+# 默认返回最近 500 根
+./tongstock kline 000001 --type day
 
-# 窗口模式：start 与 count 必须同时给，缺一个会退回全量
-curl "http://localhost:8106/api/kline?code=000001&type=day&start=0&count=500"
+# 取全部历史
+./tongstock kline 000001 --type day --all
 ```
 
-做长期统计（年均线、多年回撤）时全量更方便；只需要最近一段就显式给 `start` + `count`。注意 `start` 与 `count` 是成对的——只给 `count` 不会截断。
+做长期统计（年均线、多年回撤）时用 `--all`；只需要最近一段用 `--count`。
 
 ## 计算窗口 ≠ 返回窗口
 
@@ -45,4 +45,4 @@ curl "http://localhost:8106/api/kline?code=000001&type=day&start=0&count=500"
 
 ## 指数 K 线
 
-指数用单独端点 `/api/index?code=...&type=...`，返回值额外带上涨/下跌家数。CLI 侧没有独立的指数命令，走 HTTP 或用 Web UI 的 `/index/:code` 页面。
+指数 K 线通过 `./tongstock kline` 的指数代码查询，返回值额外带上涨/下跌家数；桌面端「K 线与指标图」也走同一读路径。

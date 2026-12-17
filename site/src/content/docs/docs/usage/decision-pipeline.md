@@ -113,4 +113,4 @@ discover ──► method compile ──► validate run ──► market build/
 
 ## 通过 HTTP 触发同样的流程
 
-每一步都有对应 REST 入口，例如 `/api/methods/research/run`、`/api/selections/run`、`/api/position-decisions`、`/api/forward/runs`。完整清单见[端点参考](/docs/api/endpoints/)。
+每一步都有对应的 CLI 命令，例如 `method research`、`select run`、`position decide`、`automation run`。完整清单见[CLI 命令参考](/docs/usage/cli-reference/)。

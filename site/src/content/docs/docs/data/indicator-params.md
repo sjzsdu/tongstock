@@ -82,7 +82,7 @@ per-stock override  >  category override  >  defaults
 ## 通过 API 修改
 
 ```bash
-curl "http://localhost:8106/api/settings/indicator"
+./tongstock indicator --code 000001 --type day --config ~/.tongstock/indicator.yaml
 ```
 
-对应 Web UI 的 `/settings` 页面。
+对应桌面端「配置」窗口。

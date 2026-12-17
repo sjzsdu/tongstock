@@ -42,10 +42,9 @@ go run ./cmd/cli arch check --root .
 
 HTTP 契约不是文档，是测试对象：
 
-- Go 侧的契约测试**双向比对**实际 Gin 路由与 `api/openapi.json`：加了路由没写契约、或契约里有不存在的路由，都会失败；
 - 前端 `api:check` 校验从契约生成的 DTO / 操作表没有漂移——手改了生成代码会被抓出来。
 
-所以本站的[端点参考](/docs/api/endpoints/)可以直接从 `api/openapi.json` 生成而不担心失真。
+CLI 参数表由二进制 `--help` 实跑生成，本站的 CLI 参考与二进制保持一致。
 
 ## `make quality-check` —— 需要真实数据的门禁
 
