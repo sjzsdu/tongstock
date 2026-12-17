@@ -40,7 +40,7 @@ make check      # 格式、测试、架构门禁、迁移幂等
 ./tongstock quote 000001
 ```
 
-发布产物来自同一个 `v*` 标签：CLI 二进制归档进入 `vX.Y.Z` draft release；MyGo 的 `mygo build --upload` 把 macOS/Windows/Linux 原生安装包与签名自动更新发到独立的 `desktop-vX.Y.Z` draft release（由 workflow 预建）。不需要再单独打 `desktop-v*` 标签。详见 [文档站「发布与数据目录」](site/src/content/docs/docs/ops/deploy.md)。
+发布产物来自同一个 `v*` 标签：workflow 先预建 `vX.Y.Z` draft release，CLI 二进制归档与 MyGo 打包的 macOS/Windows/Linux 原生安装包（含签名自动更新）都进入这一个 draft。不需要再单独打 `desktop-v*` 标签。详见 [文档站「发布与数据目录」](site/src/content/docs/docs/ops/deploy.md)。
 
 ## Skill 使用（推荐）
 
