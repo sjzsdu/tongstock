@@ -33,6 +33,13 @@ func main() {
 	}
 	defer func() { _ = facade.Close() }()
 
+	// The desktop app is the only long-lived process after the HTTP transport
+	// was removed. Start the four migrated background schedulers here; a
+	// failure degrades background work but must not block opening the UI.
+	if err := facade.StartBackground(); err != nil {
+		log.Printf("后台任务启动失败（不影响主界面）: %v", err)
+	}
+
 	// Native UI calls the facade directly; binding the same read-only methods
 	// gives a typed IPC surface for any future non-native view.
 	mygo.Bind(desktop.NewBoundFacade(facade))

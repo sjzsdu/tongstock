@@ -79,6 +79,29 @@ func (r *TaskRunner) RunPeriodic(name string, interval time.Duration, fn func(ct
 	})
 }
 
+// RunPeriodicImmediate is RunPeriodic with the first invocation at start-up
+// instead of after one interval. The former server schedulers (automation,
+// method-health, paradigm-alert) all ran once on boot; this preserves that
+// behaviour on the kernel TaskRunner.
+func (r *TaskRunner) RunPeriodicImmediate(name string, interval time.Duration, fn func(ctx context.Context)) {
+	r.Run(name, func(ctx context.Context) {
+		fn(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				fn(ctx)
+			}
+		}
+	})
+}
+
 // Cancel cancels every running task registered under name.
 func (r *TaskRunner) Cancel(name string) {
 	r.mu.Lock()

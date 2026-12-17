@@ -19,9 +19,11 @@ import (
 	"github.com/sjzsdu/tongstock/internal/adapter/positiondecisionrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/selectionrepo"
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
+	"github.com/sjzsdu/tongstock/internal/background"
 	"github.com/sjzsdu/tongstock/internal/core"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/dblock"
+	"github.com/sjzsdu/tongstock/internal/paradigmalert"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/pkg/config"
 	"github.com/sjzsdu/tongstock/pkg/stockpool"
@@ -81,6 +83,9 @@ type Facade struct {
 	pools         *stockpool.Store
 	mode          stockdata.ConsistencyMode
 	offline       bool
+	background    *background.Services
+	bgOnce        sync.Once
+	bgErr         error
 	closeOnce     sync.Once
 	closeErr      error
 }
@@ -280,6 +285,26 @@ func (f *Facade) SyncController() *SyncController {
 // IsOffline reports whether the kernel fell back to cache-only mode at
 // startup. Views use it to render an explicit offline banner.
 func (f *Facade) IsOffline() bool { return f.offline }
+
+// StartBackground assembles the long-lived domain services and registers the
+// four schedulers (observation / automation / method-health / paradigm-alert)
+// on the kernel TaskRunner. Called once by the desktop entrypoint; tests that
+// only exercise views do not spawn background loops.
+func (f *Facade) StartBackground() error {
+	f.bgOnce.Do(func() {
+		f.background, f.bgErr = background.Start(f.engine)
+	})
+	return f.bgErr
+}
+
+// ParadigmAlerts returns the latest paradigm alert scan for native UI views.
+// The scan itself runs on the kernel TaskRunner; this method only reads cache.
+func (f *Facade) ParadigmAlerts() ([]paradigmalert.Alert, time.Time) {
+	if f.background == nil || f.background.ParadigmAlerts == nil {
+		return nil, time.Time{}
+	}
+	return f.background.ParadigmAlerts.Alerts()
+}
 
 // Close releases the kernel resources. It is safe to call more than once.
 func (f *Facade) Close() error {
