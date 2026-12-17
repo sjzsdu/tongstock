@@ -136,3 +136,25 @@ func TestRunPeriodicImmediateTicksAndStops(t *testing.T) {
 	default:
 	}
 }
+
+// 原 pkg/server 的 TestParadigmAlertScannerStopsOnContextCancellation 迁移后
+// 由内核生命周期负责：Engine.Close 必须停掉调度任务。
+func TestScheduleParadigmAlertsStopsOnEngineClose(t *testing.T) {
+	engine := testEngine(t)
+	scanner := &fakeScanner{ran: make(chan struct{}, 8)}
+	engine.ScheduleParadigmAlerts(scanner, 10*time.Millisecond)
+	waitSignal(t, scanner.ran, "first paradigm alert scan")
+
+	if err := engine.Close(); err != nil {
+		t.Fatalf("engine close: %v", err)
+	}
+	// 排空取消前可能已入队的 tick，然后确认不再有新的调用。
+	time.Sleep(30 * time.Millisecond)
+	for len(scanner.ran) > 0 {
+		<-scanner.ran
+	}
+	time.Sleep(50 * time.Millisecond)
+	if len(scanner.ran) != 0 {
+		t.Fatal("paradigm alert scanner kept running after engine close")
+	}
+}
