@@ -12,7 +12,7 @@ WAN-418 之后只有两类产物，没有 HTTP 服务、端口或令牌：
 | CLI | 推送 `vX.Y.Z` 标签触发 `.github/workflows/release.yml` | linux / darwin / windows 的原生二进制归档 |
 | 桌面端 | 同一个 `vX.Y.Z` 标签触发同一 workflow | MyGo 原生安装包 + 签名自动更新，由 `mygo build --upload` 生成 |
 
-只需推 `v*` 标签，不需要再单独打 `desktop-v*` 标签。workflow 在构建前用幂等的 `gh release create vX.Y.Z --draft --latest=false` 预建 draft，CLI 归档与桌面安装包都进入同一个 `vX.Y.Z` draft，避免并行构建各自创建 release；桌面更新源也从这个 `v*` release 读取。`workflow_dispatch` 手动触发只构建 CLI，桌面端仅由 `v*` 标签触发。自动更新需要使用 MyGo 的密钥对：公钥写进 `mygo.json`（由 CI 从 `MYGO_UPDATER_PUBLIC_KEY` 注入），私钥只作为仓库 Secret `MYGO_UPDATER_PRIVATE_KEY` 存在。
+只需推 `v*` 标签，不需要再单独打 `desktop-v*` 标签（历史 `desktop-v*` release 已废弃）。workflow 在构建前用幂等的 `gh release create vX.Y.Z --draft --latest=false` 预建 draft，CLI 归档与桌面安装包都进入同一个 `vX.Y.Z` draft，避免并行构建各自创建 release；桌面更新源也从这个 `v*` release 读取。构建结束后 `publish` job 自动执行 `gh release edit vX.Y.Z --draft=false`，把该 draft 转为正式 release（tag 含 `-` 的预发布版本追加 `--prerelease`）；在此之前 `releases/latest` 返回 404、资产对未认证用户不可下载。若 `publish` job 未运行，需手动补一步：`gh release edit vX.Y.Z --draft=false`。`workflow_dispatch` 手动触发只构建 CLI，不发布 release，桌面端仅由 `v*` 标签触发。自动更新需要使用 MyGo 的密钥对：公钥写进 `mygo.json`（由 CI 从 `MYGO_UPDATER_PUBLIC_KEY` 注入），私钥只作为仓库 Secret `MYGO_UPDATER_PRIVATE_KEY` 存在。
 
 ## Docker 镜像
 

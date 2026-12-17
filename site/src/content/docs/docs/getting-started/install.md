@@ -16,7 +16,7 @@ description: CLI 二进制、MyGo 桌面端安装包、源码编译、Docker 四
 
 ## 路径一：下载 Release
 
-推一个 `vX.Y.Z` 标签，CLI 归档与桌面端安装包都进入同一个 release：
+推一个 `vX.Y.Z` 标签，CLI 归档与桌面端安装包都进入同一个 `vX.Y.Z` release，流水线在构建结束后自动把它从 draft 转为正式发布（`releases/latest` 与公开下载链接随之可用）；如果该发布步骤未运行，维护者需手动执行 `gh release edit vX.Y.Z --draft=false`：
 
 - **CLI**：`tongstock-<tag>-<goos>-<goarch>.tar.gz`（Windows 为 `.zip`），覆盖 linux / darwin / windows。解包后把 `tongstock` 放进 `PATH`。
 - **桌面端**：同一个 `vX.Y.Z` release 里由 MyGo 打包的 macOS `.app`/`.dmg`、Windows 安装程序、Linux 包/安装脚本，安装后自动更新。不需要单独的 `desktop-v*` 标签（历史 `desktop-v*` release 已废弃）。桌面端签名配置未就绪时，release 里可能暂无安装包，此时请先用下方 CLI 或源码编译。
