@@ -10,13 +10,16 @@ name: Release
 #     Do NOT listen to `desktop-v*` tags: MyGo creates that tag when publishing,
 #     and listening to it would re-trigger this workflow.
 #
-# Required repository configuration for the desktop job:
-#   variables.MYGO_UPDATER_PUBLIC_KEY  - contents of mygo-update.pub (mygo keygen)
-#   secrets.MYGO_UPDATER_PRIVATE_KEY   - matching mygo-update.key
-#   secrets.MYGO_MACOS_SIGNING_IDENTITY - Developer ID Application identity
-#   secrets.MYGO_MACOS_NOTARY_PROFILE   - notarytool credentials profile
-# Without the updater keys the desktop job fails fast instead of shipping an
-# app that can never update itself.
+# Repository configuration for the desktop job:
+#   Required: variables.MYGO_UPDATER_PUBLIC_KEY (mygo-update.pub contents) and
+#             secrets.MYGO_UPDATER_PRIVATE_KEY (mygo-update.key contents), both
+#             created by `mygo keygen`. Without them the job fails fast.
+#   Optional (for distributable macOS installers): secrets.MACOS_CERTIFICATE
+#             (base64 .p12 with private key), MACOS_CERTIFICATE_PASSWORD,
+#             MACOS_SIGNING_IDENTITY (e.g. "Developer ID Application: ..."),
+#             APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD (app-specific).
+#             Without these the macOS app is ad-hoc signed and Gatekeeper
+#             blocks it on other Macs; Linux/Windows builds are unaffected.
 
 on:
   push:
@@ -92,9 +95,32 @@ jobs:
             dist/*.zip
           if-no-files-found: error
 
+  # Pre-create the shared draft before the matrix starts. MyGo's
+  # `build -upload` calls `gh release create` when the target is missing
+  # (cmd/mygo/publish.go), so three parallel platform jobs would race.
+  desktop-release:
+    name: Prepare desktop draft release
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create draft release if missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="desktop-v${VERSION#v}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; reusing it."
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+              --draft --latest=false --title "$tag" --generate-notes
+          fi
+
   desktop:
     name: Desktop ${{ matrix.platform }}
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    needs: desktop-release
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -122,26 +148,66 @@ jobs:
           else
             echo "value=manual-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
+      - name: Set up macOS signing and notarization (optional)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MACOS_CERTIFICATE}" || -z "${MACOS_CERTIFICATE_PASSWORD}" || \
+                -z "${MACOS_SIGNING_IDENTITY}" || -z "${APPLE_ID}" || \
+                -z "${APPLE_TEAM_ID}" || -z "${APPLE_APP_PASSWORD}" ]]; then
+            echo "Apple signing secrets not set: building ad-hoc (macOS installers will be blocked by Gatekeeper on other Macs)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -base64 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain
+          xcrun notarytool store-credentials notary --keychain "$keychain" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+          echo "NOTARY_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
       - name: Inject signed-update configuration
         shell: bash
         env:
           PUBLIC_KEY: ${{ vars.MYGO_UPDATER_PUBLIC_KEY }}
           PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-          SIGNING_IDENTITY: ${{ secrets.MYGO_MACOS_SIGNING_IDENTITY }}
+          SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
         run: |
           set -euo pipefail
           if [[ -z "${PUBLIC_KEY}" || -z "${PRIVATE_KEY}" ]]; then
             echo "MYGO_UPDATER_PUBLIC_KEY / MYGO_UPDATER_PRIVATE_KEY are required for signed auto-updates" >&2
             exit 1
           fi
-          jq --arg pk "${PUBLIC_KEY}" --arg sign "${SIGNING_IDENTITY}" '. + {
-            updates: {
-              github: "sjzsdu/tongstock",
-              tagPrefix: "desktop-v",
-              publicKey: $pk
-            },
-            macos: { signingIdentity: $sign }
-          }' mygo.json > mygo.release.json
+          jq --arg pk "${PUBLIC_KEY}" \
+             --arg sign "${SIGNING_IDENTITY}" \
+             --arg keychain "${NOTARY_KEYCHAIN:-}" \
+            '. + {
+              updates: {
+                github: "sjzsdu/tongstock",
+                tagPrefix: "desktop-v",
+                publicKey: $pk
+              }
+            } + (if ($sign != "") and ($keychain != "") then {
+              macos: {
+                signingIdentity: $sign,
+                notarize: { keychainProfile: "notary", keychain: $keychain }
+              }
+            } else {} end)' mygo.json > mygo.release.json
           mv mygo.release.json mygo.json
       - name: Build, sign and upload installer + update feed
         shell: bash
@@ -149,7 +215,6 @@ jobs:
           CGO_ENABLED: 1
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-          MYGO_MACOS_NOTARY_PROFILE: ${{ secrets.MYGO_MACOS_NOTARY_PROFILE }}
         run: |
           set -euo pipefail
           go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 build \
