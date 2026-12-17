@@ -1,10 +1,14 @@
 name: Release
 
-# WAN-418: two independent artifacts.
-#   * CLI: plain binaries built natively per OS (CGO is required by go-sqlite3).
+# Two artifacts from ONE pushed `v*` tag:
+#   * CLI: plain binaries built natively per OS (CGO is required by go-sqlite3),
+#     uploaded to the draft release of that tag.
 #   * Desktop: installers + signed auto-updates produced by MyGo's own build
-#     tool (`mygo build --upload`) under a separate `desktop-v*` tag prefix so
-#     CLI `v*` releases and desktop update feeds never collide.
+#     tool (`mygo build --upload`). MyGo publishes them to a separate
+#     `desktop-v<version>` release so the update feed stays independent of the
+#     CLI release; both share the same version number, no second tag is pushed.
+#     Do NOT listen to `desktop-v*` tags: MyGo creates that tag when publishing,
+#     and listening to it would re-trigger this workflow.
 #
 # Required repository configuration for the desktop job:
 #   variables.MYGO_UPDATER_PUBLIC_KEY  - contents of mygo-update.pub (mygo keygen)
@@ -18,7 +22,6 @@ on:
   push:
     tags:
       - 'v*'
-      - 'desktop-v*'
   workflow_dispatch:
 
 permissions:
@@ -27,7 +30,6 @@ permissions:
 jobs:
   cli:
     name: CLI ${{ matrix.goos }}/${{ matrix.goarch }}
-    if: ${{ !startsWith(github.ref, 'refs/tags/desktop-v') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -92,7 +94,7 @@ jobs:
 
   desktop:
     name: Desktop ${{ matrix.platform }}
-    if: ${{ startsWith(github.ref, 'refs/tags/desktop-v') }}
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -114,7 +116,12 @@ jobs:
       - name: Resolve desktop version
         id: version
         shell: bash
-        run: echo "value=${GITHUB_REF#refs/tags/desktop-v}" >> "$GITHUB_OUTPUT"
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "value=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=manual-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Inject signed-update configuration
         shell: bash
         env:
@@ -140,6 +147,7 @@ jobs:
         shell: bash
         env:
           CGO_ENABLED: 1
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           MYGO_MACOS_NOTARY_PROFILE: ${{ secrets.MYGO_MACOS_NOTARY_PROFILE }}
         run: |
@@ -157,7 +165,6 @@ jobs:
 
   release:
     name: Publish draft CLI release
-    if: ${{ !startsWith(github.ref, 'refs/tags/desktop-v') }}
     needs: cli
     runs-on: ubuntu-latest
     steps:
