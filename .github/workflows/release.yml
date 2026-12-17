@@ -1,14 +1,15 @@
 name: Release
 
-# Two artifacts from ONE pushed `v*` tag:
+# Two artifacts from ONE pushed `v*` tag (single-tag release, ADR-0001):
 #   * CLI: plain binaries built natively per OS (CGO is required by go-sqlite3),
 #     uploaded to the draft release of that tag.
 #   * Desktop: installers + signed auto-updates produced by MyGo's own build
-#     tool (`mygo build --upload`). MyGo publishes them to a separate
-#     `desktop-v<version>` release so the update feed stays independent of the
-#     CLI release; both share the same version number, no second tag is pushed.
-#     Do NOT listen to `desktop-v*` tags: MyGo creates that tag when publishing,
-#     and listening to it would re-trigger this workflow.
+#     tool (`mygo build --upload`). With updates.tagPrefix set to `v`, MyGo
+#     uploads into the SAME `v<version>` draft release as the CLI archives and
+#     reads the update feed from the repository's latest `v*` release: there is
+#     no second tag and no separate desktop release. The two jobs are
+#     independent — a desktop failure (e.g. missing signing keys) never blocks
+#     the CLI release. Only `v*` tags trigger this workflow.
 #
 # Required repository configuration for the desktop job:
 #   variables.MYGO_UPDATER_PUBLIC_KEY  - contents of mygo-update.pub (mygo keygen)
@@ -137,7 +138,7 @@ jobs:
           jq --arg pk "${PUBLIC_KEY}" --arg sign "${SIGNING_IDENTITY}" '. + {
             updates: {
               github: "sjzsdu/tongstock",
-              tagPrefix: "desktop-v",
+              tagPrefix: "v",
               publicKey: $pk
             },
             macos: { signingIdentity: $sign }
