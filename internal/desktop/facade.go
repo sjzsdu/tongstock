@@ -15,6 +15,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/adapter/dashboardrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/marketsnapshotrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/methodregistryrepo"
+	"github.com/sjzsdu/tongstock/internal/adapter/paradigmrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/positiondecisionrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/selectionrepo"
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
@@ -23,8 +24,10 @@ import (
 	"github.com/sjzsdu/tongstock/internal/dblock"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/pkg/config"
+	"github.com/sjzsdu/tongstock/pkg/stockpool"
 	"github.com/sjzsdu/tongstock/pkg/tdx"
 	"github.com/sjzsdu/tongstock/pkg/trading"
+	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
 const dateLayout = "2006-01-02"
@@ -67,13 +70,19 @@ type SellQueue struct {
 // method: it delegates to the kernel/read models and returns data, never
 // business decisions.
 type Facade struct {
-	engine    *core.Engine
-	today     *dashboard.Service
-	positions positiondecision.Repository
-	mode      stockdata.ConsistencyMode
-	offline   bool
-	closeOnce sync.Once
-	closeErr  error
+	engine        *core.Engine
+	today         *dashboard.Service
+	positions     positiondecision.Repository
+	cfg           *config.Config
+	methodRepo    *methodregistryrepo.SQLiteRepository
+	selectionRepo *selectionrepo.SQLiteRepository
+	watchlist     *watchlist.Store
+	paradigms     *paradigmrepo.SQLiteRepository
+	pools         *stockpool.Store
+	mode          stockdata.ConsistencyMode
+	offline       bool
+	closeOnce     sync.Once
+	closeErr      error
 }
 
 // NewFacade assembles the kernel plus the read models the CLI/server use. When
@@ -129,6 +138,21 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		_ = engine.Close()
 		return nil, fmt.Errorf("初始化数据水位读取器失败: %w", err)
 	}
+	wl, err := watchlist.New(store)
+	if err != nil {
+		_ = engine.Close()
+		return nil, fmt.Errorf("初始化自选股读取器失败: %w", err)
+	}
+	paradigmStore, err := paradigmrepo.NewSQLiteRepository(store)
+	if err != nil {
+		_ = engine.Close()
+		return nil, fmt.Errorf("初始化范式库读取器失败: %w", err)
+	}
+	poolStore, err := stockpool.New(store)
+	if err != nil {
+		_ = engine.Close()
+		return nil, fmt.Errorf("初始化股票池读取器失败: %w", err)
+	}
 	today, err := dashboard.NewService(dashboard.Deps{
 		Snapshots: snapshots, Methods: methods, Selections: selections,
 		Positions: pos, Holdings: holdings, DataDates: dates,
@@ -142,7 +166,9 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		mode = stockdata.CacheOnly
 	}
 	return &Facade{
-		engine: engine, today: today, positions: pos,
+		engine: engine, today: today, positions: pos, cfg: cfg,
+		methodRepo: methods, selectionRepo: selections,
+		watchlist: wl, paradigms: paradigmStore, pools: poolStore,
 		mode: mode, offline: offline,
 	}, nil
 }

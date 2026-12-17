@@ -53,6 +53,34 @@ func main() {
 			Title: "持仓卖出", Width: 900, Height: 640,
 			Content: ui.View(desktop.SellQueueView(facade)),
 		})
+
+		// P3: the remaining Web pages are migrated as native views. Every
+		// window reads only through the facade; no transport/webview involved.
+		type pageSpec struct {
+			title, id     string
+			width, height int
+		}
+		pages := []pageSpec{
+			{"我的选股方法", desktop.PageMethods, 900, 640},
+			{"自选股", desktop.PageWatchlist, 900, 640},
+			{"范式库", desktop.PageParadigms, 940, 680},
+			{"信号筛选", desktop.PageSelection, 940, 680},
+			{"股票池", desktop.PageBlocks, 900, 640},
+			{"配置", desktop.PageSettings, 820, 620},
+		}
+		pageWindows := make(map[string]*mygo.Window, len(pages))
+		for _, spec := range pages {
+			spec := spec
+			pageWindows[spec.id] = mygo.NewWindow(mygo.WindowOptions{
+				Title: spec.title, Width: spec.width, Height: spec.height,
+				Content: ui.View(desktop.PageView(facade, spec.id)),
+			})
+		}
+		kline := mygo.NewWindow(mygo.WindowOptions{
+			Title: "K 线与指标图", Width: 960, Height: 640,
+			Content: ui.View(desktop.KlineView(facade)),
+		})
+
 		show := func(w *mygo.Window) func(*mygo.MenuItem, *mygo.Window) {
 			return func(*mygo.MenuItem, *mygo.Window) {
 				if w != nil && !w.IsDestroyed() {
@@ -61,13 +89,27 @@ func main() {
 				}
 			}
 		}
+		showPage := func(id string) func(*mygo.MenuItem, *mygo.Window) { return show(pageWindows[id]) }
 
 		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 			{Role: mygo.RoleAppMenu},
-			{Label: "窗口", Submenu: []*mygo.MenuItem{
+			{Label: "决策", Submenu: []*mygo.MenuItem{
 				{Label: "今日决策", Click: show(today)},
-				{Label: "个股详情", Click: show(detail)},
 				{Label: "持仓卖出", Click: show(sell)},
+			}},
+			{Label: "研究与管理", Submenu: []*mygo.MenuItem{
+				{Label: "我的选股方法", Click: showPage(desktop.PageMethods)},
+				{Label: "范式库", Click: showPage(desktop.PageParadigms)},
+				{Label: "信号筛选", Click: showPage(desktop.PageSelection)},
+			}},
+			{Label: "行情工具", Submenu: []*mygo.MenuItem{
+				{Label: "个股详情", Click: show(detail)},
+				{Label: "自选股", Click: showPage(desktop.PageWatchlist)},
+				{Label: "股票池", Click: showPage(desktop.PageBlocks)},
+				{Label: "K 线图", Click: show(kline)},
+			}},
+			{Label: "系统", Submenu: []*mygo.MenuItem{
+				{Label: "配置", Click: showPage(desktop.PageSettings)},
 			}},
 			{Role: mygo.RoleWindowMenu},
 		}))
@@ -78,6 +120,9 @@ func main() {
 				{Label: "今日决策", Click: show(today)},
 				{Label: "个股详情", Click: show(detail)},
 				{Label: "持仓卖出", Click: show(sell)},
+				{Label: "我的选股方法", Click: showPage(desktop.PageMethods)},
+				{Label: "信号筛选", Click: showPage(desktop.PageSelection)},
+				{Label: "K 线图", Click: show(kline)},
 				mygo.Separator(),
 				{Role: mygo.RoleQuit},
 			}),
