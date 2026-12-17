@@ -30,6 +30,8 @@ jobs:
       SITE_BASE: ${{ vars.SITE_BASE || format('/{0}/', github.event.repository.name) }}
       REPO_URL: ${{ vars.REPO_URL || format('{0}/{1}', github.server_url, github.repository) }}
       ASTRO_TELEMETRY_DISABLED: '1'
+      # 供 gen-downloads.mjs 读取 GitHub Releases；脚本失败时写 error:true 空清单，不阻塞构建。
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -48,6 +50,10 @@ jobs:
       - name: Install site dependencies
         working-directory: site
         run: pnpm install --frozen-lockfile
+
+      - name: Generate downloads.json from GitHub Releases
+        working-directory: site
+        run: pnpm gen:downloads
 
       - name: Build site (base ${{ env.SITE_BASE }})
         working-directory: site
