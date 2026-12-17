@@ -1,0 +1,8 @@
+{
+  "name": "TongStock",
+  "slug": "tongstock",
+  "identifier": "com.tongstock.desktop",
+  "version": "0.1.0",
+  "main": "./cmd/tongstock-desktop",
+  "out": "dist/desktop"
+}

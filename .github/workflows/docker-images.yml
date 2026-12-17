@@ -1,7 +1,7 @@
 name: Build and Push Docker Images
 
-# 构建 tongstock 服务镜像并推到 Docker Hub,
-# 供 deploy 仓库的 tongstock 服务 pull(sjzsdu/tongstock)。
+# 构建 tongstock CLI 镜像并推到 Docker Hub（定时任务/批处理用）。
+# WAN-418 后镜像不再提供 HTTP 服务、端口或令牌，只执行 CLI 子命令。
 #
 # 触发方式(与 multica 的 selfhost-images.yml 一致):
 #   1. 推送 master 分支 → latest + sha-<短SHA>

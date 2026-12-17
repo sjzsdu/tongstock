@@ -10,7 +10,7 @@
  *
  * 用法（独立起服务）：
  *   node scripts/pages-serve.mjs --root=../pages-dist --base=/tongstock/ --port=8788
- * 也可被 check-pages.mjs 以函数形式复用。
+ * 也可被 check-theme.mjs 以函数形式复用。
  */
 
 import { createServer } from 'node:http';
