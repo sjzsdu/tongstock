@@ -141,6 +141,32 @@ func TestRasterizer(t *testing.T) {
 	}
 }
 
+// TestPathTokens checks that path data is split into commands and numbers.
+func TestPathTokens(t *testing.T) {
+	cases := []struct {
+		data string
+		want []string
+	}{
+		{"M96 300 L 220 220", []string{"M", "96", "300", "L", "220", "220"}},
+		{"M96,300L220,220", []string{"M", "96", "300", "L", "220", "220"}},
+		{"M-96-300", []string{"M", "-96", "-300"}},
+		{"M0 0 L1e2 3", []string{"M", "0", "0", "L", "1e2", "3"}},
+	}
+	for _, c := range cases {
+		got := pathTokens(c.data)
+		if len(got) != len(c.want) {
+			t.Errorf("%q holds %v, want %v", c.data, got, c.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("%q holds %v, want %v", c.data, got, c.want)
+				break
+			}
+		}
+	}
+}
+
 // TestParsePath checks the path data of the master.
 func TestParsePath(t *testing.T) {
 	subs, err := parsePath("M96 300 L 220 220 L 300 268 L 420 140")

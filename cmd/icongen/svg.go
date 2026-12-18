@@ -505,35 +505,37 @@ func pathTokens(d string) []string {
 			i++
 		case c >= '0' && c <= '9' || c == '-' || c == '+' || c == '.':
 			start := i
-			i++
-			for i < len(runes) {
-				r := runes[i]
-				switch {
-				case r >= '0' && r <= '9' || r == '.':
-					i++
-				case r == 'e' || r == 'E':
-					i++
-					if i < len(runes) && (runes[i] == '+' || runes[i] == '-') {
-						i++
-					}
-				case (r == '-' || r == '+') && i > start:
-					// A sign starts the next number.
-				default:
-					r = 0
-				}
-				if r == 0 && !(runes[i-1] == '-' || runes[i-1] == '+') {
-					break
-				}
-				if r == 0 {
-					break
-				}
-			}
+			i = scanNumber(runes, i)
 			out = append(out, string(runes[start:i]))
 		default:
 			i++
 		}
 	}
 	return out
+}
+
+// scanNumber returns the place the number at i ends. A number runs to the
+// next separator, and a sign that follows it starts the next number.
+func scanNumber(runes []rune, i int) int {
+	i++
+	for i < len(runes) {
+		r := runes[i]
+		switch {
+		case r >= '0' && r <= '9' || r == '.':
+			i++
+		case r == 'e' || r == 'E':
+			// The exponent runs with the number.
+			i++
+			if i < len(runes) && (runes[i] == '+' || runes[i] == '-') {
+				i++
+			}
+		case r == '-' || r == '+':
+			return i
+		default:
+			return i
+		}
+	}
+	return i
 }
 
 // nextToken reads the next number of the path data.
