@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
@@ -61,6 +62,10 @@ func shellFreshness(today *dashboard.Today) string {
 type TrackedSync struct {
 	inner   SyncService
 	running *ui.Signal[bool]
+	// ended is set when a sync ends where there is no window to write the
+	// flag on its main thread: MyGo's signal is not safe to write from
+	// another goroutine.
+	ended atomic.Bool
 }
 
 // NewTrackedSync wraps a sync service and follows what it does.
@@ -76,6 +81,7 @@ func (t *TrackedSync) Start(codes []string) (<-chan SyncProgress, error) {
 		return nil, err
 	}
 	c := currentContext()
+	t.ended.Store(false)
 	t.running.Set(true)
 	progress := make(chan SyncProgress, len(codes)+2)
 	go func() {
@@ -89,7 +95,9 @@ func (t *TrackedSync) Start(codes []string) (<-chan SyncProgress, error) {
 			c.Post(func() { t.running.Set(false) })
 			return
 		}
-		t.running.Set(false)
+		// Without a window there is no main thread to write the flag on:
+		// the reader is told that the sync ended instead.
+		t.ended.Store(true)
 	}()
 	return progress, nil
 }
@@ -99,7 +107,26 @@ func (t *TrackedSync) Cancel() { t.inner.Cancel() }
 
 // Running tells whether a sync is running now. It is read as a signal is,
 // so that the shell's dot follows the sync as it starts and as it ends.
-func (t *TrackedSync) Running() *ui.Signal[bool] { return t.running }
+func (t *TrackedSync) Running() ui.Reader[bool] { return &syncFlag{sync: t} }
+
+// syncFlag reads whether a sync is running: the signal the shell watches,
+// and the flag that a sync which ended without a window sets.
+type syncFlag struct{ sync *TrackedSync }
+
+func (f *syncFlag) Get() bool {
+	if f.sync.ended.Load() {
+		return false
+	}
+	return f.sync.running.Get()
+}
+
+// Peek reads the flag without subscribing anything to it.
+func (f *syncFlag) Peek() bool {
+	if f.sync.ended.Load() {
+		return false
+	}
+	return f.sync.running.Peek()
+}
 
 // currentContext returns the window's context, nil outside a window.
 func currentContext() (c *ui.Context) {

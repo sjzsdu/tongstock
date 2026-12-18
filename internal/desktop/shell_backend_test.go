@@ -29,7 +29,9 @@ func TestShellFreshnessFollowsTheData(t *testing.T) {
 }
 
 func TestTrackedSyncFollowsTheSync(t *testing.T) {
-	tracked := NewTrackedSync(&fakeSync{})
+	// The sync holds on until it is cancelled, so that the flag is read
+	// while it runs.
+	tracked := NewTrackedSync(&fakeSync{hold: true})
 	if tracked.Running().Get() {
 		t.Fatal("the sync runs before it started")
 	}
@@ -43,6 +45,7 @@ func TestTrackedSyncFollowsTheSync(t *testing.T) {
 	}
 
 	// The channel closes when the sync ends, after the flag is let go of.
+	tracked.Cancel()
 	for range progress {
 	}
 	if tracked.Running().Get() {
