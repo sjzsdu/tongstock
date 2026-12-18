@@ -1,0 +1,142 @@
+package shell
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// The routes of the shell (desktop-shell flow.md). The nine navigation
+// entries are the sidebar's; /stock/{code} is a route page reached from the
+// search box or from a list row, not an entry of its own.
+const (
+	RouteToday     = "/today"
+	RoutePositions = "/positions"
+	RouteMethods   = "/methods"
+	RouteParadigms = "/paradigms"
+	RouteSelection = "/selection"
+	RouteWatchlist = "/watchlist"
+	RoutePools     = "/pools"
+	RouteChart     = "/chart"
+	RouteSettings  = "/settings"
+
+	// RouteStock is the route of one stock's detail page.
+	RouteStock = "/stock/{code}"
+	// RouteChartOf is the route of one stock's K-line page.
+	RouteChartOf = "/chart/{code}"
+)
+
+// NavItem is one entry of the sidebar.
+type NavItem struct {
+	// Path is the route the entry shows.
+	Path string
+	// Title is the label of the entry.
+	Title string
+	// Icon is the entry's icon, drawn in the color of the text.
+	Icon *ui.SVG
+}
+
+// NavGroup is one group of the sidebar: 决策 / 研究 / 行情 / 系统.
+type NavGroup struct {
+	Title string
+	Items []NavItem
+}
+
+// navGroups is the sidebar's information architecture (desktop-shell
+// flow.md): the ten functions of the old windows, with 个股详情 left out as
+// it is a route page, reach nine navigation entries.
+var navGroups = []NavGroup{
+	{Title: "决策", Items: []NavItem{
+		{Path: RouteToday, Title: "今日决策", Icon: iconToday},
+		{Path: RoutePositions, Title: "持仓卖出", Icon: iconPositions},
+	}},
+	{Title: "研究", Items: []NavItem{
+		{Path: RouteMethods, Title: "我的选股方法", Icon: iconMethods},
+		{Path: RouteParadigms, Title: "范式库", Icon: iconParadigms},
+		{Path: RouteSelection, Title: "信号筛选", Icon: iconSelection},
+	}},
+	{Title: "行情", Items: []NavItem{
+		{Path: RouteWatchlist, Title: "自选股", Icon: iconWatchlist},
+		{Path: RoutePools, Title: "股票池", Icon: iconPools},
+		{Path: RouteChart, Title: "K 线与指标", Icon: iconChart},
+	}},
+	{Title: "系统", Items: []NavItem{
+		{Path: RouteSettings, Title: "配置", Icon: iconSettings},
+	}},
+}
+
+// navItems are the navigation entries in the order they show.
+var navItems = func() []NavItem {
+	var items []NavItem
+	for _, g := range navGroups {
+		items = append(items, g.Items...)
+	}
+	return items
+}()
+
+// routeTitles are the titles of the routes, as the top bar shows them.
+var routeTitles = map[string]string{
+	RouteToday:     "今日决策",
+	RoutePositions: "持仓卖出",
+	RouteMethods:   "我的选股方法",
+	RouteParadigms: "范式库",
+	RouteSelection: "信号筛选",
+	RouteWatchlist: "自选股",
+	RoutePools:     "股票池",
+	RouteChart:     "K 线与指标",
+	RouteSettings:  "配置",
+	RouteStock:     "个股详情",
+}
+
+// routeTitle returns the title of the route at path, with the code of a
+// stock or K-line route beside it.
+func routeTitle(path string) string {
+	switch {
+	case path == RouteStock:
+		return routeTitles[RouteStock]
+	case path == RouteChartOf:
+		return routeTitles[RouteChart]
+	case strings.HasPrefix(path, "/stock/"):
+		return routeTitles[RouteStock] + " · " + codeOf(path, "/stock/")
+	case strings.HasPrefix(path, "/chart/"):
+		return routeTitles[RouteChart] + " · " + codeOf(path, "/chart/")
+	}
+	if t, ok := routeTitles[path]; ok {
+		return t
+	}
+	return "TongStock"
+}
+
+// codeOf returns the code of a path under prefix, "" when there is none.
+func codeOf(path, prefix string) string {
+	code := strings.TrimPrefix(path, prefix)
+	if code == "" || strings.Contains(code, "/") {
+		return ""
+	}
+	return code
+}
+
+// navPathFor returns the navigation entry the route at path belongs to, ""
+// when it belongs to none. The K-line route of one stock keeps the K-line
+// entry chosen.
+func navPathFor(path string) string {
+	for _, it := range navItems {
+		if it.Path == path {
+			return it.Path
+		}
+	}
+	if strings.HasPrefix(path, "/chart/") {
+		return RouteChart
+	}
+	return ""
+}
+
+// stockPath returns the route of one stock's detail page.
+func stockPath(code string) string {
+	return "/stock/" + code
+}
+
+// chartPath returns the route of one stock's K-line page.
+func chartPath(code string) string {
+	return "/chart/" + code
+}
