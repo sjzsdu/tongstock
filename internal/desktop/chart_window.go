@@ -22,6 +22,8 @@ type ChartWindow interface {
 	Show()
 	// IsDestroyed tells whether the window is gone.
 	IsDestroyed() bool
+	// SetTitle renames the window.
+	SetTitle(title string)
 }
 
 // AuxChartWindow is the auxiliary window of the K-line page. It keeps the
@@ -60,12 +62,23 @@ func (w *AuxChartWindow) OpenChart(code string) {
 		w.code.Set(code)
 	}
 	if w.win != nil && !w.win.IsDestroyed() {
+		w.win.SetTitle(w.chartTitle())
 		w.win.Show()
 		return
 	}
-	w.win = w.open("TongStock · K 线 "+code, ui.View(func() {
+	w.win = w.open(w.chartTitle(), ui.View(func() {
 		chartWindowContent(w.svc, w.code)
 	}), w.main)
+}
+
+// chartTitle is the title of the auxiliary window: it names the code the
+// window shows, and follows it as the code changes (review round 1,
+// suggestion 1). Before a code was picked it names no code.
+func (w *AuxChartWindow) chartTitle() string {
+	if code := strings.TrimSpace(w.code.Get()); code != "" {
+		return "TongStock · K 线 " + code
+	}
+	return "TongStock · K 线"
 }
 
 // openMyGoChartWindow makes the window of the K-line page: it is made

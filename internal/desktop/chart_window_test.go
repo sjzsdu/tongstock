@@ -21,15 +21,19 @@ func (f *fakeWindowFactory) open(string, mygo.Content, *mygo.Window) ChartWindow
 	return w
 }
 
-// fakeChartWindow is a window that only counts how often it is shown.
+// fakeChartWindow is a window that only counts how often it is shown and
+// what it was last named.
 type fakeChartWindow struct {
 	factory   *fakeWindowFactory
+	title     string
 	destroyed bool
 }
 
 func (w *fakeChartWindow) Show() { w.factory.shown++ }
 
 func (w *fakeChartWindow) IsDestroyed() bool { return w.destroyed }
+
+func (w *fakeChartWindow) SetTitle(title string) { w.title = title }
 
 func TestAuxChartWindowOpensOneWindowOnly(t *testing.T) {
 	factory := &fakeWindowFactory{}
@@ -43,6 +47,9 @@ func TestAuxChartWindowOpensOneWindowOnly(t *testing.T) {
 	}
 	if w.code.Get() != "600036" {
 		t.Errorf("再次打开应换成新的代码，实际 %q", w.code.Get())
+	}
+	if w.win.(*fakeChartWindow).title != "TongStock · K 线 600036" {
+		t.Errorf("标题应跟随代码，实际 %q", w.win.(*fakeChartWindow).title)
 	}
 }
 
