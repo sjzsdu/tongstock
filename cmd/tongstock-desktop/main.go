@@ -64,6 +64,10 @@ func main() {
 	// whose rows drill into the detail page of a stock.
 	desktop.MountListPages(desktopShell, facade)
 
+	// The 决策 pages and the settings page: 今日决策 (the default route),
+	// 持仓卖出 and 配置. Every route of the sidebar is a real page now.
+	desktop.MountDashboardPages(desktopShell, facade, sync)
+
 	mygo.App.WhenReady(func() {
 		// The main window is the only window the app opens by itself.
 		main := mygo.NewWindow(mygo.WindowOptions{

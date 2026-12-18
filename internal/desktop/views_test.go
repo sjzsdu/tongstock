@@ -29,7 +29,10 @@ func (f *fakeData) StockDetail(_ context.Context, code string) (StockDetail, err
 	return d, f.err
 }
 func (f *fakeData) SellQueue(context.Context) (SellQueue, error) { f.calls++; return f.queue, f.err }
-func (f *fakeData) IsOffline() bool                              { return false }
+func (f *fakeData) Page(context.Context, string) (PageData, error) {
+	return PageData{}, nil
+}
+func (f *fakeData) IsOffline() bool { return false }
 
 type fakeSync struct {
 	mu       sync.Mutex
