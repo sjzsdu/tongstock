@@ -61,6 +61,10 @@ func main() {
 	chartWindow := desktop.NewAuxChartWindow(facade)
 	desktop.MountShellPages(desktopShell, facade, chartWindow)
 
+	// The research/market list pages: 方法 / 范式 / 信号 / 自选 / 股票池,
+	// whose rows drill into the detail page of a stock.
+	desktop.MountListPages(desktopShell, facade)
+
 	mygo.App.WhenReady(func() {
 		main := mygo.NewWindow(mygo.WindowOptions{
 			Title: "TongStock", Width: 1280, Height: 800,
