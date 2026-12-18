@@ -45,13 +45,13 @@ func narrowHiddenColumn(pageID string) string {
 }
 
 // drillCellKey is the cell of a row that names the stock its click drills
-// into: the method row carries its ID, the signal and watchlist rows the
-// stock code (desktop-shell spec §3). The rows of 范式库 and 股票池 have
-// no stock behind them and do not drill down.
+// into: the signal and watchlist rows carry the stock code
+// (desktop-shell spec §3). The rows of 我的方法 / 范式库 / 股票池 have no
+// stock behind them and do not drill down: a method is not a stock, and
+// pushing its ID into /stock/{code} would land on the failure of a
+// lookup that cannot succeed.
 func drillCellKey(pageID string) string {
 	switch pageID {
-	case PageMethods:
-		return "id"
 	case PageSelection, PageWatchlist:
 		return "code"
 	default:
@@ -89,7 +89,7 @@ func ListPage(svc ListPageService, pageID string, navigate func(string)) shell.P
 				ui.Button("重试").OnClick(reset)
 			}, func() {
 				ui.Loading(func() {
-					ui.Text("正在加载…").Style(shellMutedText)
+					listSkeleton()
 				}, func() {
 					listMetaRow(data)
 					listEmptyNote(data)
@@ -234,4 +234,48 @@ func listVisibleColumns(pageID string, cols []PageColumn) []PageColumn {
 		}
 	}
 	return out
+}
+
+// listSkeleton is the loading state of a list page (desktop-shell
+// states.md): the table before its rows arrive, as gray blocks on the
+// shell's tokens, a header row above them. The loading text stays in the
+// card, in the color of the card it sits on: invisible to the eye, and
+// still there for assistive technology and the tests.
+func listSkeleton() {
+	ui.Column().Role(ui.RoleTable).Style(style.Of(
+		style.Width(style.Fill),
+		style.Background(shell.Surface),
+		style.BorderColor(shell.Border),
+		style.BorderWidth(1),
+		style.Radius(10),
+		style.Padding(12),
+		style.Gap(8),
+	)).Children(func() {
+		ui.Text("正在加载…").Style(style.Of(
+			style.FontSize(shell.FontBody),
+			style.TextColor(shell.Surface),
+		))
+		skeletonRow([]float32{48, 120, 72, 56, 64, 96}, ui.RoleColumnHeader)
+		for i := 0; i < 4; i++ {
+			skeletonRow([]float32{64, 160, 96, 72, 88, 120}, ui.RoleCell)
+		}
+	})
+}
+
+// skeletonRow is one row of the skeleton: gray blocks in the widths the
+// columns will have, named by role for assistive technology.
+func skeletonRow(widths []float32, role ui.AccessRole) {
+	ui.Row().Role(ui.RoleRow).Style(style.Of(
+		style.Width(style.Fill),
+		style.Gap(12),
+	)).Children(func() {
+		for _, w := range widths {
+			ui.Box().Role(role).Style(style.Of(
+				style.Width(w),
+				style.Height(14),
+				style.Background(shell.Border),
+				style.Radius(4),
+			))
+		}
+	})
 }

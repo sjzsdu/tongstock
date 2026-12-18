@@ -1,7 +1,9 @@
 package desktop
 
 import (
+	"context"
 	"errors"
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -77,6 +79,64 @@ func TestTheListPageShowsTheErrorWithARetry(t *testing.T) {
 	}
 }
 
+// blockedPages holds the read of a page back until the test releases it,
+// so the loading state can be seen before the data arrives.
+type blockedPages struct {
+	release chan struct{}
+	page    PageData
+}
+
+func (f *blockedPages) Page(context.Context, string) (PageData, error) {
+	<-f.release
+	return f.page, nil
+}
+
+// skeletonRows counts the rows of the table skeleton in the access tree:
+// the skeleton names its rows by role, so the structure is visible to
+// assistive technology and to the test.
+func skeletonRows(tt *ui.Tester) int {
+	n := 0
+	for _, node := range tt.Access().Nodes {
+		if node.Role == ui.RoleRow {
+			n++
+		}
+	}
+	return n
+}
+
+func TestTheListPageShowsTheTableSkeletonWhileLoading(t *testing.T) {
+	blocked := &blockedPages{release: make(chan struct{}), page: samplePage()}
+	tt := ui.NewTester(listPageView(ListPage(blocked, PageMethods, nil)), 1280, 800)
+
+	// A few frames before the read returns: the skeleton of the table
+	// shows — a header row above four gray rows — not the data.
+	for i := 0; i < 5; i++ {
+		runtime.Gosched()
+		tt.Frame()
+	}
+	if !tt.HasText("正在加载…") {
+		t.Fatalf("the loading state is missing; texts %q", tt.Texts())
+	}
+	if got := skeletonRows(tt); got != 5 {
+		t.Fatalf("the skeleton has %d rows, want 5 (header + 4)", got)
+	}
+	if tt.HasText("均线突破") {
+		t.Fatalf("the rows show before the read returns; texts %q", tt.Texts())
+	}
+
+	close(blocked.release)
+	settle(tt)
+	if !tt.HasText("均线突破") {
+		t.Fatalf("the rows are missing after the read returns; texts %q", tt.Texts())
+	}
+	if tt.HasText("正在加载…") {
+		t.Fatalf("the skeleton stays after the read returns; texts %q", tt.Texts())
+	}
+	if got := skeletonRows(tt); got != 0 {
+		t.Fatalf("the skeleton stays after the read returns: %d rows", got)
+	}
+}
+
 func TestTheListPageHidesTheNarrowColumnOfAWatchlist(t *testing.T) {
 	page := watchlistPage()
 	page.Columns = []PageColumn{{"code", "代码"}, {"name", "名称"}, {"added", "加入时间"}}
@@ -131,17 +191,21 @@ func TestARowOfTheSelectionPageGoesToTheDetailPageOfTheStock(t *testing.T) {
 	}
 }
 
-func TestARowOfTheMethodsPageGoesToTheDetailRouteOfItsID(t *testing.T) {
+func TestAMethodRowDoesNotDrillDown(t *testing.T) {
 	svc := &fakePages{page: samplePage()}
 	var path string
 	tt := ui.NewTester(listPageView(ListPage(svc, PageMethods, func(p string) { path = p })), 1280, 800)
 	settle(tt)
 
+	// A method has no stock behind it: until a method-detail route
+	// exists, its row does not drill into the detail page of a stock.
+	// The click may land on the plain text of a cell, but no row takes
+	// it, so no route follows.
 	if err := tt.Click("均线突破"); err != nil {
 		t.Fatal(err)
 	}
-	if path != "/stock/m1" {
-		t.Fatalf("the row went to %q, want %q", path, "/stock/m1")
+	if path != "" {
+		t.Fatalf("the method row went to %q, want no drill-down", path)
 	}
 }
 
