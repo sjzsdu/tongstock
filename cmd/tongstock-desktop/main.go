@@ -1,6 +1,10 @@
-// Command tongstock-desktop is the MyGo native-UI desktop app. It opens three
-// windows (今日决策 / 个股详情 / 持仓卖出) that call the same shared kernel as
-// the CLI; it starts no webview and listens on no HTTP port.
+// Command tongstock-desktop is the MyGo native-UI desktop app. It opens one
+// window: the shell, with its sidebar, its top bar and the router the
+// pages show in. It starts no webview and listens on no HTTP port.
+//
+// The pages of the shell are mounted by the issues that migrate them; the
+// old windows of the former layout are still there, opened from the menu
+// and the tray, until the issue that retires them takes them down.
 package main
 
 import (
@@ -10,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
 	"github.com/sjzsdu/tongstock/internal/desktop"
+	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/pkg/config"
 )
 
@@ -43,80 +48,89 @@ func main() {
 	// Native UI calls the facade directly; binding the same read-only methods
 	// gives a typed IPC surface for any future non-native view.
 	mygo.Bind(desktop.NewBoundFacade(facade))
-	sync := facade.SyncController()
+	sync := desktop.NewTrackedSync(facade.SyncController())
 
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { sync.Cancel() })
 
+	// The shell is the window's chrome and the router behind it. The pages
+	// it shows are mounted by the issues that migrate them.
+	desktopShell := shell.New(shell.Options{Backend: desktop.NewShellBackend(facade, sync)})
+
 	mygo.App.WhenReady(func() {
-		today := mygo.NewWindow(mygo.WindowOptions{
-			Title: "今日决策", Width: 960, Height: 680,
-			Content: ui.View(desktop.TodayView(facade, sync)),
-		})
-		detail := mygo.NewWindow(mygo.WindowOptions{
-			Title: "个股详情", Width: 820, Height: 620,
-			Content: ui.View(desktop.StockDetailView(facade)),
-		})
-		sell := mygo.NewWindow(mygo.WindowOptions{
-			Title: "持仓卖出", Width: 900, Height: 640,
-			Content: ui.View(desktop.SellQueueView(facade)),
+		main := mygo.NewWindow(mygo.WindowOptions{
+			Title: "TongStock", Width: 1280, Height: 800,
+			MinWidth: 960, MinHeight: 640,
+			// The window remembers where it was and how big it was.
+			StateKey:        "tongstock-main",
+			BackgroundColor: "#0b1220",
+			Content:         desktopShell.Content(),
 		})
 
-		// P3: the remaining Web pages are migrated as native views. Every
-		// window reads only through the facade; no transport/webview involved.
-		type pageSpec struct {
-			title, id     string
-			width, height int
-		}
-		pages := []pageSpec{
-			{"我的选股方法", desktop.PageMethods, 900, 640},
-			{"自选股", desktop.PageWatchlist, 900, 640},
-			{"范式库", desktop.PageParadigms, 940, 680},
-			{"信号筛选", desktop.PageSelection, 940, 680},
-			{"股票池", desktop.PageBlocks, 900, 640},
-			{"配置", desktop.PageSettings, 820, 620},
-		}
-		pageWindows := make(map[string]*mygo.Window, len(pages))
-		for _, spec := range pages {
-			spec := spec
-			pageWindows[spec.id] = mygo.NewWindow(mygo.WindowOptions{
-				Title: spec.title, Width: spec.width, Height: spec.height,
-				Content: ui.View(desktop.PageView(facade, spec.id)),
-			})
-		}
-		kline := mygo.NewWindow(mygo.WindowOptions{
-			Title: "K 线与指标图", Width: 960, Height: 640,
-			Content: ui.View(desktop.KlineView(facade)),
-		})
-
-		show := func(w *mygo.Window) func(*mygo.MenuItem, *mygo.Window) {
+		// The windows of the former layout are still there, opened when the
+		// user asks for one from the menu or the tray. They are no longer
+		// opened all at once at startup, which is what the shell replaces;
+		// the issue that retires them takes them down with the pages they
+		// hold.
+		windows := map[string]*mygo.Window{}
+		open := func(title string, width, height int, makeContent func() mygo.Content) func(*mygo.MenuItem, *mygo.Window) {
 			return func(*mygo.MenuItem, *mygo.Window) {
-				if w != nil && !w.IsDestroyed() {
-					w.Show()
-					w.Focus()
+				w, ok := windows[title]
+				if !ok || w.IsDestroyed() {
+					w = mygo.NewWindow(mygo.WindowOptions{
+						Title: title, Width: width, Height: height, Content: makeContent(),
+					})
+					windows[title] = w
 				}
+				w.Show()
+				w.Focus()
 			}
 		}
-		showPage := func(id string) func(*mygo.MenuItem, *mygo.Window) { return show(pageWindows[id]) }
+		showMain := func(*mygo.MenuItem, *mygo.Window) {
+			if main != nil && !main.IsDestroyed() {
+				main.Show()
+				main.Focus()
+			}
+		}
 
 		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 			{Role: mygo.RoleAppMenu},
 			{Label: "决策", Submenu: []*mygo.MenuItem{
-				{Label: "今日决策", Click: show(today)},
-				{Label: "持仓卖出", Click: show(sell)},
+				{Label: "今日决策", Click: open("今日决策", 960, 680, func() mygo.Content {
+					return ui.View(desktop.TodayView(facade, sync))
+				})},
+				{Label: "持仓卖出", Click: open("持仓卖出", 900, 640, func() mygo.Content {
+					return ui.View(desktop.SellQueueView(facade))
+				})},
 			}},
 			{Label: "研究与管理", Submenu: []*mygo.MenuItem{
-				{Label: "我的选股方法", Click: showPage(desktop.PageMethods)},
-				{Label: "范式库", Click: showPage(desktop.PageParadigms)},
-				{Label: "信号筛选", Click: showPage(desktop.PageSelection)},
+				{Label: "我的选股方法", Click: open("我的选股方法", 900, 640, func() mygo.Content {
+					return ui.View(desktop.PageView(facade, desktop.PageMethods))
+				})},
+				{Label: "范式库", Click: open("范式库", 940, 680, func() mygo.Content {
+					return ui.View(desktop.PageView(facade, desktop.PageParadigms))
+				})},
+				{Label: "信号筛选", Click: open("信号筛选", 940, 680, func() mygo.Content {
+					return ui.View(desktop.PageView(facade, desktop.PageSelection))
+				})},
 			}},
 			{Label: "行情工具", Submenu: []*mygo.MenuItem{
-				{Label: "个股详情", Click: show(detail)},
-				{Label: "自选股", Click: showPage(desktop.PageWatchlist)},
-				{Label: "股票池", Click: showPage(desktop.PageBlocks)},
-				{Label: "K 线图", Click: show(kline)},
+				{Label: "个股详情", Click: open("个股详情", 820, 620, func() mygo.Content {
+					return ui.View(desktop.StockDetailView(facade))
+				})},
+				{Label: "自选股", Click: open("自选股", 900, 640, func() mygo.Content {
+					return ui.View(desktop.PageView(facade, desktop.PageWatchlist))
+				})},
+				{Label: "股票池", Click: open("股票池", 900, 640, func() mygo.Content {
+					return ui.View(desktop.PageView(facade, desktop.PageBlocks))
+				})},
+				{Label: "K 线图", Click: open("K 线与指标图", 960, 640, func() mygo.Content {
+					return ui.View(desktop.KlineView(facade))
+				})},
 			}},
 			{Label: "系统", Submenu: []*mygo.MenuItem{
-				{Label: "配置", Click: showPage(desktop.PageSettings)},
+				{Label: "配置", Click: open("配置", 820, 620, func() mygo.Content {
+					return ui.View(desktop.PageView(facade, desktop.PageSettings))
+				})},
 			}},
 			{Role: mygo.RoleWindowMenu},
 		}))
@@ -124,12 +138,25 @@ func main() {
 		tray, err := mygo.NewTray(mygo.TrayOptions{
 			ToolTip: "TongStock 桌面端",
 			Menu: mygo.NewMenu([]*mygo.MenuItem{
-				{Label: "今日决策", Click: show(today)},
-				{Label: "个股详情", Click: show(detail)},
-				{Label: "持仓卖出", Click: show(sell)},
-				{Label: "我的选股方法", Click: showPage(desktop.PageMethods)},
-				{Label: "信号筛选", Click: showPage(desktop.PageSelection)},
-				{Label: "K 线图", Click: show(kline)},
+				{Label: "主窗口", Click: showMain},
+				{Label: "今日决策", Click: open("今日决策", 960, 680, func() mygo.Content {
+					return ui.View(desktop.TodayView(facade, sync))
+				})},
+				{Label: "个股详情", Click: open("个股详情", 820, 620, func() mygo.Content {
+					return ui.View(desktop.StockDetailView(facade))
+				})},
+				{Label: "持仓卖出", Click: open("持仓卖出", 900, 640, func() mygo.Content {
+					return ui.View(desktop.SellQueueView(facade))
+				})},
+				{Label: "我的选股方法", Click: open("我的选股方法", 900, 640, func() mygo.Content {
+					return ui.View(desktop.PageView(facade, desktop.PageMethods))
+				})},
+				{Label: "信号筛选", Click: open("信号筛选", 940, 680, func() mygo.Content {
+					return ui.View(desktop.PageView(facade, desktop.PageSelection))
+				})},
+				{Label: "K 线图", Click: open("K 线与指标图", 960, 640, func() mygo.Content {
+					return ui.View(desktop.KlineView(facade))
+				})},
 				mygo.Separator(),
 				{Role: mygo.RoleQuit},
 			}),
