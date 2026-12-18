@@ -20,6 +20,9 @@ type ChartWindowOpener interface {
 type ChartWindow interface {
 	// Show brings the window to the front.
 	Show()
+	// SetTitle names the window again, so that a window that is reused
+	// carries the code it shows now.
+	SetTitle(title string)
 	// IsDestroyed tells whether the window is gone.
 	IsDestroyed() bool
 }
@@ -52,14 +55,17 @@ func newAuxChartWindow(svc ChartService, open func(string, mygo.Content, *mygo.W
 func (w *AuxChartWindow) SetMainWindow(main *mygo.Window) { w.main = main }
 
 // OpenChart opens the window of the code, or brings the one that is open
-// to the front.
+// to the front and names it after the code, so that a window that is
+// reused does not keep the title of its first stock.
 func (w *AuxChartWindow) OpenChart(code string) {
 	w.code.Set(code)
+	title := "TongStock · K 线 " + code
 	if w.win != nil && !w.win.IsDestroyed() {
+		w.win.SetTitle(title)
 		w.win.Show()
 		return
 	}
-	w.win = w.open("TongStock · K 线 "+code, ui.View(func() {
+	w.win = w.open(title, ui.View(func() {
 		chartWindowContent(w.svc, w.code)
 	}), w.main)
 }

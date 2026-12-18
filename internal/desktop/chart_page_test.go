@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -100,5 +101,11 @@ func TestTheAuxiliaryWindowIsOpenedOnlyOnce(t *testing.T) {
 	}
 	if aux.code.Peek() != "000001" {
 		t.Fatalf("the window shows %q, want %q", aux.code.Peek(), "000001")
+	}
+	// A window that is reused carries the code it shows now, not the one
+	// it was opened with.
+	want := []string{"TongStock · K 线 600519", "TongStock · K 线 000001"}
+	if strings.Join(windows.last.titles, "|") != strings.Join(want, "|") {
+		t.Fatalf("the window was named %q, want %q", windows.last.titles, want)
 	}
 }
