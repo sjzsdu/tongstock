@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- TongStock 概念 A · 蜡烛决策 · 母版 1024（macOS 带边版） -->
+  <!-- 几何：图形落在 824×824 圆角矩形内、居中，四周各留 100px 透明边（824/1024 ≈ 80.5%，苹果网格） -->
+  <!-- 内部造型以 512 坐标设计，经 translate(100,100) scale(1.609375) 映射到 824 -->
+  <!-- Windows/Linux 满幅版：去掉透明边，令圆角矩形铺满 1024 画布（导出阶段生成） -->
+  <defs>
+    <linearGradient id="gA" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16233f"/>
+      <stop offset="1" stop-color="#0b1220"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(100,100) scale(1.609375)">
+    <rect width="512" height="512" rx="118" fill="url(#gA)"/>
+    <g stroke-linecap="round">
+      <line x1="150" y1="150" x2="150" y2="368" stroke="#22c55e" stroke-width="30"/>
+      <rect x="120" y="212" width="60" height="110" rx="8" fill="#22c55e"/>
+      <line x1="256" y1="112" x2="256" y2="352" stroke="#ef4444" stroke-width="30"/>
+      <rect x="226" y="168" width="60" height="140" rx="8" fill="#ef4444"/>
+      <line x1="362" y1="176" x2="362" y2="400" stroke="#ef4444" stroke-width="30"/>
+      <rect x="332" y="228" width="60" height="128" rx="8" fill="#ef4444"/>
+    </g>
+    <path d="M96 300 L 220 220 L 300 268 L 420 140" fill="none" stroke="#1677ff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M352 132 L 436 126 L 428 210" fill="none" stroke="#1677ff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

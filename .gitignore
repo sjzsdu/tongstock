@@ -9,6 +9,10 @@ tongstock-cli
 tmp
 dist/
 
+# The icon set is an intermediate of the icon generation, the icns it
+# makes is the asset the packaging reads.
+assets/icons/tongstock.iconset/
+
 # MyGo updater private key must never be committed
 mygo-update.key
 

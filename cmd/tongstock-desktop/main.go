@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/assets"
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
 	"github.com/sjzsdu/tongstock/internal/desktop"
 	"github.com/sjzsdu/tongstock/pkg/config"
@@ -48,6 +49,13 @@ func main() {
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { sync.Cancel() })
 
 	mygo.App.WhenReady(func() {
+		// The icon of the app: the Dock icon on macOS, the window icon on
+		// Windows and Linux. The packaged app carries the same icon in its
+		// bundle; this keeps the development build in step with it.
+		if err := mygo.App.Dock.SetIcon(assets.App()); err != nil {
+			log.Printf("设置应用图标失败（不影响主窗口）: %v", err)
+		}
+
 		today := mygo.NewWindow(mygo.WindowOptions{
 			Title: "今日决策", Width: 960, Height: 680,
 			Content: ui.View(desktop.TodayView(facade, sync)),
@@ -122,7 +130,10 @@ func main() {
 		}))
 
 		tray, err := mygo.NewTray(mygo.TrayOptions{
-			ToolTip: "TongStock 桌面端",
+			ID:             "tongstock",
+			ToolTip:        "TongStock 桌面端",
+			Icon:           assets.Tray(),
+			IconIsTemplate: assets.TrayIsTemplate(),
 			Menu: mygo.NewMenu([]*mygo.MenuItem{
 				{Label: "今日决策", Click: show(today)},
 				{Label: "个股详情", Click: show(detail)},
