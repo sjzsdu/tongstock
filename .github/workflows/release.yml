@@ -228,7 +228,7 @@ jobs:
       - name: Upload desktop artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: tongstock-desktop-${{ matrix.platform }}
+          name: tongstock-desktop-${{ replace(matrix.platform, '/', '-') }}
           path: dist/desktop/**
           if-no-files-found: error
 
