@@ -1,0 +1,477 @@
+package desktop
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/internal/dashboard"
+	"github.com/sjzsdu/tongstock/internal/desktop/shell"
+	"github.com/sjzsdu/tongstock/internal/selection"
+)
+
+// DashboardService is what the 决策 pages and the settings page read: the
+// dashboard read model of the day, the position decisions of the last run
+// and the key-value table of the settings. *Facade implements it; headless
+// tests use an in-memory fake.
+type DashboardService interface {
+	Today(ctx context.Context) (*dashboard.Today, error)
+	SellQueue(ctx context.Context) (SellQueue, error)
+	Page(ctx context.Context, id string) (PageData, error)
+}
+
+// MountDashboardPages mounts the 决策 pages and the settings page of the
+// shell: 今日决策 (the shell's default route), 持仓卖出 and 配置. The
+// candidates of 今日决策 drill into the detail page of a stock.
+func MountDashboardPages(sh *shell.Shell, svc DashboardService, sync SyncService) {
+	sh.Register(shell.RouteToday, TodayPage(svc, sync, sh.Navigate))
+	sh.Register(shell.RoutePositions, SellQueuePage(svc))
+	sh.Register(shell.RouteSettings, ListPage(svc, PageSettings, nil))
+}
+
+// TodayPage is the page the shell opens on: the three summary cards (方法
+// 健康 / 持仓概览 / 选股概览), the card that says why the list is empty,
+// the table of the candidates, the sync card and the work log
+// (desktop-shell spec §3).
+func TodayPage(svc DashboardService, sync SyncService, navigate func(string)) shell.Page {
+	return func(string) {
+		codes := ui.NewSignal("")
+		progress := ui.NewSignal("")
+		running := ui.NewSignal(false)
+		revision := ui.NewSignal(0)
+
+		// startSync runs the sync task and keeps its progress line. The
+		// shell's backend watches the same tracked sync, so the dot beside
+		// 今日决策 in the sidebar follows it.
+		startSync := func() {
+			list := syncCodes(codes)
+			ch, err := sync.Start(list)
+			if err != nil {
+				progress.Set(err.Error())
+				return
+			}
+			running.Set(true)
+			c := ui.Current()
+			go func() {
+				for p := range ch {
+					msg := p.Message
+					if p.Err != "" && p.Err != "canceled" {
+						msg += "（" + p.Err + "）"
+					}
+					update := p
+					c.Post(func() {
+						progress.Set(fmt.Sprintf("%d/%d %s", update.Done, update.Total, msg))
+						if update.Ended {
+							running.Set(false)
+							revision.Update(func(n int) int { return n + 1 })
+						}
+					})
+				}
+			}()
+		}
+
+		today := ui.NewAsync(func() int { return revision.Get() }, func(ctx context.Context, _ int) (*dashboard.Today, error) {
+			return svc.Today(ctx)
+		})
+		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
+
+		ui.Column().Style(shellPageStyle).Children(func() {
+			ui.Row().Style(style.Of(
+				style.Width(style.Fill),
+				style.Gap(12),
+				style.Align(style.Center),
+			)).Children(func() {
+				ui.Text("今日决策").Style(shellSectionTitle)
+				ui.Spacer()
+				ui.Button("刷新").OnClick(refresh)
+			})
+			ui.Errored(func(err error, reset func()) {
+				ui.Text("加载今日决策失败：" + err.Error()).Style(shellErrorText)
+				ui.Button("重试").OnClick(reset)
+			}, func() {
+				ui.Loading(func() {
+					ui.Text("正在加载今日决策…").Style(shellMutedText)
+				}, func() {
+					todaySummaryCards(today)
+					todayEmptyCard(today)
+					todayCandidates(today, navigate)
+					todayWorkLog(today)
+				})
+			})
+			todaySyncCard(codes, progress, running, sync, startSync)
+		})
+	}
+}
+
+// syncCodes splits the text of the sync input into the codes to sync.
+func syncCodes(codes *ui.Signal[string]) []string {
+	return strings.FieldsFunc(codes.Peek(), func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\n' || r == '\t'
+	})
+}
+
+// todaySummaryCards is the line of the three summary cards: 方法健康 /
+// 持仓概览 / 选股概览. In a narrow window the line wraps and the cards
+// stack (desktop-shell states.md).
+func todaySummaryCards(today *ui.Async[*dashboard.Today]) {
+	ui.Row().Style(style.Of(
+		style.Width(style.Fill),
+		style.Gap(12),
+		style.Wrap(true),
+	)).Children(func() {
+		todayCard(today, "方法健康", func(t *dashboard.Today) string {
+			return fmt.Sprintf("验证 %d · 观察 %d · 系统健康 %s", t.Methods.Verified, t.Methods.Observing, t.Health.Overall)
+		})
+		todayCard(today, "持仓概览", func(t *dashboard.Today) string {
+			return fmt.Sprintf("持仓 %d 只 · 紧急动作 %d · 最近决策 %s",
+				t.Positions.HoldingCount, t.Positions.UrgentActions, orDash(t.Positions.LatestRunDate))
+		})
+		todayCard(today, "选股概览", func(t *dashboard.Today) string {
+			if t.Selection == nil {
+				return "暂无选股结果"
+			}
+			return fmt.Sprintf("%s · 候选 %d · 买入 %d",
+				t.Selection.SnapshotDate, t.Selection.CandidateCount, t.Selection.BuyCount)
+		})
+	})
+}
+
+// todayCard is one summary card: its title and one line of facts, which
+// follows the read model as it refreshes.
+func todayCard(today *ui.Async[*dashboard.Today], title string, facts func(*dashboard.Today) string) {
+	ui.Column().Style(shellCardStyle).Children(func() {
+		ui.Text(title).Style(style.Of(
+			style.FontSize(shell.FontBody),
+			style.FontWeight(style.Bold),
+			style.TextColor(shell.Text),
+		))
+		ui.Text(func() string {
+			t := today.Get()
+			if t == nil {
+				return ""
+			}
+			return facts(t)
+		}).Style(shellMutedText)
+	})
+}
+
+// todayEmptyCard is the card that says why the candidate list is empty,
+// with the words of the read model. It only shows when the read model
+// names a reason that is not「有候选」.
+func todayEmptyCard(today *ui.Async[*dashboard.Today]) {
+	ui.Show(func() bool {
+		t := today.Get()
+		return t != nil && t.Empty.Reason != "" && t.Empty.Reason != dashboard.ReasonHasCandidates
+	}, func() {
+		ui.Column().Style(shellCardStyle).Children(func() {
+			ui.Text(func() string { return today.Get().Empty.Title }).Style(shellBodyText)
+			ui.Text(func() string { return today.Get().Empty.Message }).Style(shellMutedText)
+		})
+	})
+}
+
+// todayColumn is one column of the candidate table.
+type todayColumn struct{ key, label string }
+
+// todayCandidateColumns are the columns of the candidate table, in order.
+var todayCandidateColumns = []todayColumn{
+	{"rank", "排名"},
+	{"code", "代码"},
+	{"action", "动作"},
+	{"score", "得分"},
+	{"buy_window", "买入窗口"},
+	{"position_cap", "仓位上限"},
+	{"date", "数据日期"},
+}
+
+// todayVisibleColumns drops the data-date column in a narrow window
+// (desktop-shell states.md).
+func todayVisibleColumns() []todayColumn {
+	if windowWidth() >= shell.NarrowWidth {
+		return todayCandidateColumns
+	}
+	out := make([]todayColumn, 0, len(todayCandidateColumns)-1)
+	for _, c := range todayCandidateColumns {
+		if c.key != "date" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// todayCandidates is the table of the candidates of the day: a header row,
+// then one row per candidate. A row goes to the detail page of its stock.
+func todayCandidates(today *ui.Async[*dashboard.Today], navigate func(string)) {
+	ui.Show(func() bool {
+		t := today.Get()
+		return t != nil && t.Selection != nil && len(t.Selection.Candidates) > 0
+	}, func() {
+		ui.Column().Style(shellCardStyle).Children(func() {
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12))).Children(func() {
+				ui.For(todayVisibleColumns,
+					func(c todayColumn) string { return c.key },
+					func(c todayColumn) {
+						ui.Text(c.label).Style(style.Of(
+							style.FontSize(shell.FontLabel),
+							style.FontWeight(style.Bold),
+							style.TextColor(shell.TextMuted),
+						))
+					})
+			})
+			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.Gap(4))).Children(func() {
+				ui.For(func() []selection.Candidate {
+					t := today.Get()
+					if t == nil || t.Selection == nil {
+						return nil
+					}
+					return t.Selection.Candidates
+				}, func(c selection.Candidate) string { return c.SnapshotID + "/" + c.Code }, func(c selection.Candidate) {
+					todayCandidateRow(c, navigate)
+				})
+			})
+		})
+	})
+}
+
+// todayCandidateRow is one candidate: 排名 / 代码 / 动作 / 得分 / 买入
+// 窗口 / 仓位上限 / 数据日期. A click goes to the detail page of the
+// stock.
+func todayCandidateRow(c selection.Candidate, navigate func(string)) {
+	r := ui.Row().Style(style.Of(
+		style.Width(style.Fill),
+		style.Gap(12),
+		style.Padding(4, 8),
+	))
+	if navigate != nil && c.Code != "" {
+		r = r.OnClick(func() { navigate(shell.StockPath(c.Code)) })
+	}
+	positionCap := "—"
+	if c.PositionCapPct > 0 {
+		positionCap = fmt.Sprintf("%.0f%%", c.PositionCapPct)
+	}
+	r.Children(func() {
+		ui.Text(fmt.Sprintf("#%d", c.Rank)).Style(shellBodyText)
+		ui.Text(c.Code).Style(shellMonoText)
+		ui.Text(c.Action).Style(shellBodyText)
+		ui.Text(fmt.Sprintf("%.1f", c.Score)).Style(shellMonoText)
+		ui.Text(orDash(c.BuyWindow)).Style(shellBodyText)
+		ui.Text(positionCap).Style(shellBodyText)
+		if windowWidth() >= shell.NarrowWidth {
+			ui.Text(c.DataDate).Style(shellMutedText)
+		}
+	})
+}
+
+// todayWorkLog is the work log of the day: the first five lines, and the
+// ones beyond them behind 「展开其余」 (desktop-shell spec §3, the new
+// interaction the spec notes).
+func todayWorkLog(today *ui.Async[*dashboard.Today]) {
+	expanded := ui.NewSignal(false)
+	ui.Show(func() bool {
+		t := today.Get()
+		return t != nil && t.WorkLog.Available && len(t.WorkLog.Lines) > 0
+	}, func() {
+		ui.Column().Style(shellCardStyle).Children(func() {
+			ui.Text("工作日志").Style(shellSectionTitle)
+			ui.For(func() []dashboard.WorkLogLine {
+				t := today.Get()
+				if t == nil {
+					return nil
+				}
+				lines := t.WorkLog.Lines
+				if !expanded.Get() && len(lines) > 5 {
+					return lines[:5]
+				}
+				return lines
+			}, func(l dashboard.WorkLogLine) string { return l.Key }, func(l dashboard.WorkLogLine) {
+				ui.Text(func() string {
+					return fmt.Sprintf("%s %s: %d", l.Label, l.Detail, l.Value)
+				}).Style(shellMutedText)
+			})
+			ui.Show(func() bool {
+				t := today.Get()
+				return t != nil && !expanded.Get() && len(t.WorkLog.Lines) > 5
+			}, func() {
+				ui.Button(func() string {
+					t := today.Get()
+					if t == nil {
+						return "展开其余"
+					}
+					return fmt.Sprintf("展开其余 %d 条", len(t.WorkLog.Lines)-5)
+				}).OnClick(func() { expanded.Set(true) })
+			})
+		})
+	})
+}
+
+// todaySyncCard is the card of the sync task: the codes to sync, the
+// button that starts it, the way out, and the progress line (desktop-shell
+// spec §3).
+func todaySyncCard(codes, progress *ui.Signal[string], running *ui.Signal[bool], sync SyncService, startSync func()) {
+	ui.Column().Style(shellCardStyle).Children(func() {
+		ui.Text("同步数据").Style(shellSectionTitle)
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+			ui.TextInput(codes).Placeholder("000001,600519").Label("同步代码输入")
+			ui.PrimaryButton("同步数据").Disabled(func() bool { return running.Get() }).OnClick(startSync)
+			ui.Button("取消同步").Disabled(func() bool { return !running.Get() }).OnClick(func() { sync.Cancel() })
+		})
+		ui.Text(func() string {
+			v := progress.Get()
+			if v == "" {
+				return "同步进度：空闲"
+			}
+			return "同步进度：" + v
+		}).Style(shellMutedText)
+	})
+}
+
+// SellQueuePage is the 持仓卖出 page: the meta line of the last decision
+// run, then one card per decision. The confirmation button is a
+// placeholder: the desktop has no sell path yet (desktop-shell spec §3,
+// states.md).
+func SellQueuePage(svc DashboardService) shell.Page {
+	return func(string) {
+		revision := ui.NewSignal(0)
+		queue := ui.NewAsync(func() int { return revision.Get() }, func(ctx context.Context, _ int) (SellQueue, error) {
+			return svc.SellQueue(ctx)
+		})
+		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
+
+		ui.Column().Style(shellPageStyle).Children(func() {
+			ui.Row().Style(style.Of(
+				style.Width(style.Fill),
+				style.Gap(12),
+				style.Align(style.Center),
+			)).Children(func() {
+				ui.Text("持仓卖出").Style(shellSectionTitle)
+				ui.Spacer()
+				ui.Button("刷新").OnClick(refresh)
+			})
+			ui.Errored(func(err error, reset func()) {
+				ui.Text("加载持仓决策失败：" + err.Error()).Style(shellErrorText)
+				ui.Button("重试").OnClick(reset)
+			}, func() {
+				ui.Loading(func() {
+					ui.Text("正在读取持仓决策…").Style(shellMutedText)
+				}, func() {
+					sellQueueMeta(queue)
+					ui.Show(func() bool { return len(queue.Get().Decisions) == 0 }, func() {
+						ui.Column().Style(shellCardStyle).Children(func() {
+							ui.Text(func() string {
+								note := queue.Get().Note
+								if note == "" {
+									note = "暂无持仓决策。执行 `tongstock position decide` 后在这里展示。"
+								}
+								return note
+							}).Style(shellBodyText)
+						})
+					})
+					ui.Show(func() bool { return len(queue.Get().Decisions) > 0 }, func() {
+						ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.Gap(8))).Children(func() {
+							ui.For(func() []SellDecision { return queue.Get().Decisions },
+								func(d SellDecision) string { return sellDecisionKey(d) },
+								func(d SellDecision) {
+									sellDecisionCard(d)
+								})
+						})
+					})
+				})
+			})
+		})
+	}
+}
+
+// sellQueueMeta is the line of the run's meta facts: which run, which
+// snapshot, which engine, how many decisions.
+func sellQueueMeta(queue *ui.Async[SellQueue]) {
+	ui.Text(func() string {
+		q := queue.Get()
+		created := "未知"
+		if !q.CreatedAt.IsZero() {
+			created = q.CreatedAt.Format(dateLayout)
+		}
+		return fmt.Sprintf("决策运行 %s · 快照 %s · 引擎 %s · 决策 %d 条 · %s",
+			q.ID, q.SnapshotDate, q.EngineVersion, len(q.Decisions), created)
+	}).Style(shellMutedText)
+}
+
+// sellDecisionCard is one decision of the queue: the action and the stock
+// it names, its numbers in the color of the market (涨红跌绿, ADR-0001),
+// the partitions of its reasoning, and the placeholder of the confirmation
+// the sell path will one day ask for.
+func sellDecisionCard(d SellDecision) {
+	action := d.Action
+	if d.Inferred {
+		action += "（推断）"
+	}
+	ui.Column().Style(shellCardStyle).Children(func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Align(style.Center))).Children(func() {
+			ui.Text(action).Style(style.Of(
+				style.FontWeight(style.Bold),
+				style.TextColor(shell.Text),
+			))
+			ui.Text(d.Code).Style(shellMonoText)
+			ui.Text(d.Name).Style(shellBodyText)
+			ui.Text(d.Priority).Style(shellMutedText)
+			ui.Spacer()
+			// 卖出确认是未来能力占位：桌面端没有下单写路径，按钮只渲染、
+			// 不动作（states.md 全局状态表）。
+			ui.Button("卖出确认…（未来能力占位）").Disabled(func() bool { return true }).OnClick(func() {})
+		})
+		ui.Text(func() string {
+			return fmt.Sprintf("数量 %d · 成本 %.2f · 现价 %.2f · 收益 %+.2f%%", d.Quantity, d.Cost, d.CurrentPrice, d.ReturnPct)
+		}).Style(style.Of(
+			style.FontSize(shell.FontBody),
+			style.TextColor(func() style.Color {
+				switch {
+				case d.ReturnPct > 0:
+					return shell.PriceUp
+				case d.ReturnPct < 0:
+					return shell.PriceDown
+				default:
+					return shell.PriceFlat
+				}
+			}),
+			style.Font(monoFont),
+		))
+		ui.Text(func() string {
+			return fmt.Sprintf("时限 %s · 价格时间 %s · 可执行 %t", d.Deadline, d.PriceTime, d.Executable)
+		}).Style(shellMutedText)
+		ui.Show(func() bool { return d.SnapshotID != "" || d.MethodID != "" }, func() {
+			ui.Text(func() string {
+				return fmt.Sprintf("依据 快照 %s · 方法 %s · 版本 %s · 选股 %s",
+					d.SnapshotID, d.MethodID, d.MethodVersionID, d.SelectionRunID)
+			}).Style(shellMutedText)
+		})
+		sellDecisionLine("约束", func() string { return d.Constraint })
+		sellDecisionJoinedLine("事实", func() []string {
+			parts := make([]string, 0, len(d.Facts))
+			for _, fact := range d.Facts {
+				parts = append(parts, fact.Detail)
+			}
+			return parts
+		})
+		sellDecisionJoinedLine("反证", func() []string { return d.CounterEvidence })
+		ui.Show(func() bool { return d.Explanation != "" }, func() {
+			ui.Text(func() string { return d.Explanation }).Style(shellMutedText)
+		})
+	})
+}
+
+// sellDecisionLine is one partition of a decision card, shown only when
+// the read model has content for it.
+func sellDecisionLine(label string, content func() string) {
+	ui.Show(func() bool { return strings.TrimSpace(content()) != "" }, func() {
+		ui.Text(func() string { return label + ": " + content() }).Style(shellMutedText)
+	})
+}
+
+// sellDecisionJoinedLine is one partition whose lines the read model gives
+// as a list.
+func sellDecisionJoinedLine(label string, parts func() []string) {
+	ui.Show(func() bool { return len(parts()) > 0 }, func() {
+		ui.Text(func() string { return label + ": " + strings.Join(parts(), "；") }).Style(shellMutedText)
+	})
+}

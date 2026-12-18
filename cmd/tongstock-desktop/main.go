@@ -1,16 +1,20 @@
-// Command tongstock-desktop is the MyGo native-UI desktop app. It opens three
-// windows (今日决策 / 个股详情 / 持仓卖出) that call the same shared kernel as
-// the CLI; it starts no webview and listens on no HTTP port.
+// Command tongstock-desktop is the MyGo native-UI desktop app. It opens one
+// window: the shell, with its sidebar, its top bar and the router the
+// pages show in. It starts no webview and listens on no HTTP port.
+//
+// The windows of the former layout are gone: every page is a route of the
+// shell now. The one window beside the main one is the K-line chart the
+// user opens in a window of its own.
 package main
 
 import (
 	"log"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/assets"
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
 	"github.com/sjzsdu/tongstock/internal/desktop"
+	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/pkg/config"
 )
 
@@ -44,9 +48,26 @@ func main() {
 	// Native UI calls the facade directly; binding the same read-only methods
 	// gives a typed IPC surface for any future non-native view.
 	mygo.Bind(desktop.NewBoundFacade(facade))
-	sync := facade.SyncController()
+	sync := desktop.NewTrackedSync(facade.SyncController())
 
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { sync.Cancel() })
+
+	// The shell is the window's chrome and the router behind it. The pages
+	// it shows are mounted by the issues that migrate them.
+	desktopShell := shell.New(shell.Options{Backend: desktop.NewShellBackend(facade, sync)})
+
+	// The pages already in the shell: the detail page of a stock and its
+	// K-line page. The K-line page opens the window of its own.
+	chartWindow := desktop.NewAuxChartWindow(facade)
+	desktop.MountShellPages(desktopShell, facade, chartWindow)
+
+	// The research/market list pages: 方法 / 范式 / 信号 / 自选 / 股票池,
+	// whose rows drill into the detail page of a stock.
+	desktop.MountListPages(desktopShell, facade)
+
+	// The 决策 pages and the settings page: 今日决策 (the default route),
+	// 持仓卖出 and 配置. Every route of the sidebar is a real page now.
+	desktop.MountDashboardPages(desktopShell, facade, sync)
 
 	mygo.App.WhenReady(func() {
 		// The icon of the app: the Dock icon on macOS, the window icon on
@@ -56,94 +77,38 @@ func main() {
 			log.Printf("设置应用图标失败（不影响主窗口）: %v", err)
 		}
 
-		today := mygo.NewWindow(mygo.WindowOptions{
-			Title: "今日决策", Width: 960, Height: 680,
-			Content: ui.View(desktop.TodayView(facade, sync)),
-		})
-		detail := mygo.NewWindow(mygo.WindowOptions{
-			Title: "个股详情", Width: 820, Height: 620,
-			Content: ui.View(desktop.StockDetailView(facade)),
-		})
-		sell := mygo.NewWindow(mygo.WindowOptions{
-			Title: "持仓卖出", Width: 900, Height: 640,
-			Content: ui.View(desktop.SellQueueView(facade)),
+		// The main window is the only window the app opens by itself.
+		main := mygo.NewWindow(mygo.WindowOptions{
+			Title: "TongStock", Width: 1280, Height: 800,
+			MinWidth: 960, MinHeight: 640,
+			// The window remembers where it was and how big it was.
+			StateKey:        "tongstock-main",
+			BackgroundColor: "#0b1220",
+			Content:         desktopShell.Content(),
 		})
 
-		// P3: the remaining Web pages are migrated as native views. Every
-		// window reads only through the facade; no transport/webview involved.
-		type pageSpec struct {
-			title, id     string
-			width, height int
-		}
-		pages := []pageSpec{
-			{"我的选股方法", desktop.PageMethods, 900, 640},
-			{"自选股", desktop.PageWatchlist, 900, 640},
-			{"范式库", desktop.PageParadigms, 940, 680},
-			{"信号筛选", desktop.PageSelection, 940, 680},
-			{"股票池", desktop.PageBlocks, 900, 640},
-			{"配置", desktop.PageSettings, 820, 620},
-		}
-		pageWindows := make(map[string]*mygo.Window, len(pages))
-		for _, spec := range pages {
-			spec := spec
-			pageWindows[spec.id] = mygo.NewWindow(mygo.WindowOptions{
-				Title: spec.title, Width: spec.width, Height: spec.height,
-				Content: ui.View(desktop.PageView(facade, spec.id)),
-			})
-		}
-		kline := mygo.NewWindow(mygo.WindowOptions{
-			Title: "K 线与指标图", Width: 960, Height: 640,
-			Content: ui.View(desktop.KlineView(facade)),
-		})
+		// The window of the K-line page is a child of the main window: it
+		// closes with it, as the window model asks.
+		chartWindow.SetMainWindow(main)
 
-		show := func(w *mygo.Window) func(*mygo.MenuItem, *mygo.Window) {
-			return func(*mygo.MenuItem, *mygo.Window) {
-				if w != nil && !w.IsDestroyed() {
-					w.Show()
-					w.Focus()
-				}
-			}
+		// The menu bar and the tray speak the shell's language: the 前往
+		// menu holds the sidebar's own entries, the tray holds the two
+		// pages the user opens the app for, and the one window beside the
+		// main one is the K-line chart, opened only when the user asks.
+		opts := desktop.MenuOptions{
+			Navigate:        desktopShell.Navigate,
+			FocusMain:       func() { main.Show(); main.Focus() },
+			OpenChartWindow: func() { chartWindow.OpenChart("") },
 		}
-		showPage := func(id string) func(*mygo.MenuItem, *mygo.Window) { return show(pageWindows[id]) }
 
-		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-			{Role: mygo.RoleAppMenu},
-			{Label: "决策", Submenu: []*mygo.MenuItem{
-				{Label: "今日决策", Click: show(today)},
-				{Label: "持仓卖出", Click: show(sell)},
-			}},
-			{Label: "研究与管理", Submenu: []*mygo.MenuItem{
-				{Label: "我的选股方法", Click: showPage(desktop.PageMethods)},
-				{Label: "范式库", Click: showPage(desktop.PageParadigms)},
-				{Label: "信号筛选", Click: showPage(desktop.PageSelection)},
-			}},
-			{Label: "行情工具", Submenu: []*mygo.MenuItem{
-				{Label: "个股详情", Click: show(detail)},
-				{Label: "自选股", Click: showPage(desktop.PageWatchlist)},
-				{Label: "股票池", Click: showPage(desktop.PageBlocks)},
-				{Label: "K 线图", Click: show(kline)},
-			}},
-			{Label: "系统", Submenu: []*mygo.MenuItem{
-				{Label: "配置", Click: showPage(desktop.PageSettings)},
-			}},
-			{Role: mygo.RoleWindowMenu},
-		}))
+		mygo.App.SetMenu(desktop.BuildMenu(opts))
 
 		tray, err := mygo.NewTray(mygo.TrayOptions{
 			ID:             "tongstock",
 			ToolTip:        "TongStock 桌面端",
 			Icon:           assets.Tray(),
 			IconIsTemplate: assets.TrayIsTemplate(),
-			Menu: mygo.NewMenu([]*mygo.MenuItem{
-				{Label: "今日决策", Click: show(today)},
-				{Label: "个股详情", Click: show(detail)},
-				{Label: "持仓卖出", Click: show(sell)},
-				{Label: "我的选股方法", Click: showPage(desktop.PageMethods)},
-				{Label: "信号筛选", Click: showPage(desktop.PageSelection)},
-				{Label: "K 线图", Click: show(kline)},
-				mygo.Separator(),
-				{Role: mygo.RoleQuit},
-			}),
+			Menu:           desktop.BuildTrayMenu(opts),
 		})
 		if err != nil {
 			log.Printf("创建托盘图标失败（不影响主窗口）: %v", err)

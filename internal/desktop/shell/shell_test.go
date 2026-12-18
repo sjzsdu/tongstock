@@ -1,0 +1,421 @@
+package shell
+
+import (
+	"context"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// fakeBackend is a backend with the facts a test wants the chrome to show.
+type fakeBackend struct {
+	offline bool
+	status  Status
+	err     error
+	syncing *ui.Signal[bool]
+}
+
+func newFakeBackend() *fakeBackend {
+	return &fakeBackend{syncing: ui.NewSignal(false)}
+}
+
+func (b *fakeBackend) IsOffline() bool                        { return b.offline }
+func (b *fakeBackend) Status(context.Context) (Status, error) { return b.status, b.err }
+func (b *fakeBackend) Syncing() ui.Reader[bool]               { return b.syncing }
+
+// settle gives a NewAsync fetch, which runs on its own goroutine, a few
+// frames to deliver its result to the main thread.
+func settle(tt *ui.Tester) {
+	for i := 0; i < 200; i++ {
+		runtime.Gosched()
+		tt.Frame()
+	}
+}
+
+func TestSidebarHasFourGroupsAndNineEntries(t *testing.T) {
+	want := []struct {
+		group, path, title string
+	}{
+		{"决策", RouteToday, "今日决策"},
+		{"决策", RoutePositions, "持仓卖出"},
+		{"研究", RouteMethods, "我的选股方法"},
+		{"研究", RouteParadigms, "范式库"},
+		{"研究", RouteSelection, "信号筛选"},
+		{"行情", RouteWatchlist, "自选股"},
+		{"行情", RoutePools, "股票池"},
+		{"行情", RouteChart, "K 线与指标"},
+		{"系统", RouteSettings, "配置"},
+	}
+	if len(navGroups) != 4 {
+		t.Fatalf("the sidebar has %d groups, want 4", len(navGroups))
+	}
+	if len(navItems) != len(want) {
+		t.Fatalf("the sidebar has %d entries, want %d", len(navItems), len(want))
+	}
+	i := 0
+	for _, g := range navGroups {
+		for _, item := range g.Items {
+			if i >= len(want) {
+				t.Fatalf("the sidebar has more entries than %d", len(want))
+			}
+			w := want[i]
+			if g.Title != w.group || item.Path != w.path || item.Title != w.title {
+				t.Fatalf("entry %d is %s/%s/%q, want %s/%s/%q",
+					i, g.Title, item.Path, item.Title, w.group, w.path, w.title)
+			}
+			if item.Icon == nil {
+				t.Fatalf("entry %q has no icon", item.Title)
+			}
+			i++
+		}
+	}
+}
+
+func TestRouteTitleShowsTheCodeOfARoute(t *testing.T) {
+	cases := map[string]string{
+		RouteToday:      "今日决策",
+		RoutePositions:  "持仓卖出",
+		RouteSettings:   "配置",
+		"/stock/600519": "个股详情 · 600519",
+		"/chart/000001": "K 线与指标 · 000001",
+		"/nothing/here": "TongStock",
+	}
+	for path, want := range cases {
+		if got := routeTitle(path); got != want {
+			t.Errorf("routeTitle(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestNavPathForKeepsTheChartEntryChosen(t *testing.T) {
+	if got := navPathFor(RouteChart); got != RouteChart {
+		t.Errorf("navPathFor(%q) = %q, want %q", RouteChart, got, RouteChart)
+	}
+	if got := navPathFor("/chart/600519"); got != RouteChart {
+		t.Errorf("navPathFor of a stock's chart = %q, want %q", got, RouteChart)
+	}
+	if got := navPathFor("/stock/600519"); got != "" {
+		t.Errorf("navPathFor of a stock = %q, want none", got)
+	}
+}
+
+func TestShellShowsTheSidebarAndTheTopBar(t *testing.T) {
+	backend := newFakeBackend()
+	backend.status = Status{DataDate: "2026-12-18", Freshness: FreshnessOK}
+	s := New(Options{Backend: backend})
+
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	for _, want := range []string{
+		"TongStock", "搜索股票",
+		"今日决策", "持仓卖出", "我的选股方法", "范式库", "信号筛选",
+		"自选股", "股票池", "K 线与指标", "配置",
+		"数据日期 2026-12-18", "新鲜",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("the shell does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+}
+
+func TestShellShowsTheOfflineBanner(t *testing.T) {
+	backend := newFakeBackend()
+	backend.offline = true
+	s := New(Options{Backend: backend})
+
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("离线模式：当前只显示本地缓存，联网后重启可刷新") {
+		t.Fatalf("the offline banner is missing; texts %q", tt.Texts())
+	}
+}
+
+func TestShellHidesTheOfflineBannerWhenOnline(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if tt.HasText("离线模式") {
+		t.Fatalf("the offline banner shows while online; texts %q", tt.Texts())
+	}
+}
+
+func TestSidebarCollapsesBelowTheNarrowWidth(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("持仓卖出") {
+		t.Fatalf("the sidebar does not show its labels; texts %q", tt.Texts())
+	}
+
+	tt.Resize(NarrowWidth-40, 800)
+	settle(tt)
+
+	if tt.HasText("持仓卖出") {
+		t.Fatalf("the sidebar keeps its labels in a narrow window; texts %q", tt.Texts())
+	}
+	if !tt.HasText("今日决策") {
+		t.Fatalf("the top bar lost its title in a narrow window; texts %q", tt.Texts())
+	}
+}
+
+func TestSidebarEntryGoesToItsRoute(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("持仓卖出"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if got := s.Router().Path(); got != RoutePositions {
+		t.Fatalf("the router shows %q, want %q", got, RoutePositions)
+	}
+}
+
+func TestSearchGoesToTheStockRoute(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if err := tt.Focus("搜索股票"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("600519")
+	tt.KeyPress(0, ui.KeyEnter)
+	settle(tt)
+
+	if got := s.Router().Path(); got != "/stock/600519" {
+		t.Fatalf("the router shows %q, want %q", got, "/stock/600519")
+	}
+	if !tt.HasText("个股详情 · 600519") {
+		t.Fatalf("the top bar does not show the stock; texts %q", tt.Texts())
+	}
+}
+
+func TestSearchWithoutACodeShowsAnErrorBesideTheBox(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if err := tt.Focus("搜索股票"); err != nil {
+		t.Fatal(err)
+	}
+	tt.KeyPress(0, ui.KeyEnter)
+	settle(tt)
+
+	if !tt.HasText("请输入股票代码或名称") {
+		t.Fatalf("the search box shows no error; texts %q", tt.Texts())
+	}
+	if got := s.Router().Path(); got != RouteToday {
+		t.Fatalf("the router shows %q, want %q", got, RouteToday)
+	}
+}
+
+func TestSidebarShowsTheUrgentActionsBadge(t *testing.T) {
+	backend := newFakeBackend()
+	backend.status = Status{DataDate: "2026-12-18", Freshness: FreshnessOK, UrgentActions: 3}
+	s := New(Options{Backend: backend})
+
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("紧急动作 3") {
+		t.Fatalf("the sidebar shows no badge; texts %q", tt.Texts())
+	}
+}
+
+func TestSidebarShowsNoBadgeWithoutUrgentActions(t *testing.T) {
+	backend := newFakeBackend()
+	backend.status = Status{DataDate: "2026-12-18", Freshness: FreshnessOK}
+	s := New(Options{Backend: backend})
+
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if tt.HasText("紧急动作") {
+		t.Fatalf("the sidebar shows a badge without urgent actions; texts %q", tt.Texts())
+	}
+}
+
+func TestSidebarShowsTheDotOfARunningSync(t *testing.T) {
+	backend := newFakeBackend()
+	backend.syncing.Set(true)
+	s := New(Options{Backend: backend})
+
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if _, ok := tt.AccessNamed("同步中"); !ok {
+		t.Fatalf("the sidebar shows no dot of a running sync")
+	}
+}
+
+func TestThePagesArePlaceholdersUntilTheyAreMounted(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("页面内容尚未接入。") {
+		t.Fatalf("the page shows no placeholder; texts %q", tt.Texts())
+	}
+}
+
+func TestAMountedPageReplacesThePlaceholder(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	s.Register(RouteToday, func(code string) {
+		ui.Text("今日决策的真实内容")
+	})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("今日决策的真实内容") {
+		t.Fatalf("the mounted page does not show; texts %q", tt.Texts())
+	}
+	if tt.HasText("页面内容尚未接入。") {
+		t.Fatalf("the placeholder is still there; texts %q", tt.Texts())
+	}
+}
+
+func TestTheKeyboardGoesBackAndForward(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("持仓卖出"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := s.Router().Path(); got != RoutePositions {
+		t.Fatalf("the router shows %q, want %q", got, RoutePositions)
+	}
+
+	// The router binds the brackets with Command on macOS, and the
+	// arrows with Alt elsewhere (ui/router.go:1148).
+	back, forward := ui.KeyLeft, ui.KeyRight
+	mods := ui.Alt
+	if runtime.GOOS == "darwin" {
+		back, forward = ui.KeyBracketLeft, ui.KeyBracketRight
+		mods = ui.Super
+	}
+
+	tt.KeyPress(mods, back)
+	settle(tt)
+	if got := s.Router().Path(); got != RouteToday {
+		t.Fatalf("after going back the router shows %q, want %q", got, RouteToday)
+	}
+
+	tt.KeyPress(mods, forward)
+	settle(tt)
+	if got := s.Router().Path(); got != RoutePositions {
+		t.Fatalf("after going forward the router shows %q, want %q", got, RoutePositions)
+	}
+}
+
+func TestTheKeyboardMovesBetweenTheEntries(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if err := tt.Focus("持仓卖出"); err != nil {
+		t.Fatal(err)
+	}
+	tt.KeyPress(0, ui.KeyDown)
+	tt.KeyPress(0, ui.KeyEnter)
+	settle(tt)
+
+	if got := s.Router().Path(); got != RouteMethods {
+		t.Fatalf("the router shows %q, want %q", got, RouteMethods)
+	}
+}
+
+func TestTheEntriesAreOptionsOfAList(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	all := tt.AccessAll()
+	optionRole := -1
+	chosen := 0
+	for _, info := range all {
+		if info.Selected {
+			optionRole = int(info.Role)
+			chosen++
+			if info.Name != "今日决策" {
+				t.Fatalf("the entry marked as chosen is %q, want %q", info.Name, "今日决策")
+			}
+		}
+	}
+	if chosen != 1 {
+		t.Fatalf("%d entries are marked as chosen, want 1", chosen)
+	}
+	options := 0
+	for _, info := range all {
+		if int(info.Role) == optionRole {
+			options++
+		}
+	}
+	if options != len(navItems) {
+		t.Fatalf("the sidebar has %d entries for assistive technology, want %d", options, len(navItems))
+	}
+}
+
+func TestTheCollapsedEntryShowsItsNameInATooltip(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1000, 700)
+	settle(tt)
+
+	// The sidebar is an icon column now; the entry of 持仓卖出 is the
+	// second one, under the entry of 今日决策.
+	tt.MoveTo(ui.Point{X: 25, Y: 99})
+	tt.Advance(2 * time.Second)
+	settle(tt)
+
+	if !tt.HasText("持仓卖出") {
+		t.Fatalf("the collapsed entry shows no tooltip; texts %q", tt.Texts())
+	}
+}
+
+func TestTheStatusThatCannotBeReadLeavesTheBadgesAway(t *testing.T) {
+	backend := newFakeBackend()
+	backend.err = context.DeadlineExceeded
+	s := New(Options{Backend: backend})
+
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("数据状态读取失败") {
+		t.Fatalf("the top bar shows no error; texts %q", tt.Texts())
+	}
+	if tt.HasText("紧急动作") {
+		t.Fatalf("the sidebar shows a badge of a state it cannot read; texts %q", tt.Texts())
+	}
+}
+
+func TestReduceMotionMakesThePagesReplaceEachOtherAtOnce(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTesterWith(s.View(), 1280, 800, ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	settle(tt)
+
+	if got := s.Router().Transition; got != ui.PageNone {
+		t.Fatalf("the router's transition is %v, want %v", got, ui.PageNone)
+	}
+}
+
+func TestThePagesSlideWhenTheDesktopAllowsTheMotion(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if got := s.Router().Transition; got != ui.PageAuto {
+		t.Fatalf("the router's transition is %v, want %v", got, ui.PageAuto)
+	}
+}
