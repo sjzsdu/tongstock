@@ -52,9 +52,13 @@ func newAuxChartWindow(svc ChartService, open func(string, mygo.Content, *mygo.W
 func (w *AuxChartWindow) SetMainWindow(main *mygo.Window) { w.main = main }
 
 // OpenChart opens the window of the code, or brings the one that is open
-// to the front.
+// to the front. An empty code keeps the code the window already shows: the
+// menu bar's 「在独立窗口打开 K 线」 asks for the window before a code was
+// picked, and the window then says where the code comes from.
 func (w *AuxChartWindow) OpenChart(code string) {
-	w.code.Set(code)
+	if code != "" {
+		w.code.Set(code)
+	}
 	if w.win != nil && !w.win.IsDestroyed() {
 		w.win.Show()
 		return
@@ -83,29 +87,35 @@ func openMyGoChartWindow(title string, content mygo.Content, parent *mygo.Window
 }
 
 // chartWindowContent is what the auxiliary window shows: the chart of the
-// code, and nothing else.
+// code, and nothing else. Before a code was picked, it says where the code
+// comes from instead of asking the service for an empty one.
 func chartWindowContent(svc ChartService, code *ui.Signal[string]) {
-	bars := ui.NewAsync(func() string { return strings.TrimSpace(code.Get()) }, func(ctx context.Context, c string) (KlineSeries, error) {
-		return svc.DailyKlines(ctx, c)
-	})
-
+	empty := func() bool { return strings.TrimSpace(code.Get()) == "" }
 	ui.Column().Style(shellPageStyle).Children(func() {
 		ui.Text(func() string {
 			return "K 线 · " + strings.TrimSpace(code.Get())
 		}).Style(shellSectionTitle)
-		ui.Errored(func(err error, reset func()) {
-			ui.Text("读取 K 线失败：" + err.Error()).Style(shellErrorText)
-			ui.Button("重试").OnClick(reset)
-		}, func() {
-			ui.Loading(func() {
-				ui.Text("正在读取日K…").Style(shellMutedText)
-			}, func() {
-				klinePlot(bars, 420, true)
-				ui.Text(func() string {
-					s := bars.Get()
-					return "数据日期 " + orDash(s.DataDate) + " · 新鲜度 " + freshnessText(s.Freshness)
-				}).Style(shellMutedText)
+		ui.Show(func() bool { return !empty() }, func() {
+			bars := ui.NewAsync(func() string { return strings.TrimSpace(code.Get()) }, func(ctx context.Context, c string) (KlineSeries, error) {
+				return svc.DailyKlines(ctx, c)
 			})
+			ui.Errored(func(err error, reset func()) {
+				ui.Text("读取 K 线失败：" + err.Error()).Style(shellErrorText)
+				ui.Button("重试").OnClick(reset)
+			}, func() {
+				ui.Loading(func() {
+					ui.Text("正在读取日K…").Style(shellMutedText)
+				}, func() {
+					klinePlot(bars, 420, true)
+					ui.Text(func() string {
+						s := bars.Get()
+						return "数据日期 " + orDash(s.DataDate) + " · 新鲜度 " + freshnessText(s.Freshness)
+					}).Style(shellMutedText)
+				})
+			})
+		})
+		ui.Show(empty, func() {
+			ui.Text("在「K 线与指标」页输入代码后，可在这里独立查看。").Style(shellMutedText)
 		})
 	})
 }
