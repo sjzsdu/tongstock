@@ -3,6 +3,7 @@ package desktop
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
@@ -23,6 +24,85 @@ func selectionPageData() PageData {
 			{Cells: map[string]string{"rank": "2", "code": "000001", "action": "watch", "score": "72.0"}},
 		},
 	}
+}
+
+func TestTheHeaderLinesUpWithTheRows(t *testing.T) {
+	svc := &fakePages{page: samplePage()}
+	tt := ui.NewTester(listPageView(ListPage(svc, PageMethods, nil)), 1280, 800)
+	settle(tt)
+
+	assertColumnsLineUp(t, tt, [][2]string{{"ID", "m1"}, {"名称", "均线突破"}, {"状态", "verified"}})
+}
+
+func TestTheHeaderKeepsItsColumnsInANarrowWindow(t *testing.T) {
+	page := watchlistPage()
+	page.Columns = []PageColumn{{"code", "代码"}, {"name", "名称"}, {"added", "加入时间"}}
+	page.Rows = []PageRow{{Cells: map[string]string{"code": "600519", "name": "贵州茅台", "added": "2026-12-01"}}}
+	svc := &fakePages{page: page}
+
+	tt := ui.NewTester(listPageView(ListPage(svc, PageWatchlist, nil)), shell.NarrowWidth-40, 800)
+	settle(tt)
+
+	if tt.HasText("加入时间") {
+		t.Fatalf("the narrow window keeps the 加入时间 column; texts %q", tt.Texts())
+	}
+	assertColumnsLineUp(t, tt, [][2]string{{"代码", "600519"}, {"名称", "贵州茅台"}})
+}
+
+func TestALongNameShowsItsWholeValueOnHover(t *testing.T) {
+	long := "均线突破与放量回踩组合的极长方法名称，用于验证表格截断后悬停显示全文"
+	page := samplePage()
+	page.Rows[0].Cells["name"] = long
+	svc := &fakePages{page: page}
+	tt := ui.NewTester(listPageView(ListPage(svc, PageMethods, nil)), 1280, 800)
+	settle(tt)
+
+	if got := countText(tt.Texts(), long); got != 1 {
+		t.Fatalf("the page shows the long name %d times before the hover, want 1", got)
+	}
+	if err := tt.Hover(long); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(2 * time.Second)
+	settle(tt)
+
+	if got := countText(tt.Texts(), long); got != 2 {
+		t.Fatalf("the hover shows the long name %d times, want the cell and its tooltip", got)
+	}
+}
+
+// assertColumnsLineUp checks that every header label and its cell start at
+// the same place and take the same width, which is what keeps a table
+// readable (WAN-453).
+func assertColumnsLineUp(t *testing.T, tt *ui.Tester, pairs [][2]string) {
+	t.Helper()
+	for _, pair := range pairs {
+		header, ok := tt.Find(pair[0])
+		if !ok {
+			t.Fatalf("the header does not show %q; texts %q", pair[0], tt.Texts())
+		}
+		cell, ok := tt.Find(pair[1])
+		if !ok {
+			t.Fatalf("the rows do not show %q; texts %q", pair[1], tt.Texts())
+		}
+		if header.X != cell.X {
+			t.Errorf("the %q column starts at %.1f in the header but %.1f in the rows", pair[0], header.X, cell.X)
+		}
+		if header.W != cell.W {
+			t.Errorf("the %q column is %.1f wide in the header but %.1f in the rows", pair[0], header.W, cell.W)
+		}
+	}
+}
+
+// countText counts the texts that are want, whole.
+func countText(texts []string, want string) int {
+	n := 0
+	for _, s := range texts {
+		if s == want {
+			n++
+		}
+	}
+	return n
 }
 
 func TestTheListPageShowsTheColumnsTheRowsAndTheDataDate(t *testing.T) {
