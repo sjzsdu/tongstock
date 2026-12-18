@@ -11,6 +11,7 @@ import (
 	"log"
 
 	"github.com/egoist/mygo"
+	"github.com/sjzsdu/tongstock/assets"
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
 	"github.com/sjzsdu/tongstock/internal/desktop"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
@@ -69,6 +70,13 @@ func main() {
 	desktop.MountDashboardPages(desktopShell, facade, sync)
 
 	mygo.App.WhenReady(func() {
+		// The icon of the app: the Dock icon on macOS, the window icon on
+		// Windows and Linux. The packaged app carries the same icon in its
+		// bundle; this keeps the development build in step with it.
+		if err := mygo.App.Dock.SetIcon(assets.App()); err != nil {
+			log.Printf("设置应用图标失败（不影响主窗口）: %v", err)
+		}
+
 		// The main window is the only window the app opens by itself.
 		main := mygo.NewWindow(mygo.WindowOptions{
 			Title: "TongStock", Width: 1280, Height: 800,
@@ -96,8 +104,11 @@ func main() {
 		mygo.App.SetMenu(desktop.BuildMenu(opts))
 
 		tray, err := mygo.NewTray(mygo.TrayOptions{
-			ToolTip: "TongStock 桌面端",
-			Menu:    desktop.BuildTrayMenu(opts),
+			ID:             "tongstock",
+			ToolTip:        "TongStock 桌面端",
+			Icon:           assets.Tray(),
+			IconIsTemplate: assets.TrayIsTemplate(),
+			Menu:           desktop.BuildTrayMenu(opts),
 		})
 		if err != nil {
 			log.Printf("创建托盘图标失败（不影响主窗口）: %v", err)

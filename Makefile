@@ -1,4 +1,4 @@
-.PHONY: all cli desktop install clean check \
+.PHONY: all cli desktop install clean check icons \
 	fmt-check go-check go-arch-check go-migration-check \
 	docker-build docker-push site site-check
 
@@ -52,6 +52,20 @@ cli:
 # `mygo build --upload` 在 release workflow 里生成，见 .github/workflows/release.yml。
 desktop:
 	$(GO) build $(GO_BUILD_FLAGS) -o tongstock-desktop ./cmd/tongstock-desktop
+
+# 应用图标：由母版 SVG 重绘产出（每个尺寸重新绘制，不是位图缩放）。
+# macOS 的 icns 由系统的 iconutil 装配——小尺寸要用 ARGB 载荷，只有 macOS
+# 的工具写得对；其余平台由生成器直接写出。
+ICON_SVG := assets/icon-source/icon-concept-a.svg
+ICONSET := assets/icons/tongstock.iconset
+
+icons:
+	$(GO) run ./cmd/icongen --svg $(ICON_SVG) --out assets
+	@if command -v iconutil >/dev/null 2>&1; then \
+		iconutil -c icns $(ICONSET) -o assets/icons/tongstock.icns; \
+	else \
+		echo "iconutil 不在 PATH 中，跳过 icns 装配（提交在仓库里的 icns 仍然可用）"; \
+	fi
 
 quality-check: cli
 	./$(CLI_BIN) quality check --block
