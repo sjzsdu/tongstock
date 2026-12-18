@@ -4,5 +4,9 @@
   "identifier": "com.tongstock.desktop",
   "version": "0.1.0",
   "main": "./cmd/tongstock-desktop",
-  "out": "dist/desktop"
+  "out": "dist/desktop",
+  "icon": "assets/icon.png",
+  "macos": {
+    "icon": "assets/icons/tongstock.icns"
+  }
 }
