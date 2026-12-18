@@ -133,10 +133,13 @@ jobs:
         include:
           - os: ubuntu-latest
             platform: linux/amd64
+            artifact: linux-amd64
           - os: macos-15
             platform: darwin/arm64
+            artifact: darwin-arm64
           - os: windows-latest
             platform: windows/amd64
+            artifact: windows-amd64
     steps:
       - uses: actions/checkout@v4
       - name: Set up Go
@@ -228,7 +231,7 @@ jobs:
       - name: Upload desktop artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: tongstock-desktop-${{ replace(matrix.platform, '/', '-') }}
+          name: tongstock-desktop-${{ matrix.artifact }}
           path: dist/desktop/**
           if-no-files-found: error
 
