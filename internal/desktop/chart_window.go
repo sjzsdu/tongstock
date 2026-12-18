@@ -1,0 +1,111 @@
+package desktop
+
+import (
+	"context"
+	"strings"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+// ChartWindowOpener opens the K-line page in a window of its own.
+type ChartWindowOpener interface {
+	// OpenChart opens the auxiliary window for the code, or brings the one
+	// that is open to the front: at most one at a time (desktop-shell
+	// flow.md).
+	OpenChart(code string)
+}
+
+// ChartWindow is the window of the K-line page.
+type ChartWindow interface {
+	// Show brings the window to the front.
+	Show()
+	// IsDestroyed tells whether the window is gone.
+	IsDestroyed() bool
+}
+
+// AuxChartWindow is the auxiliary window of the K-line page. It keeps the
+// window it made, so that a second request brings that one to the front
+// instead of opening another.
+type AuxChartWindow struct {
+	svc  ChartService
+	code *ui.Signal[string]
+	win  ChartWindow
+	main *mygo.Window
+	open func(title string, content mygo.Content, parent *mygo.Window) ChartWindow
+}
+
+// NewAuxChartWindow makes the auxiliary window of the K-line page.
+func NewAuxChartWindow(svc ChartService) *AuxChartWindow {
+	return newAuxChartWindow(svc, openMyGoChartWindow)
+}
+
+// newAuxChartWindow makes the auxiliary window with the way it opens its
+// window: a test makes a window of its own.
+func newAuxChartWindow(svc ChartService, open func(string, mygo.Content, *mygo.Window) ChartWindow) *AuxChartWindow {
+	return &AuxChartWindow{svc: svc, code: ui.NewSignal(""), open: open}
+}
+
+// SetMainWindow makes the main window the parent of the auxiliary one, so
+// that the auxiliary window closes with it: the main window is the only
+// window that stays (desktop-shell flow.md).
+func (w *AuxChartWindow) SetMainWindow(main *mygo.Window) { w.main = main }
+
+// OpenChart opens the window of the code, or brings the one that is open
+// to the front.
+func (w *AuxChartWindow) OpenChart(code string) {
+	w.code.Set(code)
+	if w.win != nil && !w.win.IsDestroyed() {
+		w.win.Show()
+		return
+	}
+	w.win = w.open("TongStock · K 线 "+code, ui.View(func() {
+		chartWindowContent(w.svc, w.code)
+	}), w.main)
+}
+
+// openMyGoChartWindow makes the window of the K-line page: it is made
+// without showing it and shown at once, so that no blank window shows in
+// front of the user.
+func openMyGoChartWindow(title string, content mygo.Content, parent *mygo.Window) ChartWindow {
+	opts := mygo.WindowOptions{
+		Title: title, Width: 960, Height: 640,
+		Hidden:  true,
+		Content: content,
+	}
+	if parent != nil {
+		opts.Parent = parent
+	}
+	w := mygo.NewWindow(opts)
+	w.Show()
+	w.Focus()
+	return w
+}
+
+// chartWindowContent is what the auxiliary window shows: the chart of the
+// code, and nothing else.
+func chartWindowContent(svc ChartService, code *ui.Signal[string]) {
+	bars := ui.NewAsync(func() string { return strings.TrimSpace(code.Get()) }, func(ctx context.Context, c string) (KlineSeries, error) {
+		return svc.DailyKlines(ctx, c)
+	})
+
+	ui.Column().Style(shellPageStyle).Children(func() {
+		ui.Text(func() string {
+			return "K 线 · " + strings.TrimSpace(code.Get())
+		}).Style(shellSectionTitle)
+		ui.Errored(func(err error, reset func()) {
+			ui.Text("读取 K 线失败：" + err.Error()).Style(shellErrorText)
+			ui.Button("重试").OnClick(reset)
+		}, func() {
+			ui.Loading(func() {
+				ui.Text("正在读取日K…").Style(shellMutedText)
+			}, func() {
+				klinePlot(bars, 420, true)
+				ui.Text(func() string {
+					s := bars.Get()
+					return "数据日期 " + orDash(s.DataDate) + " · 新鲜度 " + freshnessText(s.Freshness)
+				}).Style(shellMutedText)
+			})
+		})
+	})
+}

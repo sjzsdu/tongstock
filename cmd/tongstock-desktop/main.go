@@ -56,6 +56,11 @@ func main() {
 	// it shows are mounted by the issues that migrate them.
 	desktopShell := shell.New(shell.Options{Backend: desktop.NewShellBackend(facade, sync)})
 
+	// The pages this issue delivers: the detail page of a stock and its
+	// K-line page. The K-line page opens the window of its own.
+	chartWindow := desktop.NewAuxChartWindow(facade)
+	desktop.MountShellPages(desktopShell, facade, chartWindow)
+
 	mygo.App.WhenReady(func() {
 		main := mygo.NewWindow(mygo.WindowOptions{
 			Title: "TongStock", Width: 1280, Height: 800,
@@ -65,6 +70,10 @@ func main() {
 			BackgroundColor: "#0b1220",
 			Content:         desktopShell.Content(),
 		})
+
+		// The window of the K-line page is a child of the main window: it
+		// closes with it, as the window model asks.
+		chartWindow.SetMainWindow(main)
 
 		// The windows of the former layout are still there, opened when the
 		// user asks for one from the menu or the tray. They are no longer
