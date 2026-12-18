@@ -74,6 +74,15 @@ var navItems = func() []NavItem {
 	return items
 }()
 
+// NavItems returns the sidebar's navigation entries, in the order they show.
+// The app's 前往 menu shows the same entries, so that the menu bar and the
+// sidebar never drift apart.
+func NavItems() []NavItem {
+	items := make([]NavItem, len(navItems))
+	copy(items, navItems)
+	return items
+}
+
 // routeTitles are the titles of the routes, as the top bar shows them.
 var routeTitles = map[string]string{
 	RouteToday:     "今日决策",
