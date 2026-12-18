@@ -296,13 +296,22 @@ func TestTheKeyboardGoesBackAndForward(t *testing.T) {
 		t.Fatalf("the router shows %q, want %q", got, RoutePositions)
 	}
 
-	tt.KeyPress(ui.Super, ui.KeyBracketLeft)
+	// The router binds the brackets with Command on macOS, and the
+	// arrows with Alt elsewhere (ui/router.go:1148).
+	back, forward := ui.KeyLeft, ui.KeyRight
+	mods := ui.Alt
+	if runtime.GOOS == "darwin" {
+		back, forward = ui.KeyBracketLeft, ui.KeyBracketRight
+		mods = ui.Super
+	}
+
+	tt.KeyPress(mods, back)
 	settle(tt)
 	if got := s.Router().Path(); got != RouteToday {
 		t.Fatalf("after going back the router shows %q, want %q", got, RouteToday)
 	}
 
-	tt.KeyPress(ui.Super, ui.KeyBracketRight)
+	tt.KeyPress(mods, forward)
 	settle(tt)
 	if got := s.Router().Path(); got != RoutePositions {
 		t.Fatalf("after going forward the router shows %q, want %q", got, RoutePositions)
