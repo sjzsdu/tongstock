@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -127,12 +128,15 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 				ui.Loading(func() {
 					ui.Text("正在加载今日决策…").Style(shellMutedText)
 				}, func() {
-					todaySummaryCards(today)
+					ui.Show(func() bool { return today.Get() != nil }, func() {
+						todaySummaryCards(today)
+					})
 					todayEmptyCard(today)
 					todayCandidates(today, navigate)
 					todayWorkLog(today)
 				})
 			})
+				todayActionCards(svc, refresh)
 			todaySyncCard(codes, progress, running, sync, startSync, startAll)
 		})
 	}
@@ -154,20 +158,38 @@ func todaySummaryCards(today *ui.Async[*dashboard.Today]) {
 		style.Gap(12),
 		style.Wrap(true),
 	)).Children(func() {
-		todayCard(today, "方法健康", func(t *dashboard.Today) string {
+		StatTile("方法健康", func() string {
+			t := today.Get()
+			if t == nil {
+				return ""
+			}
 			return fmt.Sprintf("验证 %d · 观察 %d · 系统健康 %s", t.Methods.Verified, t.Methods.Observing, t.Health.Overall)
-		})
-		todayCard(today, "持仓概览", func(t *dashboard.Today) string {
+		}(), func() string { return "ok" })
+		StatTile("持仓概览", func() string {
+			t := today.Get()
+			if t == nil {
+				return ""
+			}
 			return fmt.Sprintf("持仓 %d 只 · 紧急动作 %d · 最近决策 %s",
 				t.Positions.HoldingCount, t.Positions.UrgentActions, orDash(t.Positions.LatestRunDate))
+		}(), func() string {
+			t := today.Get()
+			if t != nil && t.Positions.UrgentActions > 0 {
+				return "attention"
+			}
+			return "ok"
 		})
-		todayCard(today, "选股概览", func(t *dashboard.Today) string {
+		StatTile("选股概览", func() string {
+			t := today.Get()
+			if t == nil {
+				return ""
+			}
 			if t.Selection == nil {
 				return "暂无选股结果"
 			}
 			return fmt.Sprintf("%s · 候选 %d · 买入 %d",
 				t.Selection.SnapshotDate, t.Selection.CandidateCount, t.Selection.BuyCount)
-		})
+		}(), func() string { return "ok" })
 	})
 }
 
@@ -242,28 +264,46 @@ func todayCandidates(today *ui.Async[*dashboard.Today], navigate func(string)) {
 		return t != nil && t.Selection != nil && len(t.Selection.Candidates) > 0
 	}, func() {
 		ui.Column().Style(shellCardStyle).Children(func() {
-			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12))).Children(func() {
-				ui.For(todayVisibleColumns,
-					func(c todayColumn) string { return c.key },
-					func(c todayColumn) {
-						ui.Text(c.label).Style(style.Of(
-							style.FontSize(shell.FontLabel),
-							style.FontWeight(style.Bold),
-							style.TextColor(shell.TextMuted),
-						))
-					})
-			})
-			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.Gap(4))).Children(func() {
-				ui.For(func() []selection.Candidate {
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+				ui.Spacer()
+				ui.Button("复制候选代码").OnClick(func() {
 					t := today.Get()
 					if t == nil || t.Selection == nil {
-						return nil
+						return
 					}
-					return t.Selection.Candidates
-				}, func(c selection.Candidate) string { return c.SnapshotID + "/" + c.Code }, func(c selection.Candidate) {
-					todayCandidateRow(c, navigate)
+					codes := make([]string, 0, len(t.Selection.Candidates))
+					for _, c := range t.Selection.Candidates {
+						codes = append(codes, c.Code)
+					}
+					ui.Current().Clipboard().SetText(strings.Join(codes, ","))
 				})
 			})
+			pageTable([]PageColumn{
+				{"rank", "排名"}, {"code", "代码"}, {"action", "动作"}, {"score", "得分"},
+				{"buy_window", "买入窗口"}, {"position_cap", "仓位上限"}, {"date", "数据日期"},
+			}, func() []PageRow {
+				t := today.Get()
+				if t == nil || t.Selection == nil {
+					return nil
+				}
+				out := make([]PageRow, 0, len(t.Selection.Candidates))
+				for _, c := range t.Selection.Candidates {
+					positionCap := "—"
+					if c.PositionCapPct > 0 {
+						positionCap = fmt.Sprintf("%.0f%%", c.PositionCapPct)
+					}
+					out = append(out, pageRow(map[string]string{
+						"rank":         fmt.Sprintf("#%d", c.Rank),
+						"code":         c.Code,
+						"action":       c.Action,
+						"score":        fmt.Sprintf("%.1f", c.Score),
+						"buy_window":   orDash(c.BuyWindow),
+						"position_cap": positionCap,
+						"date":         c.DataDate,
+					}))
+				}
+				return out
+			}, PageSelection, navigate)
 		})
 	})
 }
@@ -392,7 +432,7 @@ func sellQueuePage(svc DashboardService, runner PositionRunner) shell.Page {
 				ui.Button("刷新").OnClick(refresh)
 			})
 			if runner != nil {
-				positionActionCard(runner)
+				positionActionCard(runner, refresh)
 			}
 			ui.Errored(func(err error, reset func()) {
 				ui.Text("加载持仓决策失败：" + err.Error()).Style(shellErrorText)
@@ -415,10 +455,10 @@ func sellQueuePage(svc DashboardService, runner PositionRunner) shell.Page {
 					})
 					ui.Show(func() bool { return len(queue.Get().Decisions) > 0 }, func() {
 						ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.Gap(8))).Children(func() {
-							ui.For(func() []SellDecision { return queue.Get().Decisions },
+							ui.For(func() []SellDecision { return sortedSellDecisions(queue.Get().Decisions) },
 								func(d SellDecision) string { return sellDecisionKey(d) },
 								func(d SellDecision) {
-									sellDecisionCard(d)
+									sellDecisionCard(d, refresh, svc)
 								})
 						})
 					})
@@ -446,7 +486,7 @@ func sellQueueMeta(queue *ui.Async[SellQueue]) {
 // it names, its numbers in the color of the market (涨红跌绿, ADR-0001),
 // the partitions of its reasoning, and the placeholder of the confirmation
 // the sell path will one day ask for.
-func sellDecisionCard(d SellDecision) {
+func sellDecisionCard(d SellDecision, refresh func(), svc any) {
 	action := d.Action
 	if d.Inferred {
 		action += "（推断）"
@@ -461,9 +501,43 @@ func sellDecisionCard(d SellDecision) {
 			ui.Text(d.Name).Style(shellBodyText)
 			ui.Text(d.Priority).Style(shellMutedText)
 			ui.Spacer()
-			// 卖出确认是未来能力占位：桌面端没有下单写路径，按钮只渲染、
-			// 不动作（states.md 全局状态表）。
-			ui.Button("卖出确认…（未来能力占位）").Disabled(func() bool { return true }).OnClick(func() {})
+			open := ui.NewSignal(false)
+			qtySig := ui.NewSignal(strconv.Itoa(d.Quantity))
+			priceSig := ui.NewSignal(fmt.Sprintf("%.2f", d.CurrentPrice))
+			message := ui.NewSignal("")
+			ui.Button("记录卖出成交").OnClick(func() { open.Set(true) })
+			ui.Dialog(open, func(panel ui.Element) {
+				ui.Text("记录卖出成交").Style(shellSectionTitle)
+				ui.TextInput(qtySig).Label("数量")
+				ui.TextInput(priceSig).Label("价格")
+				ui.Show(func() bool { return message.Get() != "" }, func() {
+					ui.Text(func() string { return message.Get() }).Style(shellMutedText)
+				})
+				ui.Row().Style(style.Of(style.Gap(8), style.Justify(style.End))).Children(func() {
+					ui.Button("取消").OnClick(func() { open.Set(false) })
+					ui.Button("确认").OnClick(func() {
+						qty, _ := strconv.Atoi(strings.TrimSpace(qtySig.Peek()))
+						price, _ := strconv.ParseFloat(strings.TrimSpace(priceSig.Peek()), 64)
+						if hs, ok := svc.(HoldingsService); ok {
+							err := hs.RecordTrade(context.Background(), TradeInput{
+								Code: d.Code, Name: d.Name, Action: "sell",
+								Price: price, Quantity: qty, Reason: "持仓卖出决策",
+							})
+							if err != nil {
+								message.Set(err.Error())
+								return
+							}
+							message.Set("")
+							open.Set(false)
+							if refresh != nil {
+								refresh()
+							}
+							return
+						}
+						message.Set("内核不可用")
+					})
+				})
+			})
 		})
 		ui.Text(func() string {
 			return fmt.Sprintf("数量 %d · 成本 %.2f · 现价 %.2f · 收益 %+.2f%%", d.Quantity, d.Cost, d.CurrentPrice, d.ReturnPct)
@@ -519,4 +593,58 @@ func sellDecisionJoinedLine(label string, parts func() []string) {
 	ui.Show(func() bool { return len(parts()) > 0 }, func() {
 		ui.Text(func() string { return label + ": " + strings.Join(parts(), "；") }).Style(shellMutedText)
 	})
+}
+
+
+// todayActionCards offers the one-shot runs of the daily chain on the today
+// page, when the service supports them.
+func todayActionCards(svc DashboardService, refresh func()) {
+	if actionSvc, ok := svc.(ActionService); ok {
+		running := ui.NewSignal(false)
+		result := ui.NewSignal("")
+		run := func() {
+			running.Set(true)
+			result.Set("正在运行选股…")
+			c := ui.Current()
+			go func() {
+				out, err := actionSvc.RunSelection(context.Background())
+				c.Post(func() {
+					running.Set(false)
+					if err != nil {
+						result.Set("选股失败：" + err.Error())
+						return
+					}
+					result.Set(out.Summary + "　" + out.Detail)
+					refresh()
+				})
+			}()
+		}
+		actionCard("运行选股", "在最新 frozen + ready 快照上运行全部可信方法。", "运行选股", running, result, run)
+	}
+	if posRunner, ok := svc.(PositionRunner); ok {
+		positionActionCard(posRunner, nil)
+	}
+}
+
+
+// sortedSellDecisions orders decisions by action then priority.
+func sortedSellDecisions(in []SellDecision) []SellDecision {
+	out := append([]SellDecision(nil), in...)
+	// simple stable-ish sort by action then priority
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0; j-- {
+			if sellDecisionLess(out[j-1], out[j]) {
+				break
+			}
+			out[j-1], out[j] = out[j], out[j-1]
+		}
+	}
+	return out
+}
+
+func sellDecisionLess(a, b SellDecision) bool {
+	if a.Action != b.Action {
+		return a.Action < b.Action
+	}
+	return a.Priority < b.Priority
 }

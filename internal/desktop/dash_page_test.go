@@ -248,7 +248,7 @@ func TestTheSellQueuePageShowsTheRunMetaAndTheDecisions(t *testing.T) {
 		"持仓卖出", "决策运行 run-1", "引擎 v4", "决策 1 条",
 		"reduce（推断）", "600519", "贵州茅台", "数量 100", "收益 +12.50%",
 		"事实: 跌破 20 日线", "反证: 量能未放大", "减仓一半，跌破 20 日线且量能未放大。",
-		"卖出确认…（未来能力占位）",
+		"记录卖出成交",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the sell queue page does not show %q; texts %q", want, tt.Texts())

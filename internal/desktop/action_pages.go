@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -111,11 +112,32 @@ func SelectionPage(svc ActionService) shell.Page {
 // the latest bar of each stock that has it.
 func screenCard(svc ScreenService) {
 	codes := ui.NewSignal("")
-	kind := ui.NewSignal("")
+	period := ui.NewSignal("day")
+	golden := ui.NewSignal(false)
+	death := ui.NewSignal(false)
+	overbought := ui.NewSignal(false)
+	oversold := ui.NewSignal(false)
 	revision := ui.NewSignal(0)
 	running := ui.NewSignal(false)
 	message := ui.NewSignal("")
 	var screenRows []ScreenRow
+
+	selectedSignals := func() []string {
+		var out []string
+		if golden.Get() {
+			out = append(out, "golden_cross")
+		}
+		if death.Get() {
+			out = append(out, "death_cross")
+		}
+		if overbought.Get() {
+			out = append(out, "overbought")
+		}
+		if oversold.Get() {
+			out = append(out, "oversold")
+		}
+		return out
+	}
 
 	run := func() {
 		list := splitCodes(codes.Peek())
@@ -125,10 +147,14 @@ func screenCard(svc ScreenService) {
 		}
 		running.Set(true)
 		message.Set("正在筛选…")
-		want := kind.Peek()
+		sigs := selectedSignals()
+		kind := ""
+		if len(sigs) == 1 {
+			kind = sigs[0]
+		}
 		c := ui.Current()
 		go func() {
-			rows, err := svc.Screen(context.Background(), list, "day", want)
+			rows, err := svc.Screen(context.Background(), list, period.Peek(), kind)
 			c.Post(func() {
 				running.Set(false)
 				if err != nil {
@@ -144,11 +170,25 @@ func screenCard(svc ScreenService) {
 
 	ui.Column().Style(shellCardStyle).Children(func() {
 		ui.Text("批量信号筛选").Style(shellSectionTitle)
-		ui.Text("代码用逗号或空格分隔；信号留空表示返回全部股票的最新指标。").Style(shellMutedText)
+		ui.Text("代码用逗号或空格分隔；可多选信号。").Style(shellMutedText)
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
 			ui.TextInput(codes).Placeholder("600519,000001").Label("股票代码")
-			ui.Select(kind, []string{"", "golden_cross", "death_cross", "overbought", "oversold"})
+			ui.Select(period, []string{"day", "week", "month"})
+			ui.Checkbox(golden, "金叉")
+			ui.Checkbox(death, "死叉")
+			ui.Checkbox(overbought, "超买")
+			ui.Checkbox(oversold, "超卖")
 			ui.PrimaryButton("筛选").Disabled(func() bool { return running.Get() }).OnClick(run)
+			ui.Button("复制命中代码").OnClick(func() {
+				_ = revision.Get()
+				codes := make([]string, 0, len(screenRows))
+				for _, r := range screenRows {
+					if r.Err == "" {
+						codes = append(codes, r.Code)
+					}
+				}
+				ui.Current().Clipboard().SetText(strings.Join(codes, ","))
+			})
 		})
 		ui.Text(func() string { return message.Get() }).Style(shellMutedText)
 		pageTable(
@@ -194,6 +234,8 @@ func MethodsPage(svc ActionService) shell.Page {
 		})
 		running := ui.NewSignal(false)
 		result := ui.NewSignal("")
+		statusFilter := ui.NewSignal("")
+		healthMin := ui.NewSignal("")
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
 		run := func() {
@@ -238,8 +280,29 @@ func MethodsPage(svc ActionService) shell.Page {
 					ui.Text("正在加载…").Style(shellMutedText)
 				}, func() {
 					listMetaRow(data)
+					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+						ui.Select(statusFilter, []string{"", "verified", "observing", "rejected"})
+						ui.TextInput(healthMin).Placeholder("最低健康分").Label("健康分")
+					})
 					listEmptyNote(data)
-					listTable(data, PageMethods, nil)
+					pageTable([]PageColumn{
+						{"id", "ID"}, {"name", "名称"}, {"status", "状态"}, {"version", "版本"},
+						{"health", "健康分"}, {"updated", "更新时间"},
+					}, func() []PageRow {
+						rows := []PageRow{}
+						for _, r := range data.Get().Rows {
+							if st := statusFilter.Get(); st != "" && r.Cells["status"] != st {
+								continue
+							}
+							if min := strings.TrimSpace(healthMin.Get()); min != "" {
+								if v, _ := strconv.ParseFloat(r.Cells["health"], 64); v < mustFloat(min) {
+									continue
+								}
+							}
+							rows = append(rows, r)
+						}
+						return rows
+					}, PageMethods, nil)
 				})
 			})
 		})
@@ -260,7 +323,7 @@ func SellQueuePageWithRunner(svc DashboardService, runner PositionRunner) shell.
 }
 
 // positionActionCard is the run card of 持仓卖出.
-func positionActionCard(runner PositionRunner) {
+func positionActionCard(runner PositionRunner, refresh func()) {
 	running := ui.NewSignal(false)
 	result := ui.NewSignal("")
 	run := func() {
@@ -276,8 +339,13 @@ func positionActionCard(runner PositionRunner) {
 					return
 				}
 				result.Set(out.Summary + "　" + out.Detail)
+				if refresh != nil {
+					refresh()
+				}
 			})
 		}()
 	}
 	actionCard("运行持仓判断", "基于真实持仓与最新 frozen 快照生成不可变卖出决策。", "运行持仓判断", running, result, run)
 }
+
+func mustFloat(s string) float64 { v,_ := strconv.ParseFloat(s,64); return v }
