@@ -1156,6 +1156,12 @@ CREATE TRIGGER IF NOT EXISTS trg_forward_observation_evaluation_immutable BEFORE
 		// 历史成交没有股数，默认 0 表示未知；前端据此标注，不编造数量。
 		return ensureSQLiteColumn(tx, "trades", "quantity", `INTEGER NOT NULL DEFAULT 0`)
 	}},
+	{version: 30, name: "kline_ktype_date_index", sql: `
+-- 交易日历在 workday 未物化时要对日线做 DISTINCT date。没有这个覆盖索引，
+-- 千万行的 kline 每次启动都要全表扫（实测 30s+），这是桌面端首个查询卡死的
+-- 主因。索引只含 (ktype,date)，构建后该查询退化为索引扫描。
+CREATE INDEX IF NOT EXISTS idx_kline_ktype_date ON kline(ktype, date);
+`},
 }
 
 // Migrate upgrades the SQLite database transactionally. Store constructors

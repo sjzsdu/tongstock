@@ -23,13 +23,14 @@ const chartMinWidth = 880
 // maColor is the color of the moving average over the candles.
 var maColor = style.Hex("#facc15")
 
-// klinePlot draws the daily chart of a stock: the candles with the moving
-// average over them, and the volume under them when the page asks for it.
-// The series is read in a For, so that the chart is drawn again when the
-// bars change.
-func klinePlot(bars *ui.Async[KlineSeries], height int, volume bool) {
+// klinePlot draws the chart of a stock: the candles with the moving average
+// over them, and the volume under them when the page asks for it. span is how
+// many of the newest bars are shown; 0 means all of them. The series is read
+// in a For, so that the chart is drawn again when the bars or the window
+// change.
+func klinePlot(bars *ui.Async[KlineSeries], span *ui.Signal[int], height int, volume bool) {
 	ui.For(func() []KlineSeries {
-		return []KlineSeries{bars.Get()}
+		return []KlineSeries{clipSeries(bars.Get(), spanValue(span))}
 	}, func(s KlineSeries) string { return s.DataDate + "|" + strconv.Itoa(len(s.Points)) },
 		func(s KlineSeries) {
 			ui.Column().Style(style.Of(
@@ -68,6 +69,25 @@ func klinePlot(bars *ui.Async[KlineSeries], height int, volume bool) {
 				}).Style(style.MinWidth(chartMinWidth))
 			})
 		})
+}
+
+// spanValue reads the window size of a chart, nil meaning "all bars".
+func spanValue(span *ui.Signal[int]) int {
+	if span == nil {
+		return 0
+	}
+	return span.Get()
+}
+
+// clipSeries keeps the newest limit bars. The chart has no zoom of its own,
+// so showing the whole history would squeeze thousands of candles into the
+// same few pixels.
+func clipSeries(s KlineSeries, limit int) KlineSeries {
+	if limit <= 0 || len(s.Points) <= limit {
+		return s
+	}
+	s.Points = s.Points[len(s.Points)-limit:]
+	return s
 }
 
 // dateTicks are the dates under the chart: the date of every few bars,

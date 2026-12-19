@@ -26,8 +26,12 @@ type DashboardService interface {
 // shell: 今日决策 (the shell's default route), 持仓卖出 and 配置. The
 // candidates of 今日决策 drill into the detail page of a stock.
 func MountDashboardPages(sh *shell.Shell, svc DashboardService, sync SyncService) {
-	sh.Register(shell.RouteToday, TodayPage(svc, sync, sh.Navigate))
-	sh.Register(shell.RoutePositions, SellQueuePage(svc))
+	sh.Register(shell.RouteToday, todayPage(svc, sync, sh.Navigate, sh.Refresh))
+	positions := SellQueuePage(svc)
+	if runner, ok := svc.(PositionRunner); ok {
+		positions = sellQueuePage(svc, runner)
+	}
+	sh.Register(shell.RoutePositions, positions)
 	sh.Register(shell.RouteSettings, ListPage(svc, PageSettings, nil))
 }
 
@@ -36,18 +40,22 @@ func MountDashboardPages(sh *shell.Shell, svc DashboardService, sync SyncService
 // the table of the candidates, the sync card and the work log
 // (desktop-shell spec §3).
 func TodayPage(svc DashboardService, sync SyncService, navigate func(string)) shell.Page {
+	return todayPage(svc, sync, navigate, nil)
+}
+
+// todayPage is TodayPage plus the callback that refreshes the shell's own
+// data date: a full-market sync moves the watermark, and the top bar has to
+// follow it without a restart.
+func todayPage(svc DashboardService, sync SyncService, navigate func(string), refreshShell func()) shell.Page {
 	return func(string) {
 		codes := ui.NewSignal("")
 		progress := ui.NewSignal("")
 		running := ui.NewSignal(false)
 		revision := ui.NewSignal(0)
 
-		// startSync runs the sync task and keeps its progress line. The
-		// shell's backend watches the same tracked sync, so the dot beside
-		// 今日决策 in the sidebar follows it.
-		startSync := func() {
-			list := syncCodes(codes)
-			ch, err := sync.Start(list)
+		// follow keeps the progress line of one sync task, and refreshes the
+		// page (and the shell) when it ends.
+		follow := func(ch <-chan SyncProgress, err error) {
 			if err != nil {
 				progress.Set(err.Error())
 				return
@@ -66,10 +74,35 @@ func TodayPage(svc DashboardService, sync SyncService, navigate func(string)) sh
 						if update.Ended {
 							running.Set(false)
 							revision.Update(func(n int) int { return n + 1 })
+							if refreshShell != nil {
+								refreshShell()
+							}
 						}
 					})
 				}
 			}()
+		}
+
+		// startSync runs the sync task and keeps its progress line. The
+		// shell's backend watches the same tracked sync, so the dot beside
+		// 今日决策 in the sidebar follows it.
+		startSync := func() {
+			ch, err := sync.Start(syncCodes(codes))
+			follow(ch, err)
+		}
+
+		// startAll is the one-click bootstrap: securities master → full
+		// market daily bars → today's frozen snapshot. A database without a
+		// securities master renders every decision page empty, and the
+		// per-code sync box cannot fix that.
+		startAll := func() {
+			bulk, ok := sync.(BulkSyncService)
+			if !ok {
+				progress.Set("当前内核不支持一键初始化")
+				return
+			}
+			ch, err := bulk.StartAll()
+			follow(ch, err)
 		}
 
 		today := ui.NewAsync(func() int { return revision.Get() }, func(ctx context.Context, _ int) (*dashboard.Today, error) {
@@ -100,7 +133,7 @@ func TodayPage(svc DashboardService, sync SyncService, navigate func(string)) sh
 					todayWorkLog(today)
 				})
 			})
-			todaySyncCard(codes, progress, running, sync, startSync)
+			todaySyncCard(codes, progress, running, sync, startSync, startAll)
 		})
 	}
 }
@@ -309,12 +342,14 @@ func todayWorkLog(today *ui.Async[*dashboard.Today]) {
 // todaySyncCard is the card of the sync task: the codes to sync, the
 // button that starts it, the way out, and the progress line (desktop-shell
 // spec §3).
-func todaySyncCard(codes, progress *ui.Signal[string], running *ui.Signal[bool], sync SyncService, startSync func()) {
+func todaySyncCard(codes, progress *ui.Signal[string], running *ui.Signal[bool], sync SyncService, startSync, startAll func()) {
 	ui.Column().Style(shellCardStyle).Children(func() {
 		ui.Text("同步数据").Style(shellSectionTitle)
+		ui.Text("首次使用请点「一键初始化」：证券主数据 → 全市场日线 → 今日快照。").Style(shellMutedText)
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
 			ui.TextInput(codes).Placeholder("000001,600519").Label("同步代码输入")
 			ui.PrimaryButton("同步数据").Disabled(func() bool { return running.Get() }).OnClick(startSync)
+			ui.PrimaryButton("一键初始化").Disabled(func() bool { return running.Get() }).OnClick(startAll)
 			ui.Button("取消同步").Disabled(func() bool { return !running.Get() }).OnClick(func() { sync.Cancel() })
 		})
 		ui.Text(func() string {
@@ -332,6 +367,13 @@ func todaySyncCard(codes, progress *ui.Signal[string], running *ui.Signal[bool],
 // placeholder: the desktop has no sell path yet (desktop-shell spec §3,
 // states.md).
 func SellQueuePage(svc DashboardService) shell.Page {
+	return sellQueuePage(svc, nil)
+}
+
+// sellQueuePage is SellQueuePage with the optional run card: when the
+// service runs the decision itself, the page offers the button that starts
+// it.
+func sellQueuePage(svc DashboardService, runner PositionRunner) shell.Page {
 	return func(string) {
 		revision := ui.NewSignal(0)
 		queue := ui.NewAsync(func() int { return revision.Get() }, func(ctx context.Context, _ int) (SellQueue, error) {
@@ -349,6 +391,9 @@ func SellQueuePage(svc DashboardService) shell.Page {
 				ui.Spacer()
 				ui.Button("刷新").OnClick(refresh)
 			})
+			if runner != nil {
+				positionActionCard(runner)
+			}
 			ui.Errored(func(err error, reset func()) {
 				ui.Text("加载持仓决策失败：" + err.Error()).Style(shellErrorText)
 				ui.Button("重试").OnClick(reset)

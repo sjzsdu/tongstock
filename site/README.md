@@ -46,6 +46,8 @@ node scripts/check-links.mjs                 # 死链自检
 
 `.github/workflows/pages.yml` 把 `site/dist` 部署到 GitHub Pages，纯静态、无后端进程。部署位置来自构建期变量（`site.ts` 只提供默认值）：
 
+自托管域名走 CI 的另一个 job（`docker-images.yml` 的 `build-site`）：用 `site/Dockerfile` 构建 `sjzsdu/tongstock-site` 镜像（Astro 产物 + nginx，`SITE_URL=https://tongstock.wnbgj.com`、`SITE_BASE=/`），由 deploy 仓库的 tongstock compose 挂到 Traefik。两条链路互不影响：Pages 用子路径，自托管用根路径。
+
 | 变量 | 默认值 | 作用 |
 | --- | --- | --- |
 | `SITE_URL` | `https://<owner>.github.io` | 站点 origin（canonical / og:image / sitemap） |

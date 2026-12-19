@@ -37,6 +37,10 @@ func (f *fakeStock) DailyKlines(context.Context, string) (KlineSeries, error) {
 	return f.bars, f.barsErr
 }
 
+func (f *fakeStock) Klines(context.Context, string, string) (KlineSeries, error) {
+	return f.bars, f.barsErr
+}
+
 func sampleStock() *fakeStock {
 	return &fakeStock{
 		detail: StockDetail{
@@ -65,7 +69,7 @@ func TestTheStockDetailPageShowsTheQuoteTheChartAndTheFinance(t *testing.T) {
 		"贵州茅台", "600519", "1452.00", "+1.86%", "+26.50",
 		"今开", "1436.00", "最高", "1458.80", "最低", "1430.20", "昨收", "1425.50",
 		"成交量", "2.84 万手", "数据日期", "2026-12-18",
-		"财务快照", "财务数据：可用", "决策说明", "日K 已更新到 2026-12-18",
+		"财务摘要", "财务数据：可用", "数据日期 2026-12-18 · 新鲜度 新鲜",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the page does not show %q; texts %q", want, tt.Texts())

@@ -10,7 +10,6 @@ import (
 	"github.com/sjzsdu/tongstock/pkg/config"
 	"github.com/sjzsdu/tongstock/pkg/stockinfo"
 	"github.com/sjzsdu/tongstock/pkg/storage"
-	"github.com/sjzsdu/tongstock/pkg/tdx/protocol"
 	"github.com/spf13/cobra"
 )
 
@@ -187,121 +186,22 @@ func runStockinfoSync(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	type exchangeInfo struct {
-		name string
-		ex   protocol.Exchange
-	}
-	exchanges := []exchangeInfo{
-		{"sz", protocol.ExchangeSZ},
-		{"sh", protocol.ExchangeSH},
-		{"bj", protocol.ExchangeBJ},
-	}
-
 	startTime := time.Now()
-	totalProcessed := 0
-	successCount := 0
-	skippedCount := 0
-	failedCount := 0
-
-	for _, item := range exchanges {
-		fmt.Printf("获取 %s 代码列表...\n", strings.ToUpper(item.name))
-		codes, err := svc.FetchCodes(item.ex)
-		if err != nil {
-			fmt.Printf("  获取 %s 代码列表失败: %v\n", item.name, err)
-			continue
+	result, err := stockinfo.SyncAll(cmd.Context(), infoStore, svc, stockinfoForce, func(p stockinfo.SyncProgress) {
+		if p.Done%100 == 0 {
+			fmt.Printf("  已处理 %d 只 (成功: %d, 跳过: %d, 失败: %d)\n", p.Done, p.Success, p.Skipped, p.Failed)
 		}
-
-		for _, code := range codes {
-			if !isStockCodeCLI(code.Code, item.name) {
-				continue
-			}
-
-			totalProcessed++
-
-			// Skip if not force and data is fresh (updated in last 24 hours)
-			if !stockinfoForce {
-				exists, _ := infoStore.Exists(code.Code)
-				if exists {
-					staleCodes, _ := infoStore.GetStale(24 * 60) // 24 hours
-					isStale := false
-					for _, staleCode := range staleCodes {
-						if staleCode == code.Code {
-							isStale = true
-							break
-						}
-					}
-					if !isStale {
-						skippedCount++
-						continue
-					}
-				}
-			}
-
-			fullCode := item.name + code.Code
-			quotes, err := svc.GetQuote(fullCode)
-			if err != nil {
-				failedCount++
-				continue
-			}
-
-			finance, err := svc.FetchFinance(fullCode)
-			if err != nil {
-				// Finance might not be available, continue without it
-			}
-
-			var quote *protocol.QuoteItem
-			if len(quotes) > 0 {
-				quote = quotes[0]
-			}
-
-			info := stockinfo.BuildFromQuoteAndFinance(item.name, code.Code, code.Name, quote, finance)
-			if info != nil && info.MarketCap > 0 {
-				if err := infoStore.Upsert(*info); err != nil {
-					failedCount++
-				} else {
-					successCount++
-				}
-			} else {
-				failedCount++
-			}
-
-			// Progress output
-			if totalProcessed%100 == 0 {
-				fmt.Printf("  已处理 %d 只 (成功: %d, 跳过: %d, 失败: %d)\n", totalProcessed, successCount, skippedCount, failedCount)
-			}
-		}
+	})
+	if err != nil {
+		return fmt.Errorf("同步证券主数据失败: %w", err)
 	}
 
 	elapsed := time.Since(startTime)
 	fmt.Printf("\n同步完成! 耗时: %s\n", elapsed.Round(time.Second))
-	fmt.Printf("  总处理: %d 只\n", totalProcessed)
-	fmt.Printf("  成功:   %d 只\n", successCount)
-	fmt.Printf("  跳过:   %d 只 (数据新鲜)\n", skippedCount)
-	fmt.Printf("  失败:   %d 只\n", failedCount)
+	fmt.Printf("  总处理: %d 只\n", result.Processed)
+	fmt.Printf("  成功:   %d 只\n", result.Success)
+	fmt.Printf("  跳过:   %d 只 (数据新鲜)\n", result.Skipped)
+	fmt.Printf("  失败:   %d 只\n", result.Failed)
 
 	return nil
-}
-
-// isStockCodeCLI 判断是否为股票代码（排除指数、基金等）
-func isStockCodeCLI(code string, exchange string) bool {
-	if len(code) != 6 {
-		return false
-	}
-	switch code[:3] {
-	case "000", "001", "002", "003": // 深交所主板、中小板
-		return exchange == "sz"
-	case "300", "301": // 深交所创业板
-		return exchange == "sz"
-	case "600", "601", "603", "605": // 上交所主板
-		return exchange == "sh"
-	case "688", "689": // 上交所科创板
-		return exchange == "sh"
-	case "800", "801", "802", "803", "804", "805", "806", "807", "808", "809",
-		"810", "811", "812", "813", "814", "815", "816", "817", "818", "819",
-		"820", "821", "822", "823", "824", "825", "826", "827", "828", "829",
-		"830", "831", "832", "833", "834", "835", "836", "837", "838", "839",
-		"870", "871", "872", "873", "874", "875", "876", "877", "878", "879": // 北交所
-		return exchange == "bj"
-	}
-	return false
 }

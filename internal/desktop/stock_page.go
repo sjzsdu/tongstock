@@ -40,12 +40,7 @@ func StockDetailPage(svc StockDetailService, navigate func(string)) shell.Page {
 				ui.Loading(func() {
 					ui.Text("正在读取个股数据…").Style(shellMutedText)
 				}, func() {
-					stockQuoteHeader(detail, code, navigate)
-					stockSubDataError(detail)
-					stockQuoteGrid(detail)
-					stockDailyChart(detail, bars)
-					stockFinanceCard(detail)
-					stockDecisionCard(detail)
+					stockDetailTabs(svc, code, detail, bars, navigate)
 				})
 			})
 		})
@@ -224,16 +219,12 @@ func formatVolume(volume float64) string {
 // stockDailyChart is the daily chart of the stock, with the date of the
 // data and how fresh it is above it.
 func stockDailyChart(detail *ui.Async[StockDetail], bars *ui.Async[KlineSeries]) {
-	hint := ui.NewSignal("")
+	span := ui.NewSignal(defaultSpan)
 	ui.Column().Style(shellCardStyle).Children(func() {
-		periodChips(hint)
 		ui.Text(func() string {
 			d := detail.Get()
 			return "数据日期 " + orDash(d.DataDate) + " · 新鲜度 " + freshnessText(d.Freshness)
 		}).Style(shellMutedText)
-		ui.Show(func() bool { return hint.Get() != "" }, func() {
-			ui.Text(func() string { return hint.Get() }).Style(shellMutedText)
-		})
 		ui.Errored(func(err error, reset func()) {
 			ui.Text("日K 读取失败：" + err.Error()).Style(shellErrorText)
 			ui.Button("重试").OnClick(reset)
@@ -241,60 +232,9 @@ func stockDailyChart(detail *ui.Async[StockDetail], bars *ui.Async[KlineSeries])
 			ui.Loading(func() {
 				ui.Text("正在读取日K…").Style(shellMutedText)
 			}, func() {
-				klinePlot(bars, 300, false)
+				klinePlot(bars, span, 300, false)
 			})
 		})
-	})
-}
-
-// stockFinanceCard says what the finance snapshot holds: the read model
-// knows only whether it is there (desktop-shell spec §3: the amounts are a
-// later stage).
-func stockFinanceCard(detail *ui.Async[StockDetail]) {
-	ui.Column().Style(shellCardStyle).Children(func() {
-		ui.Text("财务快照").Style(shellSectionTitle)
-		ui.Text(func() string {
-			d := detail.Get()
-			switch {
-			case d.FinanceError != "":
-				return "财务数据：读取失败（" + d.FinanceError + "）"
-			case d.FinanceAvailable:
-				return "财务数据：可用"
-			default:
-				return "财务数据：暂不可用"
-			}
-		}).Style(style.Of(
-			style.FontSize(shell.FontBody),
-			style.TextColor(func() style.Color { return financeColor(detail.Get()) }),
-		))
-		ui.Text("金额明细（营收 / 净利 / ROE 等）需扩展 StockDetail 读模型，属后续阶段。").Style(shellMutedText)
-	})
-}
-
-// financeColor is the color of the state of the finance snapshot.
-func financeColor(d StockDetail) style.Color {
-	switch {
-	case d.FinanceError != "":
-		return shell.StatusBlocked
-	case d.FinanceAvailable:
-		return shell.StatusOK
-	default:
-		return shell.TextMuted
-	}
-}
-
-// stockDecisionCard is the note of the decision: why the data is what it
-// is, in the words of the engine.
-func stockDecisionCard(detail *ui.Async[StockDetail]) {
-	ui.Column().Style(shellCardStyle).Children(func() {
-		ui.Text("决策说明").Style(shellSectionTitle)
-		ui.Text(func() string {
-			reason := strings.TrimSpace(detail.Get().Reason)
-			if reason == "" {
-				return "暂无决策说明。"
-			}
-			return reason
-		}).Style(shellBodyText)
 	})
 }
 

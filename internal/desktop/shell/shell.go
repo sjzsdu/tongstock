@@ -195,6 +195,16 @@ func (s *Shell) page(r *ui.Route) {
 		s.show(r, RoutePools, "")
 	case r.Match(RouteChart):
 		s.show(r, RouteChart, "")
+	case r.Match(RouteMarket):
+		s.show(r, RouteMarket, "")
+	case r.Match(RouteBlocks):
+		s.show(r, RouteBlocks, "")
+	case r.Match(RouteUniverse):
+		s.show(r, RouteUniverse, "")
+	case r.Match(RouteTopics):
+		s.show(r, RouteTopics, "")
+	case r.Match(RouteOps):
+		s.show(r, RouteOps, "")
 	case r.Match(RouteSettings):
 		s.show(r, RouteSettings, "")
 	case r.Match(RouteStock):

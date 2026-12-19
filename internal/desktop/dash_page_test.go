@@ -9,6 +9,8 @@ import (
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
+	"github.com/sjzsdu/tongstock/pkg/stockpool"
+	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
 // fakeDashboardService is what the 决策 pages of the shell read, beside
@@ -45,18 +47,75 @@ func sampleQueue() SellQueue {
 // the routes of the sidebar are all real pages, none a placeholder.
 func fullyMountedShell(t *testing.T) (*shell.Shell, *ui.Tester) {
 	t.Helper()
-	svc := &fakeDashboardService{
+	svc := &fakeExtra{fakeDashboardService: &fakeDashboardService{
 		fakeShellService: &fakeShellService{stock: sampleStock(), pages: &fakePages{page: samplePage()}},
 		today:            sampleToday(),
 		queue:            sampleQueue(),
-	}
+	}}
 	sh := shell.New(shell.Options{})
 	MountShellPages(sh, svc, &fakeOpener{})
 	MountListPages(sh, svc)
+	MountExtraPages(sh, svc)
+	MountActionPages(sh, svc)
 	MountDashboardPages(sh, svc, &fakeSync{})
 	tt := ui.NewTester(sh.View(), 1280, 800)
 	settle(tt)
 	return sh, tt
+}
+
+// fakeExtra is the function service the remaining pages read and write: the
+// writable watchlist and pools, the market snapshots, the blocks, the news
+// topics, the quality gates and the two runs of the daily chain. Everything
+// answers with an empty, successful result, which is what the pages render
+// as their empty state.
+type fakeExtra struct{ *fakeDashboardService }
+
+func (f *fakeExtra) AddWatchlist(code, name, group, note string) (watchlist.WatchlistStock, error) {
+	return watchlist.WatchlistStock{Code: code, Name: name, Group: group, Note: note}, nil
+}
+
+func (f *fakeExtra) RemoveWatchlist(string) error              { return nil }
+func (f *fakeExtra) UpdateWatchlistNote(string, string) error  { return nil }
+func (f *fakeExtra) UpdateWatchlistGroup(string, string) error { return nil }
+
+func (f *fakeExtra) SavePool(in PoolInput) (stockpool.StockPool, error) {
+	return stockpool.StockPool{ID: in.ID, Name: in.Name}, nil
+}
+func (f *fakeExtra) DeletePool(string) error { return nil }
+
+func (f *fakeExtra) MarketSnapshots(context.Context, string) ([]MarketSnapshotRow, error) {
+	return nil, nil
+}
+func (f *fakeExtra) BuildSnapshot(context.Context, string) (SnapshotResult, error) {
+	return SnapshotResult{}, nil
+}
+func (f *fakeExtra) FreezeSnapshot(context.Context, string) (SnapshotResult, error) {
+	return SnapshotResult{}, nil
+}
+func (f *fakeExtra) BuildFeatures(context.Context, string) (ActionResult, error) {
+	return ActionResult{}, nil
+}
+
+func (f *fakeExtra) Blocks(string) ([]BlockRow, error) { return nil, nil }
+func (f *fakeExtra) BlockMembers(string, string) ([]BlockMemberRow, error) {
+	return nil, nil
+}
+func (f *fakeExtra) BlocksOfStock(string) ([]BlockMemberRow, error) { return nil, nil }
+
+func (f *fakeExtra) Universe(string) (UniverseView, error) { return UniverseView{}, nil }
+
+func (f *fakeExtra) HotTopics(context.Context, string) (TopicView, error) { return TopicView{}, nil }
+
+func (f *fakeExtra) QualityVerify(context.Context) ([]GateRow, error)    { return nil, nil }
+func (f *fakeExtra) Acceptance(context.Context) ([]AcceptanceRow, error) { return nil, nil }
+func (f *fakeExtra) RunSelection(context.Context) (ActionResult, error)  { return ActionResult{}, nil }
+func (f *fakeExtra) RunPositionDecision(context.Context) (ActionResult, error) {
+	return ActionResult{}, nil
+}
+func (f *fakeExtra) SeedMethods() (<-chan SyncProgress, error) {
+	ch := make(chan SyncProgress)
+	close(ch)
+	return ch, nil
 }
 
 // TestEverySidebarRouteShowsARealPage walks the sidebar's nine entries and

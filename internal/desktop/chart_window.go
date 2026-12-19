@@ -109,20 +109,25 @@ func chartWindowContent(svc ChartService, code *ui.Signal[string]) {
 			return "K 线 · " + strings.TrimSpace(code.Get())
 		}).Style(shellSectionTitle)
 		ui.Show(func() bool { return !empty() }, func() {
-			bars := ui.NewAsync(func() string { return strings.TrimSpace(code.Get()) }, func(ctx context.Context, c string) (KlineSeries, error) {
-				return svc.DailyKlines(ctx, c)
+			period := ui.NewSignal("day")
+			span := ui.NewSignal(defaultSpan)
+			bars := ui.NewAsync(func() string { return strings.TrimSpace(code.Get()) + "|" + period.Get() }, func(ctx context.Context, key string) (KlineSeries, error) {
+				parts := strings.SplitN(key, "|", 2)
+				return svc.Klines(ctx, parts[0], parts[1])
 			})
+			klineToolbar(period, span)
 			ui.Errored(func(err error, reset func()) {
 				ui.Text("读取 K 线失败：" + err.Error()).Style(shellErrorText)
 				ui.Button("重试").OnClick(reset)
 			}, func() {
 				ui.Loading(func() {
-					ui.Text("正在读取日K…").Style(shellMutedText)
+					ui.Text(func() string { return "正在读取" + periodLabel(period.Peek()) + "…" }).Style(shellMutedText)
 				}, func() {
-					klinePlot(bars, 420, true)
+					klinePlot(bars, span, 420, true)
 					ui.Text(func() string {
 						s := bars.Get()
-						return "数据日期 " + orDash(s.DataDate) + " · 新鲜度 " + freshnessText(s.Freshness)
+						return "数据日期 " + orDash(s.DataDate) + " · " + periodLabel(period.Get()) +
+							" · 新鲜度 " + freshnessText(s.Freshness)
 					}).Style(shellMutedText)
 				})
 			})

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 
 	"github.com/egoist/mygo/ui"
@@ -80,10 +81,15 @@ func (t *TrackedSync) Start(codes []string) (<-chan SyncProgress, error) {
 	if err != nil {
 		return nil, err
 	}
+	return t.track(source), nil
+}
+
+// track follows a running sync for the shell's dot beside 今日决策.
+func (t *TrackedSync) track(source <-chan SyncProgress) <-chan SyncProgress {
 	c := currentContext()
 	t.ended.Store(false)
 	t.running.Set(true)
-	progress := make(chan SyncProgress, len(codes)+2)
+	progress := make(chan SyncProgress, 8)
 	go func() {
 		defer close(progress)
 		for p := range source {
@@ -99,11 +105,40 @@ func (t *TrackedSync) Start(codes []string) (<-chan SyncProgress, error) {
 		// the reader is told that the sync ended instead.
 		t.ended.Store(true)
 	}()
-	return progress, nil
+	return progress
 }
 
 // Cancel cancels the running sync task, if any.
 func (t *TrackedSync) Cancel() { t.inner.Cancel() }
+
+// StartAll runs the one-click bootstrap when the inner sync supports it.
+func (t *TrackedSync) StartAll() (<-chan SyncProgress, error) {
+	bulk, ok := t.inner.(BulkSyncService)
+	if !ok {
+		return nil, fmt.Errorf("当前内核不支持一键初始化")
+	}
+	source, err := bulk.StartAll()
+	if err != nil {
+		return nil, err
+	}
+	return t.track(source), nil
+}
+
+// StartStockInfo syncs only the securities master when the inner sync
+// supports it.
+func (t *TrackedSync) StartStockInfo() (<-chan SyncProgress, error) {
+	master, ok := t.inner.(interface {
+		StartStockInfo() (<-chan SyncProgress, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("当前内核不支持证券主数据同步")
+	}
+	source, err := master.StartStockInfo()
+	if err != nil {
+		return nil, err
+	}
+	return t.track(source), nil
+}
 
 // Running tells whether a sync is running now. It is read as a signal is,
 // so that the shell's dot follows the sync as it starts and as it ends.

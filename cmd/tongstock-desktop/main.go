@@ -65,6 +65,14 @@ func main() {
 	// whose rows drill into the detail page of a stock.
 	desktop.MountListPages(desktopShell, facade)
 
+	// The function pages the CLI still owned: writable 自选股 / 股票池,
+	// 市场快照 / 板块 / 证券主数据 / 新闻热点 / 质量与验收.
+	desktop.MountExtraPages(desktopShell, facade)
+
+	// The pages whose list is driven by an action: 信号筛选 runs the
+	// selection, 我的选股方法 loads the built-in methods.
+	desktop.MountActionPages(desktopShell, facade)
+
 	// The 决策 pages and the settings page: 今日决策 (the default route),
 	// 持仓卖出 and 配置. Every route of the sidebar is a real page now.
 	desktop.MountDashboardPages(desktopShell, facade, sync)

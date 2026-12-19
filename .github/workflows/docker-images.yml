@@ -1,7 +1,8 @@
 name: Build and Push Docker Images
 
-# 构建 tongstock CLI 镜像并推到 Docker Hub（定时任务/批处理用）。
-# WAN-418 后镜像不再提供 HTTP 服务、端口或令牌，只执行 CLI 子命令。
+# 构建并推送两个镜像：
+#   sjzsdu/tongstock       CLI 镜像（定时任务/批处理用；WAN-418 后无 HTTP 服务、端口或令牌）
+#   sjzsdu/tongstock-site  官网静态站点镜像（落地页 + 文档 + 下载页，nginx 托管；构建上下文 site/）
 #
 # 触发方式(与 multica 的 selfhost-images.yml 一致):
 #   1. 推送 master 分支 → latest + sha-<短SHA>
@@ -85,3 +86,42 @@ jobs:
 
       - name: Inspect pushed image
         run: docker buildx imagetools inspect sjzsdu/tongstock:${{ needs.resolve.outputs.version }}
+
+  # 官网静态站点（落地页 + 文档 + 下载页）。只有静态页面，无 API/Web UI。
+  # 构建上下文是 site/，产物由 nginx 托管；自托管域名的路由见 deploy 仓库。
+  build-site:
+    needs: resolve
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to DockerHub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: site
+          file: site/Dockerfile
+          platforms: linux/amd64
+          pull: true
+          push: true
+          # 站点部署在自托管域名根路径；canonical / og:image / sitemap 都按这个 origin 生成。
+          build-args: |
+            SITE_URL=https://tongstock.wnbgj.com
+            SITE_BASE=/
+          cache-from: type=gha,scope=site
+          cache-to: type=gha,mode=max,scope=site
+          tags: |
+            sjzsdu/tongstock-site:latest
+            sjzsdu/tongstock-site:${{ needs.resolve.outputs.version }}
+
+      - name: Inspect pushed image
+        run: docker buildx imagetools inspect sjzsdu/tongstock-site:${{ needs.resolve.outputs.version }}

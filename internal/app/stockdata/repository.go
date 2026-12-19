@@ -75,13 +75,19 @@ func (c *SQLiteTradingCalendar) load(ctx context.Context) error {
 	// calendar from the union of validated daily stock bars instead of treating
 	// every weekday (including public holidays) as a trading day.
 	if len(days) == 0 {
-		days, err = loadTradingDays(ctx, c.storage.DB(), `SELECT DISTINCT date FROM kline_latest
+		// 用基表 kline 而不是 kline_latest 视图：修订表只改价格，不改交易日，
+		// 视图上的 DISTINCT 会把 join 与相关子查询逐行展开（千万行时 30s+）；
+		// 基表配合 idx_kline_ktype_date 是索引扫描。
+		days, err = loadTradingDays(ctx, c.storage.DB(), `SELECT DISTINCT date FROM kline
 			WHERE ktype IN (4,9) AND code <> '999999'
 				AND length(date)=8 AND date BETWEEN '19900101' AND strftime('%Y%m%d','now','+1 day')
 			ORDER BY date`)
 		if err != nil {
 			return err
 		}
+		// 物化到 workday：日历是纯派生数据，写一次之后每个进程都是毫秒级读取，
+		// 不用每次启动再扫一遍日线。
+		seedWorkday(ctx, c.storage.DB(), days)
 	}
 	c.days = make(map[string]struct{}, len(days))
 	for _, value := range days {
@@ -109,6 +115,35 @@ func loadTradingDays(ctx context.Context, db *sql.DB, query string) ([]string, e
 		days = append(days, value)
 	}
 	return days, rows.Err()
+}
+
+// seedWorkday materialises the derived calendar into the workday table, so the
+// next process reads it (milliseconds) instead of scanning the kline table
+// again. It is best effort: a failure only costs the next caller the same scan.
+func seedWorkday(ctx context.Context, db *sql.DB, days []string) {
+	if len(days) == 0 {
+		return
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	stmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO workday (unix, date) VALUES (?, ?)`)
+	if err != nil {
+		return
+	}
+	defer stmt.Close()
+	for _, day := range days {
+		t, err := time.ParseInLocation("20060102", day, time.Local)
+		if err != nil {
+			continue
+		}
+		if _, err := stmt.ExecContext(ctx, t.Unix(), day); err != nil {
+			return
+		}
+	}
+	_ = tx.Commit()
 }
 
 func NewSQLiteRepository(s *storage.Storage) (*SQLiteRepository, error) {

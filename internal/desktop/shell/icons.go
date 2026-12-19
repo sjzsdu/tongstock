@@ -31,6 +31,16 @@ var (
 	iconPools = mustIcon(`<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>`)
 	// iconChart is a candlestick chart.
 	iconChart = mustIcon(`<rect x="5" y="9" width="4" height="8" rx="1"/><path d="M7 4v5M7 17v3"/><rect x="15" y="6" width="4" height="11" rx="1"/><path d="M17 3v3M17 17v4"/>`)
+	// iconMarket is a snapshot: bars under a clock hand.
+	iconMarket = mustIcon(`<path d="M4 20h16"/><path d="M6 20v-5M11 20v-9M16 20v-3M21 20v-7"/><circle cx="12" cy="7" r="3.5"/><path d="M12 3.5V7l2 1.5"/>`)
+	// iconBlocks are boxes grouped together.
+	iconBlocks = mustIcon(`<rect x="3" y="4" width="8" height="7" rx="1.4"/><rect x="13" y="4" width="8" height="7" rx="1.4"/><rect x="3" y="13" width="8" height="7" rx="1.4"/><rect x="13" y="13" width="8" height="7" rx="1.4"/>`)
+	// iconUniverse is a list of securities.
+	iconUniverse = mustIcon(`<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>`)
+	// iconTopics is a newspaper.
+	iconTopics = mustIcon(`<path d="M4 5h13v14H5a1 1 0 0 1-1-1V5z"/><path d="M17 9h3v9a1 1 0 0 1-1 1h-2"/><path d="M7 8h7M7 12h7M7 16h4"/>`)
+	// iconOps is a shield with a check.
+	iconOps = mustIcon(`<path d="M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-4.5"/>`)
 	// iconSettings is a gear.
 	iconSettings = mustIcon(`<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M18.8 5.2l-2.1 2.1M7.3 16.7l-2.1 2.1"/>`)
 	// iconBrand is the mark of the app in the sidebar's brand row.

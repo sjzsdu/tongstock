@@ -6,6 +6,7 @@
 # Users can override with BINDIR environment variable if needed
 BINDIR ?= $(HOME)/.local/bin
 CLI_BIN := tongstock
+DESKTOP_BIN := tongstock-desktop
 GO ?= go
 # 内嵌 gse 中文词典后二进制会到 70MB 量级，发布用构建默认剥掉符号表与 DWARF。
 GO_BUILD_FLAGS ?= -ldflags "-s -w"
@@ -48,10 +49,14 @@ go-migration-check:
 cli:
 	$(GO) build $(GO_BUILD_FLAGS) -o $(CLI_BIN) ./cmd/cli
 
-# 桌面端开发构建。发布产物（签名、安装包、自动更新）由 MyGo 的
-# `mygo build --upload` 在 release workflow 里生成，见 .github/workflows/release.yml。
+# 桌面端开发构建。与 CLI 一样装进 BINDIR（默认 ~/.local/bin），构建完就能
+# 在 PATH 里直接跑 `tongstock-desktop`。发布产物（签名、安装包、自动更新）由
+# MyGo 的 `mygo build --upload` 在 release workflow 里生成，见
+# .github/workflows/release.yml。
 desktop:
-	$(GO) build $(GO_BUILD_FLAGS) -o tongstock-desktop ./cmd/tongstock-desktop
+	$(GO) build $(GO_BUILD_FLAGS) -o $(DESKTOP_BIN) ./cmd/tongstock-desktop
+	mkdir -p $(BINDIR)
+	install -m 755 $(DESKTOP_BIN) $(BINDIR)/$(DESKTOP_BIN)
 
 # 应用图标：由母版 SVG 重绘产出（每个尺寸重新绘制，不是位图缩放）。
 # macOS 的 icns 由系统的 iconutil 装配——小尺寸要用 ARGB 载荷，只有 macOS
@@ -70,7 +75,7 @@ icons:
 quality-check: cli
 	./$(CLI_BIN) quality check --block
 
-install: cli
+install: cli desktop
 	mkdir -p $(BINDIR)
 	install -m 755 $(CLI_BIN) $(BINDIR)/$(CLI_BIN)
 

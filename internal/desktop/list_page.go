@@ -36,6 +36,9 @@ var narrowHiddenColumns = map[string]string{
 	PageSelection: "date",
 	PageWatchlist: "added",
 	PageBlocks:    "desc",
+	PageUniverse:  "updated",
+	PageTopics:    "sources",
+	PageMarket:    "universe",
 }
 
 // narrowHiddenColumn is the key of the column the page hides in a narrow
@@ -52,7 +55,7 @@ func drillCellKey(pageID string) string {
 	switch pageID {
 	case PageMethods:
 		return "id"
-	case PageSelection, PageWatchlist:
+	case PageSelection, PageWatchlist, PageUniverse, PageTopics:
 		return "code"
 	default:
 		return ""
@@ -168,6 +171,18 @@ var listColumnSpecs = map[string]listColumnSpec{
 	"name":        {width: 200, long: true},
 	"note":        {width: 220, long: true},
 	"desc":        {width: 240, long: true},
+	"close":       {width: 90},
+	"ma5":         {width: 84},
+	"ma10":        {width: 84},
+	"ma20":        {width: 84},
+	"ma60":        {width: 84},
+	"dif":         {width: 84},
+	"dea":         {width: 84},
+	"macd":        {width: 84},
+	"k":           {width: 70},
+	"d":           {width: 70},
+	"j":           {width: 70},
+	"rsi6":        {width: 70},
 }
 
 // listDefaultColumnWidth is the width of a column the read model adds that

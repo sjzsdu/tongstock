@@ -32,7 +32,7 @@ cd tongstock
 
 # 需要 Go 1.27.3+ 与 C 编译器（mattn/go-sqlite3 依赖 CGO）
 make cli        # 构建 ./tongstock
-make desktop    # 构建 ./tongstock-desktop（开发版，无签名/自动更新）
+make desktop    # 构建并安装 ./tongstock-desktop 到 ~/.local/bin（开发版，无签名/自动更新）
 make check      # 格式、测试、架构门禁、迁移幂等
 
 ./tongstock --help

@@ -23,16 +23,24 @@ import (
 	"github.com/sjzsdu/tongstock/internal/core"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/dblock"
+	"github.com/sjzsdu/tongstock/internal/marketsnapshot"
 	"github.com/sjzsdu/tongstock/internal/paradigmalert"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/pkg/config"
+	"github.com/sjzsdu/tongstock/pkg/newsfeed"
+	"github.com/sjzsdu/tongstock/pkg/stockinfo"
 	"github.com/sjzsdu/tongstock/pkg/stockpool"
+	"github.com/sjzsdu/tongstock/pkg/storage"
 	"github.com/sjzsdu/tongstock/pkg/tdx"
 	"github.com/sjzsdu/tongstock/pkg/trading"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
 const dateLayout = "2006-01-02"
+
+// dateTimeLayout is the label of an intraday bar: the period chips go down to
+// one minute, where a bare date would put 240 bars on the same tick.
+const dateTimeLayout = "2006-01-02 15:04"
 
 // StockDetail is the read model behind the 个股详情 window. Its fields are
 // taken from the unified stockdata read path, the same one the CLI uses.
@@ -78,12 +86,18 @@ type Facade struct {
 	cfg           *config.Config
 	methodRepo    *methodregistryrepo.SQLiteRepository
 	selectionRepo *selectionrepo.SQLiteRepository
+	snapshots     *marketsnapshotrepo.SQLiteRepository
+	holdings      *trading.Store
+	stockinfo     *stockinfo.Store
 	watchlist     *watchlist.Store
 	paradigms     *paradigmrepo.SQLiteRepository
 	pools         *stockpool.Store
 	mode          stockdata.ConsistencyMode
 	offline       bool
 	background    *background.Services
+	newsOnce      sync.Once
+	newsSvc       *newsfeed.Service
+	newsErr       error
 	bgOnce        sync.Once
 	bgErr         error
 	closeOnce     sync.Once
@@ -166,13 +180,19 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		_ = engine.Close()
 		return nil, fmt.Errorf("初始化今日状态服务失败: %w", err)
 	}
+	infoStore, err := stockinfo.New(store)
+	if err != nil {
+		_ = engine.Close()
+		return nil, fmt.Errorf("初始化证券主数据读取器失败: %w", err)
+	}
 
 	if offline {
 		mode = stockdata.CacheOnly
 	}
 	return &Facade{
 		engine: engine, today: today, positions: pos, cfg: cfg,
-		methodRepo: methods, selectionRepo: selections,
+		methodRepo: methods, selectionRepo: selections, snapshots: snapshots,
+		holdings: holdings, stockinfo: infoStore,
 		watchlist: wl, paradigms: paradigmStore, pools: poolStore,
 		mode: mode, offline: offline,
 	}, nil
@@ -279,7 +299,13 @@ func (b *BoundFacade) IsOffline() bool { return b.facade.IsOffline() }
 
 // SyncController returns the long-task controller over the facade's kernel.
 func (f *Facade) SyncController() *SyncController {
-	return &SyncController{tasks: f.engine.Tasks, syncer: f.engine.Data, lockPath: dblock.DefaultPath()}
+	return &SyncController{
+		tasks:    f.engine.Tasks,
+		syncer:   f.engine.Data,
+		lockPath: dblock.DefaultPath(),
+		store:    f.engine.Storage,
+		source:   f.engine.Data,
+	}
 }
 
 // IsOffline reports whether the kernel fell back to cache-only mode at
@@ -335,6 +361,8 @@ type SyncController struct {
 	tasks    *core.TaskRunner
 	syncer   dailySyncer
 	lockPath string
+	store    *storage.Storage
+	source   stockinfo.Source
 }
 
 // SyncProgress is one update from a running sync task.
@@ -405,4 +433,198 @@ func (c *SyncController) Cancel() {
 	if c.tasks != nil {
 		c.tasks.Cancel("desktop-sync")
 	}
+}
+
+// syncAllChunk bounds how many codes go to one SyncDailyKlines call, so that
+// progress lands between them and a cancel is noticed quickly.
+const syncAllChunk = 50
+
+// StartAll is the one-click bootstrap of a half-initialized database:
+// securities master (stockinfo) → full-market daily K-lines → today's frozen
+// market snapshot. Without the first two the universe is empty and every
+// decision page renders blank; without the snapshot 今日决策 shows
+// "行情数据尚未就绪" even when the bars are there.
+func (c *SyncController) StartAll() (<-chan SyncProgress, error) {
+	if c.syncer == nil || c.tasks == nil || c.store == nil || c.source == nil {
+		return nil, fmt.Errorf("缓存离线模式不支持同步；请联网后重启桌面端")
+	}
+	progress := make(chan SyncProgress, 8)
+	c.tasks.Run("desktop-sync", func(taskCtx context.Context) {
+		defer close(progress)
+		send := func(p SyncProgress) {
+			select {
+			case progress <- p:
+			case <-taskCtx.Done():
+			}
+		}
+		lock, err := c.acquireLock(taskCtx)
+		if err != nil {
+			send(SyncProgress{Message: "等待数据文件锁超时", Err: err.Error(), Ended: true})
+			return
+		}
+		defer lock.Release()
+
+		send(SyncProgress{Message: "同步证券主数据…"})
+		if err := c.syncStockInfo(taskCtx, send); err != nil {
+			send(SyncProgress{Message: "同步证券主数据失败：" + err.Error(), Err: err.Error(), Ended: true})
+			return
+		}
+
+		codes, err := c.universeCodes()
+		if err != nil {
+			send(SyncProgress{Message: "读取证券主数据失败：" + err.Error(), Err: err.Error(), Ended: true})
+			return
+		}
+		if len(codes) == 0 {
+			send(SyncProgress{Message: "证券主数据为空，无法同步全市场日线", Ended: true})
+			return
+		}
+		for start := 0; start < len(codes); start += syncAllChunk {
+			select {
+			case <-taskCtx.Done():
+				send(SyncProgress{Done: start, Total: len(codes), Message: "已取消", Err: "canceled", Ended: true})
+				return
+			default:
+			}
+			end := start + syncAllChunk
+			if end > len(codes) {
+				end = len(codes)
+			}
+			result := c.syncer.SyncDailyKlines(codes[start:end], tdx.SyncModeAuto, 8)
+			send(SyncProgress{
+				Done: end, Total: len(codes),
+				Message: fmt.Sprintf("日线 %d/%d（本批成功 %d 失败 %d）", end, len(codes), result.Success, result.Failed),
+			})
+		}
+
+		send(SyncProgress{Done: len(codes), Total: len(codes), Message: "构建今日快照…"})
+		summary, err := c.buildAndFreezeSnapshot()
+		if err != nil {
+			send(SyncProgress{Done: len(codes), Total: len(codes), Message: "快照未就绪：" + err.Error(), Err: err.Error(), Ended: true})
+			return
+		}
+		send(SyncProgress{Done: len(codes), Total: len(codes), Message: "初始化完成：" + summary, Ended: true})
+	})
+	return progress, nil
+}
+
+// StartStockInfo syncs only the securities master, which is what makes the
+// universe (and therefore every list page) non-empty.
+func (c *SyncController) StartStockInfo() (<-chan SyncProgress, error) {
+	if c.source == nil || c.tasks == nil || c.store == nil {
+		return nil, fmt.Errorf("缓存离线模式不支持同步；请联网后重启桌面端")
+	}
+	progress := make(chan SyncProgress, 8)
+	c.tasks.Run("desktop-sync", func(taskCtx context.Context) {
+		defer close(progress)
+		send := func(p SyncProgress) {
+			select {
+			case progress <- p:
+			case <-taskCtx.Done():
+			}
+		}
+		lock, err := c.acquireLock(taskCtx)
+		if err != nil {
+			send(SyncProgress{Message: "等待数据文件锁超时", Err: err.Error(), Ended: true})
+			return
+		}
+		defer lock.Release()
+		if err := c.syncStockInfo(taskCtx, send); err != nil {
+			send(SyncProgress{Message: "同步证券主数据失败：" + err.Error(), Err: err.Error(), Ended: true})
+			return
+		}
+		send(SyncProgress{Done: 1, Total: 1, Message: "证券主数据已就绪", Ended: true})
+	})
+	return progress, nil
+}
+
+// acquireLock takes the same exclusive file lock as the CLI writers, for the
+// duration of one sync task.
+func (c *SyncController) acquireLock(taskCtx context.Context) (*dblock.Lock, error) {
+	lockPath := c.lockPath
+	if lockPath == "" {
+		lockPath = dblock.DefaultPath()
+	}
+	ctx, cancel := context.WithTimeout(taskCtx, 30*time.Second)
+	defer cancel()
+	return dblock.Acquire(ctx, lockPath, dblock.Exclusive)
+}
+
+// syncStockInfo refreshes the securities master and reports its progress.
+func (c *SyncController) syncStockInfo(taskCtx context.Context, send func(SyncProgress)) error {
+	store, err := stockinfo.New(c.store)
+	if err != nil {
+		return fmt.Errorf("初始化证券主数据存储失败: %w", err)
+	}
+	_, err = stockinfo.SyncAll(taskCtx, store, c.source, false, func(p stockinfo.SyncProgress) {
+		send(SyncProgress{
+			Done: p.Done, Total: p.Total,
+			Message: fmt.Sprintf("证券主数据 %d/%d（成功 %d 跳过 %d 失败 %d）", p.Done, p.Total, p.Success, p.Skipped, p.Failed),
+		})
+	})
+	return err
+}
+
+// universeCodes is the code list the daily sync walks: the local master, not
+// the exchange, so the two stay in step.
+func (c *SyncController) universeCodes() ([]string, error) {
+	store, err := stockinfo.New(c.store)
+	if err != nil {
+		return nil, err
+	}
+	infos, err := store.GetAll()
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(infos))
+	codes := make([]string, 0, len(infos))
+	for _, info := range infos {
+		if info.Code == "" || seen[info.Code] {
+			continue
+		}
+		seen[info.Code] = true
+		codes = append(codes, info.Code)
+	}
+	return codes, nil
+}
+
+// buildAndFreezeSnapshot builds today's market snapshot from the freshest
+// daily bar and freezes it, which is what 今日决策 / 选股 read.
+func (c *SyncController) buildAndFreezeSnapshot() (string, error) {
+	reader, err := dashboardrepo.NewKlineDateReader(c.store)
+	if err != nil {
+		return "", err
+	}
+	date, err := reader.LatestKlineDate()
+	if err != nil {
+		return "", err
+	}
+	if date == "" {
+		return "", fmt.Errorf("库内还没有可用日线")
+	}
+	repo, err := marketsnapshotrepo.New(c.store)
+	if err != nil {
+		return "", err
+	}
+	builder := marketsnapshot.NewBuilder(
+		marketsnapshotrepo.NewSQLiteUniverseProvider(c.store),
+		marketsnapshotrepo.NewSQLiteWatermarkProvider(c.store),
+		marketsnapshotrepo.NewSQLiteTradingCalendar(c.store),
+	)
+	builder.Now = time.Now()
+	snapshot, err := builder.Build(date, marketsnapshot.DefaultUniverseUsable())
+	if err != nil {
+		return "", err
+	}
+	if err := repo.SaveMarketSnapshot(snapshot); err != nil {
+		return "", err
+	}
+	if !snapshot.IsReady() {
+		return "", fmt.Errorf("覆盖不足（%s）", snapshot.ReadinessReason)
+	}
+	if err := repo.FreezeMarketSnapshot(snapshot.ID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("快照 %s 已冻结（覆盖 %.1f%%，%d/%d 只就绪）",
+		snapshot.ID, snapshot.CoveragePct*100, snapshot.ReadyKlineCodes, snapshot.ExpectedKlineCodes), nil
 }

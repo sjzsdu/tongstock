@@ -23,6 +23,10 @@ func (f *fakeShellService) DailyKlines(ctx context.Context, code string) (KlineS
 	return f.stock.DailyKlines(ctx, code)
 }
 
+func (f *fakeShellService) Klines(ctx context.Context, code, period string) (KlineSeries, error) {
+	return f.stock.Klines(ctx, code, period)
+}
+
 func (f *fakeShellService) Page(ctx context.Context, id string) (PageData, error) {
 	return f.pages.Page(ctx, id)
 }

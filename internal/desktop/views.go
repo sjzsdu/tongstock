@@ -28,6 +28,13 @@ type SyncService interface {
 	Cancel()
 }
 
+// BulkSyncService is the optional half of the sync card: the one-click
+// bootstrap of a database that has no securities master yet. Views ask for it
+// with a type assertion so a fake sync service keeps working.
+type BulkSyncService interface {
+	StartAll() (<-chan SyncProgress, error)
+}
+
 var (
 	pageStyle   = style.Of(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12))
 	titleStyle  = style.Of(style.FontSize(22), style.FontWeight(style.Bold))

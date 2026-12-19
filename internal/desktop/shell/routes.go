@@ -18,6 +18,11 @@ const (
 	RouteWatchlist = "/watchlist"
 	RoutePools     = "/pools"
 	RouteChart     = "/chart"
+	RouteMarket    = "/market"
+	RouteBlocks    = "/blocks"
+	RouteUniverse  = "/universe"
+	RouteTopics    = "/topics"
+	RouteOps       = "/ops"
 	RouteSettings  = "/settings"
 
 	// RouteStock is the route of one stock's detail page.
@@ -54,13 +59,18 @@ var navGroups = []NavGroup{
 		{Path: RouteMethods, Title: "我的选股方法", Icon: iconMethods},
 		{Path: RouteParadigms, Title: "范式库", Icon: iconParadigms},
 		{Path: RouteSelection, Title: "信号筛选", Icon: iconSelection},
+		{Path: RouteTopics, Title: "新闻热点", Icon: iconTopics},
 	}},
 	{Title: "行情", Items: []NavItem{
 		{Path: RouteWatchlist, Title: "自选股", Icon: iconWatchlist},
 		{Path: RoutePools, Title: "股票池", Icon: iconPools},
 		{Path: RouteChart, Title: "K 线与指标", Icon: iconChart},
+		{Path: RouteMarket, Title: "市场快照", Icon: iconMarket},
+		{Path: RouteBlocks, Title: "板块", Icon: iconBlocks},
+		{Path: RouteUniverse, Title: "证券主数据", Icon: iconUniverse},
 	}},
 	{Title: "系统", Items: []NavItem{
+		{Path: RouteOps, Title: "质量与验收", Icon: iconOps},
 		{Path: RouteSettings, Title: "配置", Icon: iconSettings},
 	}},
 }
@@ -93,6 +103,11 @@ var routeTitles = map[string]string{
 	RouteWatchlist: "自选股",
 	RoutePools:     "股票池",
 	RouteChart:     "K 线与指标",
+	RouteMarket:    "市场快照",
+	RouteBlocks:    "板块",
+	RouteUniverse:  "证券主数据",
+	RouteTopics:    "新闻热点",
+	RouteOps:       "质量与验收",
 	RouteSettings:  "配置",
 	RouteStock:     "个股详情",
 }

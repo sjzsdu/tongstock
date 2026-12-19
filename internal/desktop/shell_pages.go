@@ -11,6 +11,7 @@ import (
 type ShellService interface {
 	StockDetail(ctx context.Context, code string) (StockDetail, error)
 	DailyKlines(ctx context.Context, code string) (KlineSeries, error)
+	Klines(ctx context.Context, code, period string) (KlineSeries, error)
 	Page(ctx context.Context, id string) (PageData, error)
 }
 
@@ -30,4 +31,31 @@ func MountShellPages(sh *shell.Shell, svc ShellService, opener ChartWindowOpener
 		sh.SetSearchError("")
 		sh.Navigate(shell.StockPath(code))
 	})
+}
+
+// ExtraService is everything the pages of the remaining functions need: the
+// writable watchlist and pools, the market snapshots, the blocks, the news
+// topics and the quality gates. *Facade implements it.
+type ExtraService interface {
+	WatchlistFormService
+	PoolFormService
+	MarketService
+	BlockService
+	UniverseService
+	TopicService
+	OpsService
+}
+
+// MountExtraPages mounts the pages the CLI still owned: 自选股 and 股票池
+// with their write paths, 市场快照, 板块, 证券主数据, 新闻热点 and 质量与验收.
+// The two list pages mounted before this call are replaced by the writable
+// versions.
+func MountExtraPages(sh *shell.Shell, svc ExtraService) {
+	sh.Register(shell.RouteWatchlist, WatchlistPage(svc))
+	sh.Register(shell.RoutePools, PoolPage(svc))
+	sh.Register(shell.RouteMarket, MarketPage(svc))
+	sh.Register(shell.RouteBlocks, BlocksPage(svc))
+	sh.Register(shell.RouteUniverse, UniversePage(svc, sh.Navigate))
+	sh.Register(shell.RouteTopics, TopicsPage(svc, sh.Navigate))
+	sh.Register(shell.RouteOps, OpsPage(svc))
 }

@@ -43,9 +43,14 @@ func TestSidebarHasFourGroupsAndNineEntries(t *testing.T) {
 		{"研究", RouteMethods, "我的选股方法"},
 		{"研究", RouteParadigms, "范式库"},
 		{"研究", RouteSelection, "信号筛选"},
+		{"研究", RouteTopics, "新闻热点"},
 		{"行情", RouteWatchlist, "自选股"},
 		{"行情", RoutePools, "股票池"},
 		{"行情", RouteChart, "K 线与指标"},
+		{"行情", RouteMarket, "市场快照"},
+		{"行情", RouteBlocks, "板块"},
+		{"行情", RouteUniverse, "证券主数据"},
+		{"系统", RouteOps, "质量与验收"},
 		{"系统", RouteSettings, "配置"},
 	}
 	if len(navGroups) != 4 {
@@ -111,8 +116,9 @@ func TestShellShowsTheSidebarAndTheTopBar(t *testing.T) {
 
 	for _, want := range []string{
 		"TongStock", "搜索股票",
-		"今日决策", "持仓卖出", "我的选股方法", "范式库", "信号筛选",
-		"自选股", "股票池", "K 线与指标", "配置",
+		"今日决策", "持仓卖出", "我的选股方法", "范式库", "信号筛选", "新闻热点",
+		"自选股", "股票池", "K 线与指标", "市场快照", "板块", "证券主数据",
+		"质量与验收", "配置",
 		"数据日期 2026-12-18", "新鲜",
 	} {
 		if !tt.HasText(want) {

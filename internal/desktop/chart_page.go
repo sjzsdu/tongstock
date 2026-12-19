@@ -12,7 +12,7 @@ import (
 
 // ChartService is what the K-line page reads.
 type ChartService interface {
-	DailyKlines(ctx context.Context, code string) (KlineSeries, error)
+	Klines(ctx context.Context, code, period string) (KlineSeries, error)
 }
 
 // ChartPage mounts the K-line page of a stock in the shell: the code, the
@@ -26,8 +26,11 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 		code = strings.TrimSpace(code)
 		input := ui.NewSignal("")
 		hint := ui.NewSignal("")
-		bars := ui.NewAsync(func() string { return code }, func(ctx context.Context, c string) (KlineSeries, error) {
-			return svc.DailyKlines(ctx, c)
+		period := ui.NewSignal("day")
+		span := ui.NewSignal(defaultSpan)
+		bars := ui.NewAsync(func() string { return code + "|" + period.Get() }, func(ctx context.Context, key string) (KlineSeries, error) {
+			parts := strings.SplitN(key, "|", 2)
+			return svc.Klines(ctx, parts[0], parts[1])
 		})
 		goTo := func(target string) {
 			target = strings.TrimSpace(target)
@@ -63,20 +66,22 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 				return
 			}
 			ui.Column().Style(shellCardStyle).Children(func() {
-				periodChips(hint)
+				klineToolbar(period, span)
 				ui.Errored(func(err error, reset func()) {
 					ui.Text("读取 K 线失败：" + err.Error()).Style(shellErrorText)
 					ui.Button("重试").OnClick(reset)
 				}, func() {
 					ui.Loading(func() {
-						ui.Text("正在读取日K…").Style(shellMutedText)
+						ui.Text(func() string { return "正在读取" + periodLabel(period.Peek()) + "…" }).Style(shellMutedText)
 					}, func() {
-						klinePlot(bars, 360, true)
+						klinePlot(bars, span, 360, true)
 						ui.Text(func() string {
 							s := bars.Get()
+							shown := len(clipSeries(s, span.Get()).Points)
 							return "数据日期 " + orDash(s.DataDate) +
+								" · " + periodLabel(period.Get()) +
 								" · 新鲜度 " + freshnessText(s.Freshness) +
-								" · " + strconv.Itoa(len(s.Points)) + " 根日K"
+								" · 显示 " + strconv.Itoa(shown) + "/" + strconv.Itoa(len(s.Points)) + " 根"
 						}).Style(shellMutedText)
 					})
 				})
@@ -85,41 +90,87 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 	}
 }
 
-// chartPeriods are the periods the K-line page offers. Only the daily bars
-// are in the read model; the others say that they are not there yet
-// (desktop-shell states.md).
-var chartPeriods = []string{"日K", "周K", "月K", "60分", "30分", "15分", "5分", "1分"}
+// chartPeriod is one chip of the period row.
+type chartPeriod struct {
+	value string
+	label string
+}
 
-// periodChips is the row of the periods: the daily one is chosen, the
-// others say that they are not migrated to the desktop yet. The row
-// scrolls sideways when the window is too narrow for it.
-func periodChips(hint *ui.Signal[string]) {
-	ui.Row().Style(style.Of(
-		style.Width(style.Fill),
-		style.Gap(8),
-		style.Overflow(style.ScrollX),
-	)).Children(func() {
-		for _, period := range chartPeriods {
-			name := period
-			if name == "日K" {
-				ui.Text(name).Style(style.Of(
+// chartPeriods are the periods the K-line page offers, the same set the old
+// web toolbar had (its 主图/副图 selectors are MA20 and volume here).
+var chartPeriods = []chartPeriod{
+	{"day", "日K"}, {"week", "周K"}, {"month", "月K"},
+	{"60m", "60分"}, {"30m", "30分"}, {"15m", "15分"}, {"5m", "5分"}, {"1m", "1分"},
+}
+
+// defaultSpan is how many of the newest bars the chart shows first. All of the
+// history in one frame squeezes 6,000 candles into a few pixels, which is what
+// the 日K page used to do.
+const defaultSpan = 120
+
+// spanChoices are the window sizes of the chart; 0 means the whole series.
+var spanChoices = []struct {
+	value int
+	label string
+}{
+	{60, "60根"}, {120, "120根"}, {250, "250根"}, {0, "全部"},
+}
+
+func periodLabel(period string) string {
+	for _, item := range chartPeriods {
+		if item.value == period {
+			return item.label
+		}
+	}
+	return period
+}
+
+// klineToolbar is the row of the periods and the window size. The chosen
+// period is read back by the page's Async key, so a click reloads the bars.
+func klineToolbar(period *ui.Signal[string], span *ui.Signal[int]) {
+	ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(func() {
+		ui.Row().Style(style.Of(
+			style.Width(style.Fill),
+			style.Gap(8),
+			style.Overflow(style.ScrollX),
+		)).Children(func() {
+			for _, item := range chartPeriods {
+				chip := item
+				active := func() bool { return period.Get() == chip.value }
+				ui.Button(chip.label).Style(style.Of(
 					style.FontSize(shell.FontMuted),
-					style.TextColor(shell.Primary),
-					style.BorderColor(shell.Primary),
+					style.TextColor(func() style.Color {
+						if active() {
+							return shell.Primary
+						}
+						return shell.TextMuted
+					}),
+					style.BorderColor(func() style.Color {
+						if active() {
+							return shell.Primary
+						}
+						return shell.Border
+					}),
 					style.BorderWidth(1),
 					style.Radius(999),
 					style.Padding(3, 10),
-				)).Label("周期 日K")
-				continue
+				)).OnClick(func() { period.Set(chip.value) })
 			}
-			ui.Button(name).Style(style.Of(
-				style.FontSize(shell.FontMuted),
-				style.TextColor(shell.TextMuted),
-			)).OnClick(func() {
-				if hint != nil {
-					hint.Set(name + " 尚未迁移到桌面端，当前只有日K数据。")
-				}
-			})
-		}
+		})
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+			ui.Text("显示").Style(shellMutedText)
+			for _, item := range spanChoices {
+				choice := item
+				ui.Button(choice.label).Style(style.Of(
+					style.FontSize(shell.FontMuted),
+					style.TextColor(func() style.Color {
+						if span.Get() == choice.value {
+							return shell.Primary
+						}
+						return shell.TextMuted
+					}),
+				)).OnClick(func() { span.Set(choice.value) })
+			}
+		})
 	})
 }

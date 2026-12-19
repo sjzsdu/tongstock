@@ -61,10 +61,14 @@ func New(cfg Config) (*Storage, error) {
 	// 注意：不能用 cache=shared。共享缓存模式下表级锁冲突会让 sqlite3_step
 	// 无限期阻塞（绕过 busy_timeout），且 SetMaxOpenConns(1) 下它毫无收益。
 	// :memory: 场景因单连接同样安全。
+	//
+	// WAL：桌面端常驻读（页面/后台任务），CLI 同步是写。回滚日志下读事务会挡住
+	// 写提交，写事务又会挡住读，实测会直接报 "database is locked"。WAL 让读写
+	// 互不阻塞，桌面与 CLI 才能同时开着。
 	if strings.Contains(dsn, "?") {
-		dsn += "&_busy_timeout=5000&_foreign_keys=on"
+		dsn += "&_busy_timeout=5000&_foreign_keys=on&_journal_mode=WAL"
 	} else {
-		dsn += "?_busy_timeout=5000&_foreign_keys=on"
+		dsn += "?_busy_timeout=5000&_foreign_keys=on&_journal_mode=WAL"
 	}
 
 	db, err := sql.Open("sqlite3", dsn)

@@ -1,0 +1,4 @@
+# 构建上下文是 site/：只送源码与 lockfile，本地产物和依赖不进镜像。
+node_modules/
+dist/
+.astro/
