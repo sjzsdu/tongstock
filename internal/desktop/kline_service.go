@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
-	"github.com/egoist/mygo/ui/chart"
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
+	"github.com/sjzsdu/tongstock/pkg/param"
+	"github.com/sjzsdu/tongstock/pkg/ta"
 )
 
 // KlinePoint is one daily bar for the native K-line chart.
@@ -22,12 +24,32 @@ type KlinePoint struct {
 
 // KlineSeries carries the daily bars plus the freshness metadata so the chart
 // can show the data date and an explicit degraded/offline reason.
+//
+// The indicators the chart draws ride along with the bars, computed once
+// where the bars are read (computeChartIndicators): the view draws them
+// and works nothing out.
 type KlineSeries struct {
 	Code      string
 	Points    []KlinePoint
 	DataDate  string
 	Freshness string
 	Reason    string
+
+	// Period is the period these bars are from, and Offline says they
+	// were read offline, which the read model serves for the day period
+	// only (「离线仅日 K」).
+	Period  string
+	Offline bool
+	// Indicators says the series below were computed with the bars.
+	Indicators bool
+	// MA5, MA10 and MA20 are the moving averages of the closes, DIF, DEA
+	// and MACD the MACD, K, D and J the KDJ, and VolMA5 and VolMA10 the
+	// moving averages of the volume. Each is as long as Points, zero
+	// until it has enough bars behind it.
+	MA5, MA10, MA20 []float64
+	DIF, DEA, MACD  []float64
+	K, D, J         []float64
+	VolMA5, VolMA10 []float64
 }
 
 // DailyKlines reads daily bars through the unified stockdata service, the
@@ -44,7 +66,8 @@ func (f *Facade) DailyKlines(ctx context.Context, code string) (KlineSeries, err
 		return KlineSeries{}, err
 	}
 	out := KlineSeries{
-		Code: code, Freshness: result.Metadata.Freshness, Reason: result.Metadata.Reason,
+		Code: code, Period: "day", Offline: f.offline,
+		Freshness: result.Metadata.Freshness, Reason: result.Metadata.Reason,
 	}
 	for _, k := range result.Klines {
 		if k == nil {
@@ -58,6 +81,7 @@ func (f *Facade) DailyKlines(ctx context.Context, code string) (KlineSeries, err
 	if len(out.Points) > 0 {
 		out.DataDate = out.Points[len(out.Points)-1].Time
 	}
+	computeChartIndicators(&out, code)
 	return out, nil
 }
 
@@ -104,7 +128,7 @@ func (f *Facade) Klines(ctx context.Context, code, period string) (KlineSeries, 
 		}
 		return items[i].Time.Before(items[j].Time)
 	})
-	out := KlineSeries{Code: code, Freshness: "fresh", Reason: "direct_upstream"}
+	out := KlineSeries{Code: code, Period: period, Freshness: "fresh", Reason: "direct_upstream"}
 	// Only the intraday kinds carry a meaningful time; weekly and monthly bars
 	// would print the same 15:00 on every tick.
 	layout := dateLayout
@@ -127,19 +151,115 @@ func (f *Facade) Klines(ctx context.Context, code, period string) (KlineSeries, 
 	if len(out.Points) > 0 {
 		out.DataDate = out.Points[len(out.Points)-1].Time
 	}
+	computeChartIndicators(&out, code)
 	return out, nil
 }
 
-// klineScale builds the y scale shared by the axis ticks and the candle
-// painter so both agree on the visible price range.
-func klineScale(s KlineSeries) chart.Linear {
-	values := make([]float64, 0, len(s.Points)*2)
-	for _, p := range s.Points {
-		values = append(values, p.Low, p.High)
+// klineSeriesService is a service that reads the bars of a period together
+// with the indicators the chart draws. ChartService does not ask for it:
+// any service gives the bars, and one that computes indicators (the
+// facade) gives them with them.
+type klineSeriesService interface {
+	KlineChartSeries(ctx context.Context, code, period string) (KlineSeries, error)
+}
+
+// KlineChartSeries reads the bars of one period with the indicators the
+// K-line chart draws: MA5, MA10, MA20, DIF, DEA, MACD, K, D and J and the
+// moving averages of the volume, computed once here with pkg/ta and the
+// parameters this stock's category asks for (pkg/param). The chart draws
+// them and computes nothing.
+func (f *Facade) KlineChartSeries(ctx context.Context, code, period string) (KlineSeries, error) {
+	series, err := f.Klines(ctx, code, period)
+	if err != nil {
+		return KlineSeries{}, err
 	}
-	lo, hi := chart.Extent(values...)
-	if lo == hi {
-		lo, hi = lo-1, hi+1
+	computeChartIndicators(&series, code)
+	return series, nil
+}
+
+// klineSeriesFor reads the bars the chart draws, with the indicators of a
+// service that computes them. The view never computes an indicator: a
+// service that has none gives bars the chart draws the candles and the
+// volume of, and nothing else.
+func klineSeriesFor(ctx context.Context, svc ChartService, code, period string) (KlineSeries, error) {
+	if with, ok := svc.(klineSeriesService); ok {
+		return with.KlineChartSeries(ctx, code, period)
 	}
-	return chart.NewLinear(lo, hi).Nice(5)
+	series, err := svc.Klines(ctx, code, period)
+	if err != nil {
+		return KlineSeries{}, err
+	}
+	if series.Period == "" {
+		series.Period = period
+	}
+	return series, nil
+}
+
+// computeChartIndicators fills in the indicator series of the bars: the
+// moving averages the chart draws over the candles, the MACD and the KDJ
+// with the parameters of this stock's category, and the moving averages
+// of the volume. It is the read that computes them, once; a series that
+// already has them is left as it is.
+func computeChartIndicators(series *KlineSeries, code string) {
+	if series.Indicators || len(series.Points) == 0 {
+		return
+	}
+	inputs := klineInputs(series.Points)
+	series.MA5 = ta.SMA(inputs, 5)
+	series.MA10 = ta.SMA(inputs, 10)
+	series.MA20 = ta.SMA(inputs, 20)
+	_ = param.AutoInit()
+	cfg := param.Resolve(code, param.DetectCategory(code))
+	if cfg != nil && cfg.MACD != nil {
+		if macd := ta.CalcMACD(inputs, cfg.MACD.Fast, cfg.MACD.Slow, cfg.MACD.Signal); macd != nil {
+			series.DIF, series.DEA, series.MACD = macd.DIF, macd.DEA, macd.Hist
+		}
+	}
+	if cfg != nil && cfg.KDJ != nil {
+		if kdj := ta.CalcKDJ(inputs, cfg.KDJ.N, cfg.KDJ.M1, cfg.KDJ.M2); kdj != nil {
+			series.K, series.D, series.J = kdj.K, kdj.D, kdj.J
+		}
+	}
+	series.VolMA5 = volumeMA(inputs, 5)
+	series.VolMA10 = volumeMA(inputs, 10)
+	series.Indicators = true
+}
+
+// klineInputs is the bars as pkg/ta reads them. A bar's time is parsed
+// the way it was written: the day layout for the day and aggregate
+// periods, the one with the clock for the intraday ones.
+func klineInputs(points []KlinePoint) []ta.KlineInput {
+	inputs := make([]ta.KlineInput, len(points))
+	for i, p := range points {
+		t, err := time.Parse(dateLayout, p.Time)
+		if err != nil {
+			t, _ = time.Parse(dateTimeLayout, p.Time)
+		}
+		inputs[i] = ta.KlineInput{
+			Time: t, Open: p.Open, High: p.High, Low: p.Low,
+			Close: p.Close, Volume: p.Volume,
+		}
+	}
+	return inputs
+}
+
+// volumeMA is the moving average of the volumes over n bars, zero until
+// it has them behind it, as ta.SMA is of the closes.
+func volumeMA(inputs []ta.KlineInput, n int) []float64 {
+	result := make([]float64, len(inputs))
+	if n <= 0 || len(inputs) < n {
+		return result
+	}
+	sum := 0.0
+	for i := 0; i < n-1; i++ {
+		sum += inputs[i].Volume
+	}
+	for i := n - 1; i < len(inputs); i++ {
+		sum += inputs[i].Volume
+		if i >= n {
+			sum -= inputs[i-n].Volume
+		}
+		result[i] = sum / float64(n)
+	}
+	return result
 }

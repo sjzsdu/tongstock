@@ -54,10 +54,14 @@ func newAuxChartWindow(svc ChartService, open func(string, mygo.Content, *mygo.W
 func (w *AuxChartWindow) SetMainWindow(main *mygo.Window) { w.main = main }
 
 // OpenChart opens the window of the code, or brings the one that is open
-// to the front. An empty code keeps the code the window already shows: the
-// menu bar's 「在独立窗口打开 K 线」 asks for the window before a code was
-// picked, and the window then says where the code comes from.
+// to the front. An empty code — the menu bar's 「在独立窗口打开 K 线」
+// asks with one — takes the code the K-line page last showed, and a
+// window with neither says where the code comes from.
 func (w *AuxChartWindow) OpenChart(code string) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		code = strings.TrimSpace(lastChartCode)
+	}
 	if code != "" {
 		w.code.Set(code)
 	}
@@ -99,9 +103,14 @@ func openMyGoChartWindow(title string, content mygo.Content, parent *mygo.Window
 	return w
 }
 
+// chartWindowHeight is how tall the chart of the window is: the window
+// is 640 DIPs and holds the toolbar, the chart and the sub chart.
+const chartWindowHeight = 320
+
 // chartWindowContent is what the auxiliary window shows: the chart of the
-// code, and nothing else. Before a code was picked, it says where the code
-// comes from instead of asking the service for an empty one.
+// code, with the same toolbar and the same window of bars the page has.
+// Before a code was picked, it says where the code comes from instead of
+// asking the service for an empty one.
 func chartWindowContent(svc ChartService, code *ui.Signal[string]) {
 	empty := func() bool { return strings.TrimSpace(code.Get()) == "" }
 	ui.Column().Style(shellPageStyle).Children(func() {
@@ -109,26 +118,33 @@ func chartWindowContent(svc ChartService, code *ui.Signal[string]) {
 			return "K 线 · " + strings.TrimSpace(code.Get())
 		}).Style(shellSectionTitle)
 		ui.Show(func() bool { return !empty() }, func() {
-			period := ui.NewSignal("day")
-			span := ui.NewSignal(defaultSpan)
-			bars := ui.NewAsync(func() string { return strings.TrimSpace(code.Get()) + "|" + period.Get() }, func(ctx context.Context, key string) (KlineSeries, error) {
+			period := chartPeriodSignal
+			// The window shares the period, the sub chart and the window
+			// of bars with the page of the same code and period.
+			zoom := func() *chartZoom {
+				return chartZoomFor(strings.TrimSpace(code.Get()), period.Get())
+			}
+			zoomNow := func() *chartZoom {
+				return chartZoomFor(strings.TrimSpace(code.Peek()), period.Peek())
+			}
+			bars := ui.NewAsync(func() string {
+				return strings.TrimSpace(code.Get()) + "|" + period.Get()
+			}, func(ctx context.Context, key string) (KlineSeries, error) {
 				parts := strings.SplitN(key, "|", 2)
-				return svc.Klines(ctx, parts[0], parts[1])
+				return klineSeriesFor(ctx, svc, parts[0], parts[1])
 			})
-			klineToolbar(period, span)
+			klineToolbar(zoom)
 			ui.Errored(func(err error, reset func()) {
 				ui.Text("读取 K 线失败：" + err.Error()).Style(shellErrorText)
 				ui.Button("重试").OnClick(reset)
+				klineInfoBar(bars.Peek, zoom, period)
+				klineChart(func() KlineSeries { return bars.Peek() }, zoomNow, chartWindowHeight, true)
 			}, func() {
 				ui.Loading(func() {
 					ui.Text(func() string { return "正在读取" + periodLabel(period.Peek()) + "…" }).Style(shellMutedText)
 				}, func() {
-					klinePlot(bars, span, 420, true)
-					ui.Text(func() string {
-						s := bars.Get()
-						return "数据日期 " + orDash(s.DataDate) + " · " + periodLabel(period.Get()) +
-							" · 新鲜度 " + freshnessText(s.Freshness)
-					}).Style(shellMutedText)
+					klineInfoBar(bars.Get, zoom, period)
+					klineSeriesChart(bars, zoomNow, chartWindowHeight, true)
 				})
 			})
 		})
