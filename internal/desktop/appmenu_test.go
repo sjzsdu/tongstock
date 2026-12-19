@@ -43,8 +43,8 @@ func TestBuildMenuIsFileGoWindowHelp(t *testing.T) {
 
 func TestBuildMenuGoMenuHoldsTheSidebarEntries(t *testing.T) {
 	navs := shell.NavItems()
-	if len(navs) != 14 {
-		t.Fatalf("侧栏应是 14 个导航项，实际 %d 个", len(navs))
+	if len(navs) != 16 {
+		t.Fatalf("侧栏应是 16 个导航项，实际 %d 个", len(navs))
 	}
 	items := menuItem(t, BuildMenu(MenuOptions{}), "前往").Submenu
 	if len(items) != len(navs) {

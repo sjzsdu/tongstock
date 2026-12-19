@@ -1,0 +1,232 @@
+package desktop
+
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/internal/desktop/shell"
+)
+
+// PageHeader is a page's header: its title, an optional subtitle and the
+// actions that belong to it.
+func PageHeader(title string, subtitle func() string, actions ...func()) {
+	ui.Row().Style(style.Of(
+		style.Width(style.Fill),
+		style.Gap(shell.Space12),
+		style.Align(style.Center),
+	)).Children(func() {
+		ui.Column().Style(style.Of(style.Gap(2))).Children(func() {
+			ui.Text(title).Style(style.Of(
+				style.FontSize(shell.FontSizeDisplay),
+				style.FontWeight(style.Bold),
+				style.TextColor(shell.Text),
+			))
+			if subtitle != nil {
+				ui.Text(subtitle).Style(style.Of(
+					style.FontSize(shell.FontSizeMuted),
+					style.TextColor(shell.TextMuted),
+				))
+			}
+		})
+		ui.Spacer()
+		for _, action := range actions {
+			if action != nil {
+				action()
+			}
+		}
+	})
+}
+
+// SectionCard is a card that holds a section: its title, an optional hint
+// and the body the caller makes.
+func SectionCard(title, hint string, body func()) {
+	ui.Column().Style(shellCardStyle).Children(func() {
+		if title != "" {
+			ui.Text(title).Style(style.Of(
+				style.FontSize(shell.FontSizeSection),
+				style.FontWeight(style.Bold),
+				style.TextColor(shell.Text),
+			))
+		}
+		if hint != "" {
+			ui.Text(hint).Style(style.Of(
+				style.FontSize(shell.FontSizeMuted),
+				style.TextColor(shell.TextMuted),
+			))
+		}
+		if body != nil {
+			body()
+		}
+	})
+}
+
+// StatTile is a small tile that shows one number: its label, its value and
+// the tone of the value.
+func StatTile(label, value string, tone func() string) {
+	ui.Column().Style(shellCardStyle).Children(func() {
+		ui.Text(label).Style(style.Of(
+			style.FontSize(shell.FontSizeMuted),
+			style.TextColor(shell.TextMuted),
+		))
+		color := shell.Text
+		if tone != nil {
+			color = statTileColor(tone())
+		}
+		ui.Text(value).Style(style.Of(
+			style.FontSize(shell.FontSizeDisplay),
+			style.FontWeight(style.Bold),
+			style.TextColor(color),
+		))
+	})
+}
+
+func statTileColor(tone string) style.Color {
+	switch tone {
+	case "ok", "success", "good":
+		return shell.StatusOK
+	case "attention", "warning":
+		return shell.StatusAttention
+	case "blocked", "error", "danger":
+		return shell.StatusBlocked
+	default:
+		if tone != "" {
+			return style.Hex(tone)
+		}
+		return shell.Text
+	}
+}
+
+// StatusBanner is a banner that states a status: its level sets the color,
+// its text the words.
+func StatusBanner(level string, text func() string) {
+	color, textColor := statusBannerColors(level)
+	ui.Text(text).Style(style.Of(
+		style.Width(style.Fill),
+		style.Padding(shell.Space8, shell.Space12),
+		style.Radius(shell.Radius8),
+		style.FontSize(shell.FontSizeBody),
+		style.FontWeight(style.Bold),
+		style.TextColor(textColor),
+		style.Background(color),
+	))
+}
+
+func statusBannerColors(level string) (style.Color, style.Color) {
+	switch level {
+	case "ok", "success", "info":
+		return shell.StatusOK, style.Hex("#0b1220")
+	case "attention", "warning":
+		return shell.StatusAttention, style.Hex("#0b1220")
+	case "blocked", "error", "danger":
+		return shell.StatusBlocked, style.Hex("#ffffff")
+	default:
+		return shell.Surface, shell.Text
+	}
+}
+
+// EmptyState is what a page shows when it has nothing to show.
+func EmptyState(title, hint string, action func()) {
+	ui.Column().Style(style.Of(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		style.Gap(shell.Space8),
+		style.Padding(shell.Space24),
+	)).Children(func() {
+		ui.Text(title).Style(style.Of(
+			style.FontSize(shell.FontSizeSection),
+			style.FontWeight(style.Bold),
+			style.TextColor(shell.Text),
+		))
+		if hint != "" {
+			ui.Text(hint).Style(style.Of(
+				style.FontSize(shell.FontSizeBody),
+				style.TextColor(shell.TextMuted),
+			))
+		}
+		if action != nil {
+			action()
+		}
+	})
+}
+
+// ErrorState is what a page shows when it could not read its data.
+func ErrorState(err error, retry func()) {
+	ui.Column().Style(style.Of(
+		style.Width(style.Fill),
+		style.Gap(shell.Space8),
+		style.Padding(shell.Space12),
+	)).Children(func() {
+		message := "读取失败"
+		if err != nil {
+			message = err.Error()
+		}
+		ui.Text(message).Style(style.Of(
+			style.FontSize(shell.FontSizeBody),
+			style.TextColor(shell.StatusBlocked),
+		))
+		if retry != nil {
+			ui.Button("重试").OnClick(retry)
+		}
+	})
+}
+
+// LoadingRows draws n rows that stand in for content still loading.
+func LoadingRows(n int) {
+	if n < 0 {
+		n = 0
+	}
+	ui.Column().Style(style.Of(
+		style.Width(style.Fill),
+		style.Gap(shell.Space8),
+	)).Children(func() {
+		for i := 0; i < n; i++ {
+			ui.Row().Style(style.Of(
+				style.Width(style.Fill),
+				style.Height(16),
+				style.Radius(shell.Radius6),
+				style.Background(shell.Surface),
+			)).Children(func() {
+				ui.Text("正在加载…").Style(style.Of(
+					style.FontSize(shell.FontSizeMuted),
+					style.TextColor(shell.TextMuted),
+				))
+			})
+		}
+	})
+}
+
+// ConfirmDialog is a dialog that asks the user to confirm an action.
+func ConfirmDialog(open *ui.Signal[bool], title, detail string, confirm func()) {
+	ui.Dialog(open, func(panel ui.Element) {
+		ui.Text(title).Style(style.Of(
+			style.FontSize(shell.FontSizeSection),
+			style.FontWeight(style.Bold),
+			style.TextColor(shell.Text),
+		))
+		if detail != "" {
+			ui.Text(detail).Style(style.Of(
+				style.FontSize(shell.FontSizeBody),
+				style.TextColor(shell.TextMuted),
+			))
+		}
+		ui.Row().Style(style.Of(style.Gap(shell.Space8), style.Justify(style.End))).Children(func() {
+			ui.Button("取消").OnClick(func() { open.Set(false) })
+			ui.Button("确认").OnClick(func() {
+				if confirm != nil {
+					confirm()
+				}
+				open.Set(false)
+			})
+		})
+	})
+}
+
+// Toast shows a toast: an error toast when isErr is true, a normal one
+// otherwise.
+func Toast(c *ui.Context, text string, isErr bool) {
+	if isErr {
+		c.AddToast(ui.Toast{ID: text, Title: text, Type: "error"})
+		return
+	}
+	c.Toast(text)
+}

@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"strconv"
+
 	"github.com/egoist/mygo"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 )
@@ -24,7 +26,7 @@ func BuildMenu(opts MenuOptions) *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
 		{Label: "文件", Submenu: []*mygo.MenuItem{
-			{Label: "在独立窗口打开 K 线", Click: func(*mygo.MenuItem, *mygo.Window) {
+			{Label: "在独立窗口打开 K 线", Accelerator: "CmdOrCtrl+Shift+K", Click: func(*mygo.MenuItem, *mygo.Window) {
 				if opts.OpenChartWindow != nil {
 					opts.OpenChartWindow()
 				}
@@ -53,11 +55,15 @@ func BuildTrayMenu(opts MenuOptions) *mygo.Menu {
 func goMenuItems(opts MenuOptions) []*mygo.MenuItem {
 	navs := shell.NavItems()
 	items := make([]*mygo.MenuItem, 0, len(navs))
-	for _, nav := range navs {
-		items = append(items, &mygo.MenuItem{
+	for i, nav := range navs {
+		item := &mygo.MenuItem{
 			Label: nav.Title,
 			Click: goTo(opts, nav.Path),
-		})
+		}
+		if i < 9 {
+			item.Accelerator = "CmdOrCtrl+" + strconv.Itoa(i+1)
+		}
+		items = append(items, item)
 	}
 	return items
 }

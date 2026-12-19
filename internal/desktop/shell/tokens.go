@@ -33,6 +33,32 @@ const (
 	CollapseDuration = 200 * time.Millisecond
 )
 
+// Spacing ladder of the shell (desktop-shell spec §4).
+const (
+	Space4  = 4
+	Space8  = 8
+	Space12 = 12
+	Space16 = 16
+	Space20 = 20
+	Space24 = 24
+)
+
+// Radius ladder of the shell (desktop-shell spec §4).
+const (
+	Radius6  = 6
+	Radius8  = 8
+	Radius10 = 10
+	Radius12 = 12
+)
+
+// Font sizes of the shell (desktop-shell spec §4).
+const (
+	FontSizeDisplay = 20
+	FontSizeSection = 15
+	FontSizeBody    = 13
+	FontSizeMuted   = 12
+)
+
 // The shell's colors (desktop-shell spec §4). The desktop app is a dark
 // single theme, so these do not follow the system's appearance.
 var (

@@ -58,6 +58,8 @@ func fullyMountedShell(t *testing.T) (*shell.Shell, *ui.Tester) {
 	MountExtraPages(sh, svc)
 	MountActionPages(sh, svc)
 	MountDashboardPages(sh, svc, &fakeSync{})
+	MountResearchPages(sh, svc)
+	MountHoldingsPages(sh, svc)
 	tt := ui.NewTester(sh.View(), 1280, 800)
 	settle(tt)
 	return sh, tt

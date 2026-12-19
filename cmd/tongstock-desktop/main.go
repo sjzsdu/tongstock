@@ -77,6 +77,11 @@ func main() {
 	// 持仓卖出 and 配置. Every route of the sidebar is a real page now.
 	desktop.MountDashboardPages(desktopShell, facade, sync)
 
+	// The AI research workbench and the holdings and trading pages: stubs
+	// for now, filled in by the next batch.
+	desktop.MountResearchPages(desktopShell, facade)
+	desktop.MountHoldingsPages(desktopShell, facade)
+
 	mygo.App.WhenReady(func() {
 		// The icon of the app: the Dock icon on macOS, the window icon on
 		// Windows and Linux. The packaged app carries the same icon in its

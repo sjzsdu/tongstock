@@ -10,20 +10,23 @@ import (
 // entries are the sidebar's; /stock/{code} is a route page reached from the
 // search box or from a list row, not an entry of its own.
 const (
-	RouteToday     = "/today"
-	RoutePositions = "/positions"
-	RouteMethods   = "/methods"
-	RouteParadigms = "/paradigms"
-	RouteSelection = "/selection"
-	RouteWatchlist = "/watchlist"
-	RoutePools     = "/pools"
-	RouteChart     = "/chart"
-	RouteMarket    = "/market"
-	RouteBlocks    = "/blocks"
-	RouteUniverse  = "/universe"
-	RouteTopics    = "/topics"
-	RouteOps       = "/ops"
-	RouteSettings  = "/settings"
+	RouteToday          = "/today"
+	RoutePositions      = "/positions"
+	RouteHoldings       = "/holdings"
+	RouteMethods        = "/methods"
+	RouteParadigms      = "/paradigms"
+	RouteSelection      = "/selection"
+	RouteWatchlist      = "/watchlist"
+	RoutePools          = "/pools"
+	RouteChart          = "/chart"
+	RouteMarket         = "/market"
+	RouteBlocks         = "/blocks"
+	RouteUniverse       = "/universe"
+	RouteTopics         = "/topics"
+	RouteResearch       = "/research"
+	RouteResearchDetail = "/research/{id}"
+	RouteOps            = "/ops"
+	RouteSettings       = "/settings"
 
 	// RouteStock is the route of one stock's detail page.
 	RouteStock = "/stock/{code}"
@@ -54,12 +57,14 @@ var navGroups = []NavGroup{
 	{Title: "决策", Items: []NavItem{
 		{Path: RouteToday, Title: "今日决策", Icon: iconToday},
 		{Path: RoutePositions, Title: "持仓卖出", Icon: iconPositions},
+		{Path: RouteHoldings, Title: "持仓与交易", Icon: iconHoldings},
 	}},
 	{Title: "研究", Items: []NavItem{
 		{Path: RouteMethods, Title: "我的选股方法", Icon: iconMethods},
 		{Path: RouteParadigms, Title: "范式库", Icon: iconParadigms},
 		{Path: RouteSelection, Title: "信号筛选", Icon: iconSelection},
 		{Path: RouteTopics, Title: "新闻热点", Icon: iconTopics},
+		{Path: RouteResearch, Title: "AI 研究工作台", Icon: iconResearch},
 	}},
 	{Title: "行情", Items: []NavItem{
 		{Path: RouteWatchlist, Title: "自选股", Icon: iconWatchlist},
@@ -107,6 +112,8 @@ var routeTitles = map[string]string{
 	RouteBlocks:    "板块",
 	RouteUniverse:  "证券主数据",
 	RouteTopics:    "新闻热点",
+	RouteResearch:  "AI 研究工作台",
+	RouteHoldings:  "持仓与交易",
 	RouteOps:       "质量与验收",
 	RouteSettings:  "配置",
 	RouteStock:     "个股详情",
@@ -124,6 +131,12 @@ func routeTitle(path string) string {
 		return routeTitles[RouteStock] + " · " + codeOf(path, "/stock/")
 	case strings.HasPrefix(path, "/chart/"):
 		return routeTitles[RouteChart] + " · " + codeOf(path, "/chart/")
+	case strings.HasPrefix(path, "/research/"):
+		code := codeOf(path, "/research/")
+		if code == "" {
+			return routeTitles[RouteResearch]
+		}
+		return routeTitles[RouteResearch] + " · " + code
 	}
 	if t, ok := routeTitles[path]; ok {
 		return t
@@ -151,6 +164,9 @@ func navPathFor(path string) string {
 	}
 	if strings.HasPrefix(path, "/chart/") {
 		return RouteChart
+	}
+	if strings.HasPrefix(path, "/research/") {
+		return RouteResearch
 	}
 	return ""
 }
