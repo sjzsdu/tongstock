@@ -48,34 +48,86 @@ func HoldingsPage(svc HoldingsService) shell.Page {
 		reasonSig := ui.NewSignal("")
 		message := ui.NewSignal("")
 		running := ui.NewSignal(false)
+		deleting := ui.NewSignal(false)
 		deleteID := ui.NewSignal[int64](0)
 		deleteOpen := ui.NewSignal(false)
 
+		// The writes hold the data file lock, so they run on a worker
+		// and everything they have to say comes back to the window
+		// through Post: the window never waits on the lock. The
+		// signals belong to the window thread, so the form is read
+		// before the worker starts.
+		c := currentContext()
+		post := func(fn func()) {
+			if c == nil {
+				fn()
+				return
+			}
+			c.Post(fn)
+		}
+		toast := func(text string, isErr bool) {
+			if c == nil {
+				return
+			}
+			Toast(c, text, isErr)
+		}
+
 		submit := func() {
+			if svc == nil {
+				message.Set("内核不可用，无法记录交易")
+				return
+			}
+			// Snapshot the form while still on the window thread: the
+			// user may type again while the write holds the lock.
 			price, _ := strconv.ParseFloat(strings.TrimSpace(priceSig.Peek()), 64)
 			qty, _ := strconv.Atoi(strings.TrimSpace(qtySig.Peek()))
+			in := TradeInput{
+				Code:     strings.TrimSpace(codeSig.Peek()),
+				Name:     strings.TrimSpace(nameSig.Peek()),
+				Action:   strings.TrimSpace(actionSig.Peek()),
+				Price:    price,
+				Quantity: qty,
+				Reason:   strings.TrimSpace(reasonSig.Peek()),
+			}
 			running.Set(true)
 			message.Set("正在记录交易…")
-			c := ui.Current()
 			go func() {
-				err := svc.RecordTrade(context.Background(), TradeInput{
-					Code: codeSig.Peek(), Name: nameSig.Peek(),
-					Action: actionSig.Peek(), Price: price, Quantity: qty,
-					Reason: reasonSig.Peek(),
-				})
-				c.Post(func() {
+				err := svc.RecordTrade(context.Background(), in)
+				post(func() {
 					running.Set(false)
 					if err != nil {
 						message.Set("记录失败：" + err.Error())
 						return
 					}
 					message.Set("记录成功")
-					ui.Current().Toast("交易已记录")
+					toast("交易已记录", false)
 					codeSig.Set("")
 					nameSig.Set("")
 					priceSig.Set("")
 					qtySig.Set("")
 					reasonSig.Set("")
+					refresh()
+				})
+			}()
+		}
+
+		remove := func(id int64) {
+			if svc == nil {
+				message.Set("内核不可用，无法删除交易记录")
+				return
+			}
+			deleting.Set(true)
+			go func() {
+				err := svc.DeleteTrade(context.Background(), id)
+				post(func() {
+					deleting.Set(false)
+					if err != nil {
+						message.Set("删除失败：" + err.Error())
+						toast(err.Error(), true)
+						return
+					}
+					message.Set("已删除交易记录")
+					toast("已删除交易记录", false)
 					refresh()
 				})
 			}()
@@ -183,10 +235,12 @@ func HoldingsPage(svc HoldingsService) shell.Page {
 					// delete buttons per trade
 					ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Gap(4))).Children(func() {
 						ui.For(func() []trading.Trade { return trades.Get() }, func(t trading.Trade) string { return strconv.FormatInt(t.ID, 10) }, func(t trading.Trade) {
-							ui.Button("删除 " + strconv.FormatInt(t.ID, 10)).OnClick(func() {
-								deleteID.Set(t.ID)
-								deleteOpen.Set(true)
-							})
+							ui.Button("删除 " + strconv.FormatInt(t.ID, 10)).
+								Disabled(func() bool { return deleting.Get() }).
+								OnClick(func() {
+									deleteID.Set(t.ID)
+									deleteOpen.Set(true)
+								})
 						})
 					})
 					if len(trades.Get()) == 0 {
@@ -197,14 +251,7 @@ func HoldingsPage(svc HoldingsService) shell.Page {
 		})
 
 		ConfirmDialog(deleteOpen, "删除交易记录", "确认删除选中的交易记录？", func() {
-			id := deleteID.Peek()
-			err := svc.DeleteTrade(context.Background(), id)
-			if err != nil {
-				ui.Current().Toast(err.Error())
-				return
-			}
-			ui.Current().Toast("已删除交易记录")
-			refresh()
+			remove(deleteID.Peek())
 		})
 	}
 }
