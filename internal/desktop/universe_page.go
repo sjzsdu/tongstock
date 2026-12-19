@@ -107,10 +107,15 @@ func universePageRows(v UniverseView, exchange string) []PageRow {
 		if exchange != "" && row.Exchange != exchange {
 			continue
 		}
+		price, change := "—", "—"
+		if row.Price > 0 {
+			price = fmt.Sprintf("%.2f", row.Price)
+			change = fmt.Sprintf("%+.2f%%", row.ChangePct)
+		}
 		out = append(out, pageRow(map[string]string{
 			"code": row.Code, "name": row.Name, "exchange": row.Exchange,
-			"price":   fmt.Sprintf("%.2f", row.Price),
-			"change":  fmt.Sprintf("%+.2f%%", row.ChangePct),
+			"price":   price,
+			"change":  change,
 			"cap":     fmt.Sprintf("%.2f", row.MarketCap),
 			"updated": row.Updated,
 		}))

@@ -218,6 +218,23 @@ func deskRows(rows []PageRow, orders []ui.SortOrder) []deskRow {
 	return out
 }
 
+// deskTableRows are the rows of a table with the keys its selection uses.
+// A page that gives RowKey gets those keys on every row: the watchlist is
+// keyed by code, so a row chosen before filtering is still the same row
+// after the filter hides it.
+func deskTableRows(opts DeskTableOptions, orders []ui.SortOrder) []deskRow {
+	rows := deskRows(opts.Rows(), orders)
+	if opts.RowKey == nil {
+		return rows
+	}
+	for i := range rows {
+		if key := opts.RowKey(rows[i].row); key != "" {
+			rows[i].key = key
+		}
+	}
+	return rows
+}
+
 // deskRowKey names a row by what says which row it is: the block and the
 // code of a member, the code, the ID, the date, the rank or the name. A
 // row that says none of them is named by its place, so that every key of
@@ -296,6 +313,14 @@ func compareNumber(a, b string) int {
 // numberOf is the number a cell value starts with, and whether it is one.
 // A '#' before it, as a rank has, is not part of the number.
 func numberOf(text string) (float64, bool) {
+	return parseCellNumber(text)
+}
+
+// parseCellNumber reads the number a cell value starts with: a sign, a
+// decimal with thousands separators, and an optional 万 or 亿 after it.
+// A trailing '%' is a unit, not a multiplier; the rest of the text — the
+// "元" of "1.2 万元", for instance — is ignored.
+func parseCellNumber(text string) (float64, bool) {
 	s := strings.TrimSpace(text)
 	s = strings.TrimPrefix(s, "#")
 	i := 0
@@ -322,6 +347,12 @@ done:
 	v, err := strconv.ParseFloat(strings.ReplaceAll(s[:i], ",", ""), 64)
 	if err != nil {
 		return 0, false
+	}
+	switch rest := strings.TrimSpace(s[i:]); {
+	case strings.HasPrefix(rest, "万"):
+		v *= 1e4
+	case strings.HasPrefix(rest, "亿"):
+		v *= 1e8
 	}
 	return v, true
 }
@@ -383,6 +414,10 @@ type DeskTableOptions struct {
 	// Chosen are the rows the user chose; a nil one lets the table keep
 	// its own.
 	Chosen *ui.Set[string]
+	// RowKey names a row for the selection, when the page wants a key
+	// other than the default one. The watchlist uses the code, so that
+	// a chosen row stays chosen when the filter hides it.
+	RowKey func(PageRow) string
 	// Cell makes the content of a cell, when the page has one of its own.
 	Cell func(row PageRow, col PageColumn)
 	// FillHeight makes the table take the rest of the column.
@@ -430,7 +465,7 @@ func DeskTable(opts DeskTableOptions) {
 				if len(keys) != 1 {
 					return
 				}
-				for _, r := range deskRows(opts.Rows(), nil) {
+				for _, r := range deskTableRows(opts, nil) {
 					if r.key == keys[0] {
 						opts.OnChosen(r.row)
 						return
@@ -446,7 +481,7 @@ func DeskTable(opts DeskTableOptions) {
 				func(key string) {
 					visible := deskColumnsByKey(opts.Columns, key)
 					ui.Table(
-						func() []deskRow { return deskRows(opts.Rows(), sortBy.Get()) },
+						func() []deskRow { return deskTableRows(opts, sortBy.Get()) },
 						func(r deskRow) string { return r.key },
 						deskTableColumns(visible),
 						func(r deskRow, col int) { deskCellOf(opts, r, visible[col], drill) },
@@ -664,24 +699,26 @@ func deskChangeColor(value string) style.Color {
 	if text == "" || text == "—" || text == "-" {
 		return shell.PriceFlat
 	}
+	// The number decides the direction: a flat "+0.00%" is neutral, and
+	// so is a value the master has not got. Only text that cannot be
+	// read as a number falls back to its sign.
+	if number, ok := parseCellNumber(text); ok {
+		switch {
+		case number > 0:
+			return shell.PriceUp
+		case number < 0:
+			return shell.PriceDown
+		default:
+			return shell.PriceFlat
+		}
+	}
 	if strings.HasPrefix(text, "-") {
 		return shell.PriceDown
 	}
 	if strings.HasPrefix(text, "+") {
 		return shell.PriceUp
 	}
-	number, err := strconv.ParseFloat(strings.TrimSuffix(text, "%"), 64)
-	if err != nil {
-		return shell.PriceFlat
-	}
-	switch {
-	case number < 0:
-		return shell.PriceDown
-	case number > 0:
-		return shell.PriceUp
-	default:
-		return shell.PriceFlat
-	}
+	return shell.PriceFlat
 }
 
 // pageTable renders a table from a read model the page already holds. It is

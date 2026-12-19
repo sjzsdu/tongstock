@@ -61,6 +61,34 @@ func TestTheWatchlistPageShowsADashForWhatTheMasterDoesNotHave(t *testing.T) {
 	}
 }
 
+// TestTheWatchlistPageShowsADashForAZeroPrice checks that a security the
+// master has, but has no quote for, is not shown as 0.00 / +0.00%.
+func TestTheWatchlistPageShowsADashForAZeroPrice(t *testing.T) {
+	facade := newCacheOnlyFacade(t, nil)
+	if err := facade.stockinfo.Upsert(stockinfo.StockInfo{
+		Code: "000001", Name: "平安银行", Exchange: "sz",
+		Price: 0, ChangePct: 2.5, Amount: 100, MarketCap: 200, Industry: 33,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seedWatchlistRow(t, facade, "000001")
+
+	page, err := facade.Page(context.Background(), PageWatchlist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := watchlistRowOf(t, page, "000001")
+	if row.Cells["price"] != "—" || row.Cells["change"] != "—" {
+		t.Errorf("a zero quote shows %q / %q, want — / —", row.Cells["price"], row.Cells["change"])
+	}
+	if row.Cells["amount"] != "100.00 万元" {
+		t.Errorf("the other figures of the master were lost: amount %q", row.Cells["amount"])
+	}
+	if !strings.Contains(page.Note, "1 只缺少行情") {
+		t.Errorf("the page does not count the missing quote; note %q", page.Note)
+	}
+}
+
 // TestTheWatchlistPageSaysWhenThereIsNoMaster checks that a master that is
 // not there leaves the figures empty and the page says so.
 func TestTheWatchlistPageSaysWhenThereIsNoMaster(t *testing.T) {

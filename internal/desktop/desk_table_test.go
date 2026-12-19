@@ -83,6 +83,62 @@ func TestTheTableSortsTheDatesAsDays(t *testing.T) {
 	}
 }
 
+// TestTheFlatChangeIsNeutral checks that a value that did not move is not
+// painted as a rise: the number decides the direction, not the sign in
+// front of it.
+func TestTheFlatChangeIsNeutral(t *testing.T) {
+	cases := map[string]string{
+		"+0.00%": "flat", "-0.00%": "flat", "0": "flat",
+		"—": "flat", "": "flat",
+		"+1.23%": "up", "1.2万": "up", "-1.23%": "down",
+	}
+	for value, want := range cases {
+		got := deskChangeColor(value)
+		switch want {
+		case "flat":
+			if got != shell.PriceFlat {
+				t.Errorf("deskChangeColor(%q) = %v, want the neutral colour", value, got)
+			}
+		case "up":
+			if got != shell.PriceUp {
+				t.Errorf("deskChangeColor(%q) = %v, want the rise colour", value, got)
+			}
+		case "down":
+			if got != shell.PriceDown {
+				t.Errorf("deskChangeColor(%q) = %v, want the fall colour", value, got)
+			}
+		}
+	}
+}
+
+// TestTheTableSortsWanByItsValue checks that a number written with a 万
+// suffix sorts as the value it names, not as the digits before the suffix.
+func TestTheTableSortsWanByItsValue(t *testing.T) {
+	if got := compareNumber("1.2万", "9000"); got <= 0 {
+		t.Errorf("compareNumber(1.2万, 9000) = %d, want 12000 after 9000", got)
+	}
+	if got := compareNumber("1.2亿", "1.2万"); got <= 0 {
+		t.Errorf("compareNumber(1.2亿, 1.2万) = %d, want the 亿 after the 万", got)
+	}
+
+	page := PageData{
+		Title:   "涨跌",
+		Columns: []PageColumn{{"code", "代码"}, {"change", "涨跌幅"}},
+		Rows: []PageRow{
+			{Cells: map[string]string{"code": "AAA", "change": "9000"}},
+			{Cells: map[string]string{"code": "BBB", "change": "1.2万"}},
+			{Cells: map[string]string{"code": "CCC", "change": "5000"}},
+		},
+	}
+	tt := ui.NewTester(listPageView(ListPage(&fakePages{page: page}, PageMethods, nil)), 1280, 800)
+	settle(tt)
+	if err := tt.Click("涨跌幅"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	assertRowsAreInOrder(t, tt, "CCC", "AAA", "BBB")
+}
+
 // TestTheTableKeepsTheNarrowColumnHidden checks that the column the page
 // hides in a narrow window is gone, and that the rows stay.
 func TestTheTableKeepsTheNarrowColumnHidden(t *testing.T) {

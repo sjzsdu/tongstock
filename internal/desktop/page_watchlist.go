@@ -35,6 +35,7 @@ func (f *Facade) watchlistPage(context.Context) (PageData, error) {
 	}
 	dataDate := ""
 	missing := 0
+	notInMaster := 0
 	for _, s := range items {
 		info, ok := master[s.Code]
 		if !ok {
@@ -51,9 +52,16 @@ func (f *Facade) watchlistPage(context.Context) (PageData, error) {
 		}
 		if !ok {
 			missing++
+			notInMaster++
 		} else {
-			cells["price"] = fmt.Sprintf("%.2f", info.Price)
-			cells["change"] = fmt.Sprintf("%+.2f%%", info.ChangePct)
+			// A quote of zero is a missing quote, not a price of 0.00.
+			// The change is only shown when the price is there.
+			if info.Price > 0 {
+				cells["price"] = fmt.Sprintf("%.2f", info.Price)
+				cells["change"] = fmt.Sprintf("%+.2f%%", info.ChangePct)
+			} else {
+				missing++
+			}
 			cells["amount"] = fmt.Sprintf("%.2f 万元", info.Amount)
 			cells["cap"] = fmt.Sprintf("%.2f 亿元", info.MarketCap)
 			cells["industry"] = industryText(info.Industry)
@@ -71,7 +79,11 @@ func (f *Facade) watchlistPage(context.Context) (PageData, error) {
 	case len(p.Rows) == 0:
 		p.Note = "自选股为空。用页面上方的「添加自选股」添加第一只。"
 	case missing > 0:
-		p.Note = fmt.Sprintf("%d 只自选股不在本地证券主数据中，现价等列显示 —。", missing)
+		why := "本地证券主数据中的现价无效"
+		if notInMaster > 0 {
+			why = fmt.Sprintf("其中 %d 只自选股不在本地证券主数据中", notInMaster)
+		}
+		p.Note = fmt.Sprintf("%d 只缺少行情（%s），现价与涨跌幅显示 —。", missing, why)
 	}
 	return p, nil
 }

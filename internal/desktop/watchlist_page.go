@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -43,9 +44,40 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 		newGroup := ui.NewSignal("default")
 		newNote := ui.NewSignal("")
 		meta := ui.NewSignal("")
+		busy := ui.NewSignal(false)
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
 		toast := func(text string, isErr bool) { Toast(ui.Current(), text, isErr) }
+		c := currentContext()
+		// MyGo's signals belong to the window thread. The writes below
+		// hold a file lock, so they run on a worker; everything the
+		// worker has to say comes back to the window through Post.
+		post := func(fn func()) {
+			if c == nil {
+				fn()
+				return
+			}
+			c.Post(fn)
+		}
+		write := func(fn func() (string, bool, func())) {
+			if busy.Peek() {
+				return
+			}
+			busy.Set(true)
+			go func() {
+				message, isErr, done := fn()
+				post(func() {
+					busy.Set(false)
+					if done != nil {
+						done()
+					}
+					if message != "" {
+						toast(message, isErr)
+					}
+					refresh()
+				})
+			}()
+		}
 
 		// rows are the rows the user sees: the group and the name or the
 		// code leave out what they do not match.
@@ -78,61 +110,68 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 			}
 			return out
 		}
-		// chosenCodes are the codes of the rows the user chose.
+		// chosenCodes are the codes of every row the user chose. The
+		// table keys a watchlist row by its code, so the set keeps the
+		// rows the filter has hidden as well as the ones on screen.
 		chosenCodes := func() []string {
 			out := make([]string, 0, chosen.Len())
 			for _, key := range chosen.PeekKeys() {
-				for _, r := range rows() {
-					if deskRowKey(r) == key {
-						out = append(out, r.Cells["code"])
-						break
-					}
+				if code := strings.TrimSpace(key); code != "" {
+					out = append(out, code)
 				}
 			}
+			slices.Sort(out)
 			return out
 		}
 
 		add := func() {
-			stock, err := svc.AddWatchlist(code.Peek(), name.Peek(), newGroup.Peek(), newNote.Peek())
-			if err != nil {
-				toast("添加失败："+err.Error(), true)
-				return
-			}
-			toast(fmt.Sprintf("已添加 %s %s（分组 %s）", stock.Code, stock.Name, newGroup.Peek()), false)
-			code.Set("")
-			name.Set("")
-			newNote.Set("")
-			// The form folds away again, so that the list has the
-			// room it needs.
-			addOpen.Set(false)
-			refresh()
+			// Snapshot the form while still on the window thread: the
+			// user may type again while the write holds the lock.
+			codeValue, nameValue := code.Peek(), name.Peek()
+			groupValue, noteValue := newGroup.Peek(), newNote.Peek()
+			write(func() (string, bool, func()) {
+				stock, err := svc.AddWatchlist(codeValue, nameValue, groupValue, noteValue)
+				if err != nil {
+					return "添加失败：" + err.Error(), true, nil
+				}
+				return fmt.Sprintf("已添加 %s %s（分组 %s）", stock.Code, stock.Name, groupValue), false, func() {
+					code.Set("")
+					name.Set("")
+					newNote.Set("")
+					// The form folds away again, so that the list has
+					// the room it needs.
+					addOpen.Set(false)
+				}
+			})
 		}
 		removeChosen := func() {
 			codes := chosenCodes()
 			if len(codes) == 0 {
 				return
 			}
-			failed := make([]string, 0)
-			for _, c := range codes {
-				if err := svc.RemoveWatchlist(c); err != nil {
-					failed = append(failed, c)
+			write(func() (string, bool, func()) {
+				failed := make([]string, 0)
+				for _, c := range codes {
+					if err := svc.RemoveWatchlist(c); err != nil {
+						failed = append(failed, c)
+					}
 				}
-			}
-			if len(failed) > 0 {
-				toast("移除失败："+strings.Join(failed, "、"), true)
-			} else {
-				toast(fmt.Sprintf("已移除 %d 只自选股", len(codes)), false)
-			}
-			chosen.Clear()
-			editing.Set("")
-			refresh()
+				resetSelection := func() {
+					chosen.Clear()
+					editing.Set("")
+				}
+				if len(failed) > 0 {
+					return "移除失败：" + strings.Join(failed, "、"), true, resetSelection
+				}
+				return fmt.Sprintf("已移除 %d 只自选股", len(codes)), false, resetSelection
+			})
 		}
 		startEdit := func() {
 			codes := chosenCodes()
 			if len(codes) != 1 {
 				return
 			}
-			for _, r := range rows() {
+			for _, r := range data.Get().Rows {
 				if r.Cells["code"] == codes[0] {
 					editing.Set(codes[0])
 					editNote.Set(r.Cells["note"])
@@ -142,26 +181,24 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 			}
 		}
 		saveEdit := func() {
-			target := editing.Peek()
+			target, note, group := editing.Peek(), editNote.Peek(), editGroup.Peek()
 			if target == "" {
 				return
 			}
-			if err := svc.UpdateWatchlistNote(target, editNote.Peek()); err != nil {
-				toast("备注保存失败："+err.Error(), true)
-				return
-			}
-			if err := svc.UpdateWatchlistGroup(target, editGroup.Peek()); err != nil {
-				toast("分组保存失败："+err.Error(), true)
-				return
-			}
-			editing.Set("")
-			toast("已更新 "+target, false)
-			refresh()
+			write(func() (string, bool, func()) {
+				if err := svc.UpdateWatchlistNote(target, note); err != nil {
+					return "备注保存失败：" + err.Error(), true, nil
+				}
+				if err := svc.UpdateWatchlistGroup(target, group); err != nil {
+					return "分组保存失败：" + err.Error(), true, nil
+				}
+				return "已更新 " + target, false, func() { editing.Set("") }
+			})
 		}
 
 		ui.Column().Style(shellPageStyle).Children(func() {
 			PageHeader("自选股", func() string { return meta.Get() }, func() {
-				ui.Button("刷新").OnClick(refresh)
+				ui.Button("刷新").Disabled(func() bool { return busy.Get() }).OnClick(refresh)
 				ui.Button(func() string {
 					if addOpen.Get() {
 						return "收起添加"
@@ -187,7 +224,7 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 								ui.TextInput(newGroup).Placeholder("default").Label("分组")
 								ui.TextInput(newNote).Placeholder("备注").Label("备注")
 							})
-							ui.PrimaryButton("添加").OnClick(add)
+							ui.PrimaryButton("添加").Disabled(func() bool { return busy.Get() }).OnClick(add)
 						})
 					})
 					SectionCard("筛选与操作", "点一行选中它，按住 Cmd 可多选；选中一行后可编辑它的备注与分组。", func() {
@@ -212,20 +249,27 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 						ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
 							ui.TextInput(query).Placeholder("名称或代码").Label("搜索")
 							ui.Button(func() string { return fmt.Sprintf("移除选中 (%d)", chosen.Len()) }).
-								Disabled(func() bool { return chosen.Len() == 0 }).
+								Disabled(func() bool { return busy.Get() || chosen.Len() == 0 }).
 								OnClick(func() { confirmOpen.Set(true) })
 							ui.Button("编辑选中行").
-								Disabled(func() bool { return chosen.Len() != 1 }).
+								Disabled(func() bool { return busy.Get() || chosen.Len() != 1 }).
 								OnClick(startEdit)
 						})
 					})
 					deskTableOf(data, DeskTableOptions{
-						PageID:     PageWatchlist,
-						Rows:       rows,
-						Chosen:     chosen,
-						Cell:       watchlistCell(editing, editNote, editGroup, saveEdit),
+						PageID: PageWatchlist,
+						Rows:   rows,
+						Chosen: chosen,
+						// The selection is keyed by code: a row chosen
+						// before the filter hides it still belongs to
+						// the removal.
+						RowKey:     func(r PageRow) string { return r.Cells["code"] },
+						Cell:       watchlistCell(editing, editNote, editGroup, saveEdit, func() bool { return busy.Get() }),
 						EmptyTitle: "没有自选股",
 						EmptyHint:  func() string { return data.Get().Note },
+					})
+					ui.Show(func() bool { return len(data.Get().Rows) > 0 && data.Get().Note != "" }, func() {
+						ui.Text(func() string { return data.Get().Note }).Style(shellMutedText)
 					})
 				})
 			})
@@ -238,7 +282,7 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 // the group of the row being edited are inputs the user writes in, and
 // the row is edited where it stands. The cell follows the row that is being
 // edited, so that the inputs appear as soon as the user starts editing.
-func watchlistCell(editing *ui.Signal[string], note, group *ui.Signal[string], save func()) func(PageRow, PageColumn) {
+func watchlistCell(editing *ui.Signal[string], note, group *ui.Signal[string], save func(), disabled func() bool) func(PageRow, PageColumn) {
 	return func(row PageRow, col PageColumn) {
 		editingRow := func() bool {
 			target := editing.Get()
@@ -248,11 +292,11 @@ func watchlistCell(editing *ui.Signal[string], note, group *ui.Signal[string], s
 			switch col.Key {
 			case "note":
 				ui.Row().Style(style.Of(style.Gap(4), style.Align(style.Center))).Children(func() {
-					ui.TextInput(note).Placeholder("编辑备注")
-					ui.Button("保存").OnClick(save)
+					ui.TextInput(note).Placeholder("编辑备注").Label("编辑备注")
+					ui.Button("保存").Disabled(disabled).OnClick(save)
 				})
 			case "group":
-				ui.TextInput(group).Placeholder("编辑分组")
+				ui.TextInput(group).Placeholder("编辑分组").Label("编辑分组")
 			default:
 				deskCell(deskRow{row: row}, col, "", nil)
 			}
