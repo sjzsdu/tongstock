@@ -60,7 +60,7 @@ func NewTaskRunner(ctx context.Context) *TaskRunner {
 // after Wait has been called, so shutdown cannot race a late Add on the
 // WaitGroup and no task can be started against an already-cancelled lifecycle.
 func (r *TaskRunner) Run(name string, fn func(ctx context.Context)) {
-	r.run(name, func(ctx context.Context) error {
+	r.TryRun(nil, name, func(ctx context.Context) error {
 		fn(ctx)
 		return nil
 	})
@@ -70,18 +70,26 @@ func (r *TaskRunner) Run(name string, fn func(ctx context.Context)) {
 // the task's last error, which Status shows. It is how a task says why it
 // failed without the runner having to guess.
 func (r *TaskRunner) RunE(name string, fn func(ctx context.Context) error) {
-	r.run(name, fn)
+	r.TryRun(nil, name, fn)
 }
 
-// run is Run for a task body that may fail. It tracks the task, so that
-// Status can say what it is doing and what it last failed with.
-func (r *TaskRunner) run(name string, fn func(ctx context.Context) error) {
+// TryRun is RunE that says whether the task was accepted: false means the
+// runner is closed, fn never runs, and the caller has to reset whatever it
+// reserved for the run instead of waiting for a task that will never report.
+// A non-nil ctx ties the task to the caller's lifecycle as well — a page that
+// goes away stops paying for work nobody reads — while the kernel's own
+// cancellation still applies.
+func (r *TaskRunner) TryRun(ctx context.Context, name string, fn func(ctx context.Context) error) bool {
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
-		return
+		return false
 	}
 	taskCtx, cancel := context.WithCancel(r.ctx)
+	var stopCaller func() bool
+	if ctx != nil {
+		stopCaller = context.AfterFunc(ctx, cancel)
+	}
 	id := r.nextID
 	r.nextID++
 	if r.cancels[name] == nil {
@@ -97,25 +105,34 @@ func (r *TaskRunner) run(name string, fn func(ctx context.Context) error) {
 	go func() {
 		defer r.wg.Done()
 		defer cancel()
+		if stopCaller != nil {
+			defer stopCaller()
+		}
+		var err error
+		// The end time and the error are written together, so the status
+		// always describes the same run: a run that succeeded clears the
+		// error the one before it left behind.
 		defer func() {
+			endedAt := time.Now()
 			r.mu.Lock()
+			defer r.mu.Unlock()
 			delete(r.cancels[name], id)
 			if len(r.cancels[name]) == 0 {
 				delete(r.cancels, name)
 			}
-			st := r.state(name)
-			if st.running > 0 {
-				st.running--
+			state := r.state(name)
+			if state.running > 0 {
+				state.running--
 			}
-			st.lastEndedAt = time.Now()
-			r.mu.Unlock()
+			state.lastEndedAt = endedAt
+			state.lastError = ""
+			if err != nil {
+				state.lastError = err.Error()
+			}
 		}()
-		if err := fn(taskCtx); err != nil {
-			r.mu.Lock()
-			r.state(name).lastError = err.Error()
-			r.mu.Unlock()
-		}
+		err = fn(taskCtx)
 	}()
+	return true
 }
 
 // state is the state of the task name; the caller holds the lock.

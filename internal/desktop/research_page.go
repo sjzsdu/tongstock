@@ -145,14 +145,26 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 			go func() {
 				ticker := time.NewTicker(time.Second)
 				defer ticker.Stop()
+				// finished says whether the run reported a Done event: a
+				// channel that closes without one ended for a reason the
+				// page has to name itself.
+				finished := false
 				for {
 					select {
 					case update, open := <-progress:
 						if !open {
-							c.Post(func() { running.Set(false) })
+							c.Post(func() {
+								running.Set(false)
+								if !finished {
+									notice.Set(researchEndedText(stage.Peek()))
+								}
+							})
 							return
 						}
 						p := update
+						if p.Done {
+							finished = true
+						}
 						c.Post(func() {
 							stage.Set(p.Stage)
 							stageNote.Set(p.Message)
@@ -724,4 +736,15 @@ func formatResearchElapsed(seconds int64) string {
 		return fmt.Sprintf("%d 秒", seconds)
 	}
 	return fmt.Sprintf("%d 分 %02d 秒", seconds/60, seconds%60)
+}
+
+// researchEndedText says why a run stopped when its progress channel closed
+// without a Done event: the task was dropped — the kernel's runner had been
+// shut down — or it stopped before it could report. The page says so instead
+// of staying in the running state forever.
+func researchEndedText(lastStage string) string {
+	if lastStage = strings.TrimSpace(lastStage); lastStage != "" {
+		return "研究已结束（最后阶段：" + lastStage + "），但没有收到完成事件：请重试或刷新研究历史。"
+	}
+	return "研究已结束，但没有收到完成事件：请重试或刷新研究历史。"
 }

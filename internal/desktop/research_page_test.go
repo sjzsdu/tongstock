@@ -3,12 +3,15 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/internal/app/stockdata"
 	"github.com/sjzsdu/tongstock/internal/methodresearch"
+	"github.com/sjzsdu/tongstock/pkg/config"
 )
 
 // fakeResearch is the workbench's service in memory: it answers the gate, the
@@ -328,6 +331,97 @@ func TestResearchPageListsHistoryAndOpensAResult(t *testing.T) {
 	}
 	if len(routes) != 1 || routes[0] != "/research/method-research-2" {
 		t.Fatalf("the row went to %v", routes)
+	}
+}
+
+// TestResearchPageLeavesTheRunningStateWhenTheChannelClosesWithoutDone is the
+// run the kernel dropped: the channel closes without a Done event, and the
+// page must leave the running state and say why instead of waiting forever.
+func TestResearchPageLeavesTheRunningStateWhenTheChannelClosesWithoutDone(t *testing.T) {
+	svc := &fakeResearch{cfg: availableResearchConfig(), progress: make(chan ResearchProgress, 8)}
+	page := researchPage(svc, nil)
+	tt := ui.NewTester(func() { page("") }, 1280, 900)
+	settle(tt)
+
+	if err := tt.Focus("研究输入"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("海龟交易法")
+	if err := tt.Click("开始研究"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	svc.progress <- ResearchProgress{Stage: ResearchStageRetrieve, Message: "AI 正在检索来源"}
+	settle(tt)
+	close(svc.progress)
+	settle(tt)
+
+	if tt.HasText("研究进行中") {
+		t.Fatalf("the running card stays after a channel without a Done event; texts %q", tt.Texts())
+	}
+	if !tt.HasText(researchEndedText(ResearchStageRetrieve)) {
+		t.Fatalf("the page does not say why the run ended; texts %q", tt.Texts())
+	}
+	info, ok := tt.AccessNamed("开始研究")
+	if !ok || info.Disabled {
+		t.Fatalf("the start button stays disabled after the run ended (found=%v disabled=%v)", ok, info.Disabled)
+	}
+}
+
+// newResearchFacade builds a facade whose agent section is usable, so that a
+// research run reaches the kernel's TaskRunner instead of the config gate.
+func newResearchFacade(t *testing.T) *Facade {
+	t.Helper()
+	cfg := config.DefaultConfig()
+	cfg.Database.Driver = "sqlite3"
+	cfg.Database.DSN = filepath.Join(t.TempDir(), "desktop-research-test.db")
+	cfg.Agent.Enabled = true
+	cfg.Agent.Provider = "deepseek"
+	cfg.Agent.BaseURL = "https://api.deepseek.com/v1"
+	cfg.Agent.Model = "deepseek-chat"
+	cfg.Agent.APIKeyEnv = "TONGSTOCK_RESEARCH_TEST_KEY"
+	cfg.Agent.Timeout = "1s"
+	t.Setenv("TONGSTOCK_RESEARCH_TEST_KEY", "research-secret")
+	facade, err := NewFacade(cfg, stockdata.CacheOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = facade.Close() })
+	return facade
+}
+
+// TestRunResearchEndsAtOnceWhenTheRunnerIsClosed checks that a run the kernel
+// cannot accept says so at once: the progress channel is closed, the gate is
+// released and the reason is returned, so the page is not left in the running
+// state with a channel nobody writes to.
+func TestRunResearchEndsAtOnceWhenTheRunnerIsClosed(t *testing.T) {
+	facade := newResearchFacade(t)
+	// The kernel shut its runner down: no task starts any more.
+	facade.engine.Tasks.Wait()
+
+	in := ResearchInput{Kind: methodresearch.InputName, Value: "海龟交易法"}
+	progress, err := facade.RunResearch(context.Background(), in)
+	if err == nil {
+		t.Fatal("RunResearch accepted a run of a closed runner")
+	}
+	if !strings.Contains(err.Error(), "内核已关闭") {
+		t.Fatalf("the refusal does not say why: %v", err)
+	}
+	if progress != nil {
+		t.Fatalf("RunResearch returned a channel for a run that never started: %v", progress)
+	}
+
+	researchGate.Lock()
+	running := researchGate.running
+	researchGate.Unlock()
+	if running {
+		t.Fatal("the gate stays running after a refused run")
+	}
+
+	// The gate is not stuck on the refusal: a second attempt reaches the
+	// runner again and is refused for the same reason.
+	if _, err := facade.RunResearch(context.Background(), in); err == nil || strings.Contains(err.Error(), "已有研究在运行") {
+		t.Fatalf("the gate did not reset after the refusal: %v", err)
 	}
 }
 

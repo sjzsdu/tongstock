@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -9,14 +10,18 @@ import (
 )
 
 // fakeSettings is the settings service of the 配置 page: it holds the
-// configuration and says what the user typed.
+// configuration and says what the user typed. It reads the key state from the
+// environment, the way the facade does.
 type fakeSettings struct {
-	view   SettingsView
-	issues []ConfigIssue
-	saved  []SettingsInput
+	view      SettingsView
+	savedView *SettingsView
+	issues    []ConfigIssue
+	saved     []SettingsInput
 }
 
 func (f *fakeSettings) Settings() (SettingsView, error) { return f.view, nil }
+
+func (f *fakeSettings) KeyPresent(env string) bool { return os.Getenv(strings.TrimSpace(env)) != "" }
 
 func (f *fakeSettings) CheckSettings(SettingsInput) (SettingsResult, error) {
 	return SettingsResult{View: f.view, Issues: f.issues}, nil
@@ -28,6 +33,11 @@ func (f *fakeSettings) SaveSettings(in SettingsInput) (SettingsResult, error) {
 		return SettingsResult{View: f.view, Issues: f.issues}, nil
 	}
 	f.saved = append(f.saved, in)
+	if f.savedView != nil {
+		// A facade answers with the configuration as it is now, which is
+		// not always what the page handed it.
+		return SettingsResult{View: *f.savedView, Saved: true}, nil
+	}
 	return SettingsResult{View: f.view, Saved: true}, nil
 }
 
@@ -80,6 +90,86 @@ func TestTheSettingsPageShowsTheSecretOnlyAsItsName(t *testing.T) {
 		if !tt.HasText(label) {
 			t.Fatalf("the page has no %q field; texts %q", label, tt.Texts())
 		}
+	}
+}
+
+// TestTheSettingsPageFollowsTheKeyEnvironmentItIsTyped checks that the key
+// line is about the variable named in the input right now, not the one the
+// page was built with: renaming it updates what the page says.
+func TestTheSettingsPageFollowsTheKeyEnvironmentItIsTyped(t *testing.T) {
+	t.Setenv("TONGSTOCK_TYPED_KEY", "typed-secret")
+	view := sampleSettingsView()
+	view.APIKeyEnv = ""
+	view.APIKeySet = false
+	svc := &fakeSettings{view: view}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("API Key 环境变量：未填写") {
+		t.Fatalf("the page does not say the variable is unnamed; texts %q", tt.Texts())
+	}
+	if err := tt.Focus("API Key 环境变量"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("TONGSTOCK_TYPED_KEY")
+	settle(tt)
+
+	if !tt.HasText("API Key 环境变量 TONGSTOCK_TYPED_KEY：已设置") {
+		t.Fatalf("the key line does not follow the input; texts %q", tt.Texts())
+	}
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "typed-secret") {
+			t.Fatalf("the secret is on the page: %q", text)
+		}
+	}
+}
+
+// TestTheSettingsPageShowsTheViewTheSaveReturned checks that the page takes
+// the configuration a save returned, so the read-only rows and the key line
+// describe what was written rather than what the page was built with.
+func TestTheSettingsPageShowsTheViewTheSaveReturned(t *testing.T) {
+	t.Setenv("TONGSTOCK_SAVED_KEY", "saved-secret")
+	saved := sampleSettingsView()
+	saved.APIKeyEnv = "TONGSTOCK_SAVED_KEY"
+	saved.APIKeySet = true
+	saved.CacheDir = "/tmp/tongstock/after-save"
+	svc := &fakeSettings{view: sampleSettingsView(), savedView: &saved}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("保存配置"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if !tt.HasText("API Key 环境变量 TONGSTOCK_SAVED_KEY：已设置") {
+		t.Fatalf("the key line keeps the view of the first build; texts %q", tt.Texts())
+	}
+	if !tt.HasText("/tmp/tongstock/after-save") {
+		t.Fatalf("the read-only rows keep the view of the first build; texts %q", tt.Texts())
+	}
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "saved-secret") {
+			t.Fatalf("the secret is on the page: %q", text)
+		}
+	}
+}
+
+// TestTheFacadeSaysWhetherTheKeyIsSetWithoutReadingIt checks the facade's
+// answer to the key question: a boolean, for the variable named, and nothing
+// of the value.
+func TestTheFacadeSaysWhetherTheKeyIsSetWithoutReadingIt(t *testing.T) {
+	t.Setenv("TONGSTOCK_PRESENT_KEY", "facade-secret")
+	facade := newCacheOnlyFacade(t, nil)
+
+	if !facade.KeyPresent("TONGSTOCK_PRESENT_KEY") {
+		t.Fatal("KeyPresent says a set variable is missing")
+	}
+	if facade.KeyPresent("TONGSTOCK_MISSING_KEY") {
+		t.Fatal("KeyPresent says a missing variable is set")
+	}
+	if facade.KeyPresent("") || facade.KeyPresent("   ") {
+		t.Fatal("KeyPresent says the unnamed variable is set")
 	}
 }
 

@@ -187,7 +187,9 @@ func (f *Facade) ResearchConfig() ResearchConfig {
 
 // RunResearch starts the research pipeline on the kernel TaskRunner and
 // returns the channel its progress arrives on. The channel is closed when the
-// run ends. A run already in progress refuses to start a second one.
+// run ends. A run already in progress refuses to start a second one, and so
+// does a kernel whose runner has been shut down: nothing would ever be written
+// to the channel, so the gate is released and the reason is returned instead.
 func (f *Facade) RunResearch(ctx context.Context, in ResearchInput) (<-chan ResearchProgress, error) {
 	if f == nil || f.engine == nil || f.engine.Tasks == nil {
 		return nil, fmt.Errorf("研究工作台不可用：内核未初始化，请联网后重启桌面端")
@@ -218,50 +220,44 @@ func (f *Facade) RunResearch(ctx context.Context, in ResearchInput) (<-chan Rese
 		return nil, fmt.Errorf("已有研究在运行：请等待完成或先取消")
 	}
 	researchGate.running = true
-	// The run's context is cancelled by CancelResearch and by the kernel's
-	// lifecycle (the task context below is derived from it).
-	runCtx, cancel := context.WithCancel(context.Background())
-	researchGate.cancel = cancel
+	researchGate.cancel = nil
 	researchGate.Unlock()
 
 	progress := make(chan ResearchProgress, 16)
-	f.engine.Tasks.Run(researchTaskName, func(taskCtx context.Context) {
+	accepted := f.engine.Tasks.TryRun(ctx, researchTaskName, func(taskCtx context.Context) error {
+		// However the run ends, the channel closes and the gate opens: a
+		// page waiting on the channel is never left in the running state.
+		defer close(progress)
 		defer func() {
-			cancel()
 			researchGate.Lock()
 			researchGate.running = false
 			researchGate.cancel = nil
 			researchGate.Unlock()
-			close(progress)
 		}()
-		// The kernel cancels its tasks on shutdown; follow it so a run never
-		// outlives the app.
-		stop := make(chan struct{})
-		defer close(stop)
-		go func() {
-			select {
-			case <-taskCtx.Done():
-				cancel()
-			case <-stop:
-			}
-		}()
-
-		// Keep the caller's cancellation too: a page that goes away stops
-		// paying for a run nobody reads.
-		if ctx != nil {
-			go func() {
-				select {
-				case <-ctx.Done():
-					cancel()
-				case <-stop:
-				}
-			}()
-		}
+		// The run's context derives from the task's, so the kernel's
+		// shutdown (and the caller's own cancellation) stops it; the handle
+		// below is what CancelResearch pulls.
+		runCtx, cancel := context.WithCancel(taskCtx)
+		defer cancel()
+		researchGate.Lock()
+		researchGate.cancel = cancel
+		researchGate.Unlock()
 
 		runCtx, cancelTimeout := context.WithTimeout(runCtx, timeout)
 		defer cancelTimeout()
 		f.runResearch(runCtx, in, cfg, progress)
+		return nil
 	})
+	if !accepted {
+		// The kernel's runner is closed, so no run will ever report on the
+		// channel: close it, release the gate and say why nothing started.
+		close(progress)
+		researchGate.Lock()
+		researchGate.running = false
+		researchGate.cancel = nil
+		researchGate.Unlock()
+		return nil, fmt.Errorf("研究工作台不可用：内核已关闭，请重启桌面端后再试")
+	}
 	return progress, nil
 }
 

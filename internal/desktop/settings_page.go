@@ -44,6 +44,26 @@ func SettingsPage(svc SettingsService) shell.Page {
 		issues := ui.NewSignalFunc[[]ConfigIssue](nil, slices.Equal)
 		checked := ui.NewSignal("")
 		saving := ui.NewSignal(false)
+		// current is the configuration the page shows: the one it was built
+		// with, then the one a save returned.
+		current := ui.NewSignal(view)
+
+		// applyView makes what the page shows the configuration a save
+		// returned, so the read-only rows and the key state do not keep the
+		// values of the page's first build.
+		applyView := func(v SettingsView) {
+			current.Set(v)
+			enabled.Set(v.AgentEnabled)
+			provider.Set(v.Provider)
+			baseURL.Set(v.BaseURL)
+			model.Set(v.Model)
+			apiKeyEnv.Set(v.APIKeyEnv)
+			timeout.Set(v.Timeout)
+			maxTokens.Set(v.MaxTokens)
+			streaming.Set(v.Streaming)
+			session.Set(v.Session)
+			hosts.Set(v.TDXHosts)
+		}
 
 		// input is what the user typed, read when the page acts on it.
 		input := func() SettingsInput {
@@ -100,6 +120,7 @@ func SettingsPage(svc SettingsService) shell.Page {
 					}
 					issues.Set(nil)
 					checked.Set("")
+					applyView(result.View)
 					Toast(c, "配置已保存，重启桌面端后生效", false)
 				})
 			}()
@@ -107,7 +128,7 @@ func SettingsPage(svc SettingsService) shell.Page {
 
 		ui.Column().Style(shellPageStyle).Children(func() {
 			PageHeader("配置", func() string {
-				return "配置文件 " + view.ConfigPath
+				return "配置文件 " + current.Get().ConfigPath
 			}, func() {
 				ui.Button("检查配置").Disabled(func() bool { return saving.Get() }).OnClick(check)
 				ui.PrimaryButton("保存配置").Disabled(func() bool { return saving.Get() }).OnClick(save)
@@ -129,7 +150,10 @@ func SettingsPage(svc SettingsService) shell.Page {
 					ui.TextInput(maxTokens).Placeholder("4096").Label("最大 Token")
 				})
 				ui.TextInput(session).Placeholder("留空用默认会话").Label("会话")
-				ui.Text(apiKeyStateText(view)).Style(shellMutedText)
+				ui.Text(func() string {
+					env := apiKeyEnv.Get()
+					return apiKeyStateText(env, svc.KeyPresent(env))
+				}).Style(shellMutedText)
 			})
 			SectionCard("TDX 主机", "多个主机用逗号分隔；留空使用内置默认地址。", func() {
 				ui.TextInput(hosts).Placeholder("124.71.187.122:7709, 122.51.120.217:7709").Label("主机")
@@ -138,18 +162,19 @@ func SettingsPage(svc SettingsService) shell.Page {
 				DeskTable(DeskTableOptions{
 					Columns: []PageColumn{{"key", "配置项"}, {"value", "值"}, {"note", "说明"}},
 					Rows: func() []PageRow {
+						cfg := current.Get()
 						return []PageRow{
-							pageRow(map[string]string{"key": "数据库驱动", "value": view.DatabaseDriver, "note": ""}),
-							pageRow(map[string]string{"key": "数据库文件", "value": view.DatabaseDSN, "note": "修改需重启"}),
-							pageRow(map[string]string{"key": "缓存后端", "value": view.CacheBackend, "note": ""}),
-							pageRow(map[string]string{"key": "缓存目录", "value": view.CacheDir, "note": "修改需重启"}),
+							pageRow(map[string]string{"key": "数据库驱动", "value": cfg.DatabaseDriver, "note": ""}),
+							pageRow(map[string]string{"key": "数据库文件", "value": cfg.DatabaseDSN, "note": "修改需重启"}),
+							pageRow(map[string]string{"key": "缓存后端", "value": cfg.CacheBackend, "note": ""}),
+							pageRow(map[string]string{"key": "缓存目录", "value": cfg.CacheDir, "note": "修改需重启"}),
 						}
 					},
 					EmptyTitle: "没有只读配置",
 				})
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
 					ui.Button("打开数据目录").OnClick(func() {
-						if err := openDataDir(view.CacheDir); err != nil {
+						if err := openDataDir(current.Get().CacheDir); err != nil {
 							Toast(ui.Current(), "打开数据目录失败："+err.Error(), true)
 						}
 					})
@@ -179,14 +204,15 @@ func SettingsPage(svc SettingsService) shell.Page {
 }
 
 // apiKeyStateText says what the page may say about the secret: the name of
-// the environment variable that holds it, and whether it is set. The value
-// of the secret is never shown.
-func apiKeyStateText(view SettingsView) string {
-	env := strings.TrimSpace(view.APIKeyEnv)
+// the environment variable that holds it, and whether it is set. The name is
+// the one in the input and the state is read for it, so renaming the variable
+// updates the line. The value of the secret is never shown.
+func apiKeyStateText(env string, present bool) string {
+	env = strings.TrimSpace(env)
 	if env == "" {
 		return "API Key 环境变量：未填写（密钥不写入配置）"
 	}
-	if view.APIKeySet {
+	if present {
 		return "API Key 环境变量 " + env + "：已设置"
 	}
 	return "API Key 环境变量 " + env + "：未设置"

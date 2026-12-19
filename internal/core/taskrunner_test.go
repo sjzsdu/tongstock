@@ -132,6 +132,76 @@ func TestTaskRunnerStatusKeepsTheLastError(t *testing.T) {
 	}
 }
 
+// waitTaskEnded waits until the task name is not running and has ended at
+// least once, and returns its status. It does not shut the runner down, so a
+// test can run the same task again afterwards.
+func waitTaskEnded(t *testing.T, r *TaskRunner, name string) TaskStatus {
+	t.Helper()
+	for i := 0; i < 2000; i++ {
+		for _, st := range r.Status() {
+			if st.Name == name && !st.Running && !st.LastEndedAt.IsZero() {
+				return st
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("task %q never ended; Status = %+v", name, r.Status())
+	return TaskStatus{}
+}
+
+// TestTaskRunnerClearsTheLastErrorWhenTheTaskSucceeds checks that a run that
+// succeeds clears the error of the run before it: the page must not keep
+// showing a failure that has already been recovered from, and the error it
+// shows belongs to the run the end time names.
+func TestTaskRunnerClearsTheLastErrorWhenTheTaskSucceeds(t *testing.T) {
+	r := NewTaskRunner(context.Background())
+	defer r.Wait()
+
+	r.RunE("job", func(ctx context.Context) error { return errors.New("boom") })
+	failed := waitTaskEnded(t, r, "job")
+	if failed.LastError != "boom" {
+		t.Fatalf("Status = %+v, want the failure of the first run", failed)
+	}
+
+	r.RunE("job", func(ctx context.Context) error { return nil })
+	succeeded := waitTaskEnded(t, r, "job")
+	if succeeded.LastError != "" {
+		t.Fatalf("Status = %+v, want the error cleared by the successful run", succeeded)
+	}
+	if succeeded.LastEndedAt.Equal(failed.LastEndedAt) {
+		t.Fatalf("the end time did not move: %v", succeeded.LastEndedAt)
+	}
+}
+
+// TestTaskRunnerTryRunSaysWhenTheTaskWasNotAccepted checks that a closed
+// runner refuses the task and says so, so a caller can release what it had
+// reserved instead of waiting for a run that will never report.
+func TestTaskRunnerTryRunSaysWhenTheTaskWasNotAccepted(t *testing.T) {
+	r := NewTaskRunner(context.Background())
+	var ran atomic.Bool
+	if !r.TryRun(context.Background(), "accepted", func(ctx context.Context) error {
+		ran.Store(true)
+		return nil
+	}) {
+		t.Fatal("TryRun refused a task of an open runner")
+	}
+	r.Wait()
+	if !ran.Load() {
+		t.Fatal("the accepted task did not run")
+	}
+
+	ran.Store(false)
+	if r.TryRun(nil, "late", func(ctx context.Context) error {
+		ran.Store(true)
+		return nil
+	}) {
+		t.Fatal("TryRun accepted a task after Wait")
+	}
+	if ran.Load() {
+		t.Fatal("a task ran on a closed runner")
+	}
+}
+
 // TestTaskRunnerStatusIsSafeWhileTasksRun checks that reading the status
 // while tasks start and finish does not race.
 func TestTaskRunnerStatusIsSafeWhileTasksRun(t *testing.T) {

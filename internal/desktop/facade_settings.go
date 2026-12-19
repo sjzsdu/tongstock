@@ -3,6 +3,7 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 
@@ -14,6 +15,10 @@ import (
 type SettingsService interface {
 	// Settings is the configuration as the page shows it.
 	Settings() (SettingsView, error)
+	// KeyPresent says whether the named environment variable holds a value.
+	// The page asks it while the user types the variable's name, so the key
+	// state it shows is the state of the variable named now.
+	KeyPresent(env string) bool
 	// CheckSettings validates what the user typed, without saving it.
 	CheckSettings(in SettingsInput) (SettingsResult, error)
 	// SaveSettings writes what the user typed into the configuration file.
@@ -41,6 +46,13 @@ func (f *Facade) Settings() (SettingsView, error) {
 		return SettingsView{}, fmt.Errorf("配置不可用")
 	}
 	return settingsView(cfg), nil
+}
+
+// KeyPresent says whether the named environment variable holds a value. It
+// answers with a boolean only: the secret itself never leaves the process
+// through this call, and it is never part of an error or a log line.
+func (f *Facade) KeyPresent(env string) bool {
+	return os.Getenv(strings.TrimSpace(env)) != ""
 }
 
 // CheckSettings validates what the user typed, without saving it: every
