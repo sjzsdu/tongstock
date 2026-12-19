@@ -25,7 +25,18 @@ const (
 	blockModeOwnership
 )
 
-// BlocksPage is 板块: files, blocks, members and ownership.
+// blockColumns are the columns of the 板块 table.
+var blockColumns = []PageColumn{
+	{"name", "板块"}, {"type", "类型"}, {"count", "成分股数"}, {"example", "示例代码"},
+}
+
+// blockMemberColumns are the columns of the 成分股 table.
+var blockMemberColumns = []PageColumn{
+	{"block", "板块"}, {"code", "代码"}, {"name", "名称"},
+}
+
+// BlocksPage is 板块: files, blocks, members and ownership. A block row
+// opens its members, and a member opens the stock it names.
 func BlocksPage(svc BlockService) shell.Page {
 	return func(string) {
 		files := BlockFiles()
@@ -44,11 +55,14 @@ func BlocksPage(svc BlockService) shell.Page {
 			return fileValues[i]
 		}
 		mode := ui.NewSignal(blockModeList)
+		queryInput := ui.NewSignal("")
+		codeInput := ui.NewSignal("")
 		query := ui.NewSignal("")
 		code := ui.NewSignal("")
 		revision := ui.NewSignal(0)
+		meta := ui.NewSignal("")
 		blocks := ui.NewAsync(func() string {
-			return fmt.Sprintf("%d|%s|%d|%s", revision.Get(), file(), mode.Get(), query.Peek())
+			return fmt.Sprintf("%d|%s|%d", revision.Get(), file(), mode.Get())
 		}, func(ctx context.Context, key string) ([]BlockRow, error) {
 			parts := strings.Split(key, "|")
 			if len(parts) < 3 || parts[2] != "0" {
@@ -57,7 +71,7 @@ func BlocksPage(svc BlockService) shell.Page {
 			return svc.Blocks(parts[1])
 		})
 		members := ui.NewAsync(func() string {
-			return fmt.Sprintf("%d|%s|%d|%s|%s", revision.Get(), file(), mode.Get(), query.Peek(), code.Peek())
+			return fmt.Sprintf("%d|%s|%d|%s|%s", revision.Get(), file(), mode.Get(), query.Get(), code.Get())
 		}, func(ctx context.Context, key string) ([]BlockMemberRow, error) {
 			parts := strings.Split(key, "|")
 			if len(parts) < 5 {
@@ -74,62 +88,132 @@ func BlocksPage(svc BlockService) shell.Page {
 		})
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
+		// openBlock shows the members of the block whose name it is: a
+		// click on a block row is enough to see them.
+		openBlock := func(name string) {
+			if name == "" {
+				return
+			}
+			query.Set(name)
+			mode.Set(blockModeMembers)
+			refresh()
+		}
+		// back returns to the list of blocks.
+		back := func() {
+			mode.Set(blockModeList)
+			refresh()
+		}
+
 		ui.Column().Style(shellPageStyle).Children(func() {
-			pageHead("板块", refresh)
-			formCard("板块文件与查询", "板块文件决定分类口径；成分查询支持模糊名称。", func() {
+			PageHeader("板块", func() string { return meta.Get() }, func() {
+				ui.Show(func() bool { return mode.Get() != blockModeList }, func() {
+					ui.Button("返回板块列表").OnClick(back)
+				})
+				ui.Button("刷新").OnClick(refresh)
+			})
+			SectionCard("板块文件与查询", "板块文件决定分类口径；成分查询支持模糊名称。", func() {
 				ui.Tabs(fileIndex, fileLabels...)
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
-					ui.TextInput(query).Placeholder("银行 / 半导体").Label("板块名称")
-					ui.TextInput(code).Placeholder("600519").Label("股票代码")
+					ui.TextInput(queryInput).Placeholder("银行 / 半导体").Label("板块名称")
+					ui.TextInput(codeInput).Placeholder("600519").Label("股票代码")
 				})
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
-					ui.PrimaryButton("列出板块").OnClick(func() { mode.Set(blockModeList); refresh() })
-					ui.Button("查询成分股").OnClick(func() { mode.Set(blockModeMembers); refresh() })
-					ui.Button("查股票归属").OnClick(func() { mode.Set(blockModeOwnership); refresh() })
+					ui.PrimaryButton("列出板块").OnClick(func() {
+						mode.Set(blockModeList)
+						refresh()
+					})
+					ui.Button("查询成分股").OnClick(func() {
+						query.Set(queryInput.Peek())
+						mode.Set(blockModeMembers)
+						refresh()
+					})
+					ui.Button("查股票归属").OnClick(func() {
+						code.Set(codeInput.Peek())
+						mode.Set(blockModeOwnership)
+						refresh()
+					})
 				})
 			})
 			ui.Errored(func(err error, reset func()) {
-				ui.Text(err.Error()).Style(shellErrorText)
-				ui.Button("重试").OnClick(reset)
+				ErrorState(err, reset)
 			}, func() {
+				ui.Watch(func() string {
+					return blockMetaText(mode.Get(), file(), blocks.Get(), members.Get())
+				}, func(v, _ string) { meta.Set(v) })
 				ui.Loading(func() {
-					ui.Text("正在读取板块…").Style(shellMutedText)
+					LoadingRows(3)
 				}, func() {
 					ui.Show(func() bool { return mode.Get() == blockModeList }, func() {
-						ui.Text(func() string {
-							return fmt.Sprintf("文件 %s · %d 个板块", file(), len(blocks.Get()))
-						}).Style(shellMutedText)
-						pageTable(
-							[]PageColumn{{"name", "板块"}, {"type", "类型"}, {"count", "成分股数"}, {"example", "示例代码"}},
-							func() []PageRow {
-								out := make([]PageRow, 0, len(blocks.Get()))
-								for _, row := range blocks.Get() {
-									out = append(out, pageRow(map[string]string{
-										"name": row.Name, "type": fmt.Sprintf("%d", row.Type),
-										"count": fmt.Sprintf("%d", row.Count), "example": row.Example,
-									}))
-								}
-								return out
-							}, "", nil)
+						DeskTable(DeskTableOptions{
+							PageID:     PageBlocks,
+							Columns:    blockColumns,
+							Rows:       func() []PageRow { return blockPageRows(blocks.Get()) },
+							DrillKey:   "name",
+							OnActivate: func(row PageRow) { openBlock(row.Cells["name"]) },
+							EmptyTitle: "没有板块",
+							EmptyHint:  func() string { return "这个板块文件里没有板块；换一个文件看看。" },
+						})
 					})
 					ui.Show(func() bool { return mode.Get() != blockModeList }, func() {
-						pageTable(
-							[]PageColumn{{"block", "板块"}, {"code", "代码"}, {"name", "名称"}},
-							func() []PageRow {
-								out := make([]PageRow, 0, len(members.Get()))
-								for _, row := range members.Get() {
-									out = append(out, pageRow(map[string]string{
-										"block": row.Block, "code": row.Code, "name": row.Name,
-									}))
-								}
-								return out
-							}, "", nil)
-						ui.Show(func() bool { return len(members.Get()) == 0 }, func() {
-							noteCard("没有匹配的板块或股票。")
+						DeskTable(DeskTableOptions{
+							PageID:     PageBlocksMembers,
+							Columns:    blockMemberColumns,
+							Rows:       func() []PageRow { return blockMemberPageRows(members.Get()) },
+							Cell:       blockMemberCell,
+							EmptyTitle: "没有成分股",
+							EmptyHint:  func() string { return "没有匹配的板块或股票。" },
 						})
 					})
 				})
 			})
 		})
 	}
+}
+
+// blockMetaText is what the head of the page says: what it shows now.
+func blockMetaText(mode int, file string, blocks []BlockRow, members []BlockMemberRow) string {
+	switch mode {
+	case blockModeMembers:
+		return fmt.Sprintf("文件 %s · 成分股 %d 行", file, len(members))
+	case blockModeOwnership:
+		return fmt.Sprintf("股票归属 %d 行", len(members))
+	default:
+		return fmt.Sprintf("文件 %s · %d 个板块", file, len(blocks))
+	}
+}
+
+// blockPageRows are the rows of the 板块 table.
+func blockPageRows(rows []BlockRow) []PageRow {
+	out := make([]PageRow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, pageRow(map[string]string{
+			"name": row.Name, "type": fmt.Sprintf("%d", row.Type),
+			"count": fmt.Sprintf("%d", row.Count), "example": row.Example,
+		}))
+	}
+	return out
+}
+
+// blockMemberPageRows are the rows of the 成分股 table.
+func blockMemberPageRows(rows []BlockMemberRow) []PageRow {
+	out := make([]PageRow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, pageRow(map[string]string{
+			"block": row.Block, "code": row.Code, "name": row.Name,
+		}))
+	}
+	return out
+}
+
+// blockMemberCell is the content of a cell of the 成分股 table: the code of
+// a member is a link to the stock it names, so that the row opens it.
+func blockMemberCell(row PageRow, col PageColumn) {
+	if col.Key == "code" {
+		code := row.Cells["code"]
+		if code != "" {
+			ui.Link(code, shell.StockPath(code))
+			return
+		}
+	}
+	deskCell(deskRow{row: row}, col, "", nil)
 }

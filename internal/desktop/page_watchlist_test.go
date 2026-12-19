@@ -1,0 +1,115 @@
+package desktop
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sjzsdu/tongstock/pkg/stockinfo"
+	"github.com/sjzsdu/tongstock/pkg/watchlist"
+)
+
+// TestTheWatchlistPageAddsTheFiguresOfTheMaster checks that the 自选股 read
+// model fills the price, the change, the amount, the market cap and the
+// industry of a stock from the local securities master — without the
+// network.
+func TestTheWatchlistPageAddsTheFiguresOfTheMaster(t *testing.T) {
+	facade := newCacheOnlyFacade(t, nil)
+	seedStockMaster(t, facade)
+	seedWatchlistRow(t, facade, "600519")
+
+	page, err := facade.Page(context.Background(), PageWatchlist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := watchlistRowOf(t, page, "600519")
+	want := map[string]string{
+		"price": "1688.50", "change": "+1.25%", "amount": "12345.60 万元",
+		"cap": "21000.50 亿元", "industry": "33",
+	}
+	for key, value := range want {
+		if row.Cells[key] != value {
+			t.Errorf("the %s cell is %q, want %q", key, row.Cells[key], value)
+		}
+	}
+	if page.DataDate != time.Now().Format(dateLayout) {
+		t.Errorf("the data date is %q, want the newest update of the master", page.DataDate)
+	}
+}
+
+// TestTheWatchlistPageShowsADashForWhatTheMasterDoesNotHave checks that a
+// code the master does not have shows a dash, and that the page says so
+// instead of inventing a figure.
+func TestTheWatchlistPageShowsADashForWhatTheMasterDoesNotHave(t *testing.T) {
+	facade := newCacheOnlyFacade(t, nil)
+	seedStockMaster(t, facade)
+	seedWatchlistRow(t, facade, "000001")
+
+	page, err := facade.Page(context.Background(), PageWatchlist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := watchlistRowOf(t, page, "000001")
+	for _, key := range []string{"price", "change", "amount", "cap", "industry"} {
+		if row.Cells[key] != "—" {
+			t.Errorf("the %s cell is %q, want a dash", key, row.Cells[key])
+		}
+	}
+	if !strings.Contains(page.Note, "1 只自选股不在本地证券主数据中") {
+		t.Errorf("the page does not say what is missing; note %q", page.Note)
+	}
+}
+
+// TestTheWatchlistPageSaysWhenThereIsNoMaster checks that a master that is
+// not there leaves the figures empty and the page says so.
+func TestTheWatchlistPageSaysWhenThereIsNoMaster(t *testing.T) {
+	facade := newCacheOnlyFacade(t, nil)
+	seedWatchlistRow(t, facade, "600519")
+
+	page, err := facade.Page(context.Background(), PageWatchlist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := watchlistRowOf(t, page, "600519")
+	if row.Cells["price"] != "—" {
+		t.Errorf("the price is %q, want a dash without a master", row.Cells["price"])
+	}
+	if !strings.Contains(page.Note, "1 只自选股不在本地证券主数据中") {
+		t.Errorf("the page does not say what is missing; note %q", page.Note)
+	}
+}
+
+// seedStockMaster puts one security into the local master.
+func seedStockMaster(t *testing.T, facade *Facade) {
+	t.Helper()
+	if err := facade.stockinfo.Upsert(stockinfo.StockInfo{
+		Code: "600519", Name: "贵州茅台", Exchange: "sh",
+		Price: 1688.5, ChangePct: 1.25, Amount: 12345.6, MarketCap: 21000.5,
+		Industry: 33,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedWatchlistRow puts one stock into the watchlist of the user.
+func seedWatchlistRow(t *testing.T, facade *Facade, code string) {
+	t.Helper()
+	if err := facade.watchlist.Upsert(watchlist.WatchlistStock{
+		Code: code, Name: "贵州茅台", Group: "核心",
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// watchlistRowOf is the row of the code, or a failure.
+func watchlistRowOf(t *testing.T, page PageData, code string) PageRow {
+	t.Helper()
+	for _, row := range page.Rows {
+		if row.Cells["code"] == code {
+			return row
+		}
+	}
+	t.Fatalf("the page has no row of %q; rows %+v", code, page.Rows)
+	return PageRow{}
+}

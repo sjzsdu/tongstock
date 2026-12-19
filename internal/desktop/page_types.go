@@ -17,11 +17,31 @@ const (
 	PageSettings  = "settings"
 )
 
+// SortKind is how the values of a column compare when a table sorts by it:
+// as the text they are written, as numbers, or as dates.
+type SortKind string
+
+const (
+	// SortText compares the values as they are written.
+	SortText SortKind = "text"
+	// SortNumber compares the values as numbers: the percent sign of a
+	// change and the thousands separator of a price are ignored.
+	SortNumber SortKind = "number"
+	// SortDate compares the values as dates, YYYY-MM-DD.
+	SortDate SortKind = "date"
+)
+
 // PageColumn describes one visible column of a native list page.
 type PageColumn struct {
 	Key   string
 	Label string
 }
+
+// SortKind is how the values of the column compare when the table sorts by
+// it. The kind of every column is kept in one table (desk_table.go), so
+// that the pages and the read models that name a column agree on how it
+// sorts without each of them saying it again.
+func (c PageColumn) SortKind() SortKind { return columnSortKind(c.Key) }
 
 // PageRow is one record. Cells are keyed by PageColumn.Key.
 type PageRow struct {

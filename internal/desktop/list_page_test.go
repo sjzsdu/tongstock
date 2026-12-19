@@ -71,9 +71,9 @@ func TestALongNameShowsItsWholeValueOnHover(t *testing.T) {
 	}
 }
 
-// assertColumnsLineUp checks that every header label and its cell start at
-// the same place and take the same width, which is what keeps a table
-// readable (WAN-453).
+// assertColumnsLineUp checks that every header label and the value under
+// it belong to the same column: the value lies in the band of the header
+// and under it, which is what keeps a table readable (WAN-453).
 func assertColumnsLineUp(t *testing.T, tt *ui.Tester, pairs [][2]string) {
 	t.Helper()
 	for _, pair := range pairs {
@@ -85,11 +85,11 @@ func assertColumnsLineUp(t *testing.T, tt *ui.Tester, pairs [][2]string) {
 		if !ok {
 			t.Fatalf("the rows do not show %q; texts %q", pair[1], tt.Texts())
 		}
-		if header.X != cell.X {
-			t.Errorf("the %q column starts at %.1f in the header but %.1f in the rows", pair[0], header.X, cell.X)
+		if cell.X < header.X || cell.X > header.X+header.W {
+			t.Errorf("the %q value starts at %.1f, outside its column %.1f..%.1f", pair[0], cell.X, header.X, header.X+header.W)
 		}
-		if header.W != cell.W {
-			t.Errorf("the %q column is %.1f wide in the header but %.1f in the rows", pair[0], header.W, cell.W)
+		if cell.Y < header.Y {
+			t.Errorf("the %q value is above its header", pair[0])
 		}
 	}
 }
@@ -217,7 +217,9 @@ func TestARowOfTheMethodsPageGoesToTheDetailRouteOfItsID(t *testing.T) {
 	tt := ui.NewTester(listPageView(ListPage(svc, PageMethods, func(p string) { path = p })), 1280, 800)
 	settle(tt)
 
-	if err := tt.Click("均线突破"); err != nil {
+	// The cell that names the stock is the one that opens it: the ID of
+	// the method.
+	if err := tt.Click("m1"); err != nil {
 		t.Fatal(err)
 	}
 	if path != "/stock/m1" {

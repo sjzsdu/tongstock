@@ -2,9 +2,7 @@ package desktop
 
 import (
 	"context"
-	"strconv"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 )
@@ -28,45 +26,55 @@ func MountListPages(sh *shell.Shell, svc ListPageService) {
 	sh.Register(shell.RoutePools, ListPage(svc, PageBlocks, sh.Navigate))
 }
 
-// ListPage renders one migrated list page in the shell: a head with the
-// title and the refresh, the line of the data date and the status, then
-// the table of the read model (desktop-shell spec §3). Empty, error and
-// loading are explicit, as states.md asks.
+// ListPage renders one migrated list page in the shell: the head with the
+// title, the data date and the refresh, then the table of the read model
+// (desktop-shell spec §3). Empty, error and loading are explicit, as
+// states.md asks.
 func ListPage(svc ListPageService, pageID string, navigate func(string)) shell.Page {
 	return func(string) {
 		revision := ui.NewSignal(0)
 		data := ui.NewAsync(func() int { return revision.Get() }, func(ctx context.Context, _ int) (PageData, error) {
 			return svc.Page(ctx, pageID)
 		})
+		meta := ui.NewSignal("")
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			// 页头：标题 + 刷新。
-			ui.Row().Style(style.Of(
-				style.Width(style.Fill),
-				style.Gap(12),
-				style.Align(style.Center),
-			)).Children(func() {
-				ui.Text(pageTitle(pageID)).Style(shellSectionTitle)
-				ui.Spacer()
+			PageHeader(pageTitle(pageID), func() string { return meta.Get() }, func() {
 				ui.Button("刷新").OnClick(refresh)
 			})
 			ui.Errored(func(err error, reset func()) {
-				// The read model words the failure itself (读取方法列表失败：…),
-				// which is what states.md shows.
-				ui.Text(err.Error()).Style(shellErrorText)
-				ui.Button("重试").OnClick(reset)
+				ErrorState(err, reset)
 			}, func() {
+				// The line of the data date and the status is read inside
+				// the error boundary, so that a failed read shows the
+				// error and not a panic.
+				ui.Watch(func() string { return listMetaText(data) }, func(v, _ string) { meta.Set(v) })
 				ui.Loading(func() {
-					ui.Text("正在加载…").Style(shellMutedText)
+					LoadingRows(3)
 				}, func() {
-					listMetaRow(data)
-					listEmptyNote(data)
 					listTable(data, pageID, navigate)
 				})
 			})
 		})
 	}
+}
+
+// listMetaText is the line of the data date and the status of the data,
+// which the head of the page shows under its title.
+func listMetaText(data *ui.Async[PageData]) string {
+	d := data.Get()
+	out := ""
+	if d.DataDate != "" {
+		out += "数据日期 " + d.DataDate
+	}
+	if d.Status != "" {
+		if out != "" {
+			out += " · "
+		}
+		out += "状态 " + d.Status
+	}
+	return out
 }
 
 // listMetaRow is the line of the data date and the status of the data,
@@ -76,20 +84,7 @@ func listMetaRow(data *ui.Async[PageData]) {
 		d := data.Get()
 		return d.DataDate != "" || d.Status != ""
 	}, func() {
-		ui.Text(func() string {
-			d := data.Get()
-			out := ""
-			if d.DataDate != "" {
-				out += "数据日期 " + d.DataDate
-			}
-			if d.Status != "" {
-				if out != "" {
-					out += " · "
-				}
-				out += "状态 " + d.Status
-			}
-			return out
-		}).Style(shellMutedText)
+		ui.Text(listMetaText(data)).Style(shellMutedText)
 	})
 }
 
@@ -100,71 +95,32 @@ func listEmptyNote(data *ui.Async[PageData]) {
 		d := data.Get()
 		return len(d.Rows) == 0 && d.Note != ""
 	}, func() {
-		ui.Column().Style(shellCardStyle).Children(func() {
-			ui.Text(func() string { return data.Get().Note }).Style(shellBodyText)
-		})
+		EmptyState("没有数据", data.Get().Note, nil)
 	})
 }
 
-// listTable is the table of the page: a header row with one label per
-// column, then the rows of the read model. In a narrow window the column
-// states.md names is hidden; a row that drills down goes to the detail
-// page of its stock.
+// listTable is the table of the page: the columns of the read model, which
+// the user sorts, resizes and pins, and its rows, which scroll inside the
+// card. In a narrow window the column states.md names is hidden; a row
+// that drills down goes to the detail page of its stock.
 func listTable(data *ui.Async[PageData], pageID string, navigate func(string)) {
-	ui.Show(func() bool { return len(data.Get().Rows) > 0 }, func() {
-		ui.Column().Style(shellCardStyle).Children(func() {
-			// Header row: one label per visible column, in the read
-			// model's order. Its inset matches the padding of the data
-			// rows, so the two line up.
-			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Padding(0, 8))).Children(func() {
-				ui.For(func() []PageColumn { return listVisibleColumns(pageID, data.Get().Columns) },
-					func(c PageColumn) string { return c.Key },
-					func(c PageColumn) {
-						ui.Text(c.Label).Style(listHeaderStyle(c.Key))
-					})
-			})
-
-			// Data rows: keyed by index so duplicate field values stay
-			// distinct.
-			type keyedRow struct {
-				idx int
-				row PageRow
-			}
-			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.Gap(4))).Children(func() {
-				ui.For(func() []keyedRow {
-					rows := data.Get().Rows
-					out := make([]keyedRow, len(rows))
-					for i, r := range rows {
-						out[i] = keyedRow{idx: i, row: r}
-					}
-					return out
-				}, func(kr keyedRow) string { return strconv.Itoa(kr.idx) }, func(kr keyedRow) {
-					listRow(data, pageID, kr.idx, kr.row, navigate)
-				})
-			})
-		})
-	})
-}
-
-// listRow is one row of the table: one cell per visible column. A row
-// that drills down is clickable and goes to the detail page of the stock
-// its key cell names.
-func listRow(data *ui.Async[PageData], pageID string, idx int, row PageRow, navigate func(string)) {
-	r := ui.Row().Style(style.Of(
-		style.Width(style.Fill),
-		style.Gap(12),
-		style.Padding(4, 8),
-	))
-	if key := drillCellKey(pageID); key != "" && navigate != nil {
+	activate := func(row PageRow) {
+		if navigate == nil {
+			return
+		}
+		key := drillCellKey(pageID)
+		if key == "" {
+			return
+		}
 		if code := row.Cells[key]; code != "" {
-			r = r.OnClick(func() { navigate(shell.StockPath(code)) })
+			navigate(shell.StockPath(code))
 		}
 	}
-	r.Children(func() {
-		ui.For(func() []PageColumn { return listVisibleColumns(pageID, data.Get().Columns) },
-			func(c PageColumn) string { return c.Key },
-			func(c PageColumn) {
-				listCell(row, c.Key)
-			})
+	deskTableOf(data, DeskTableOptions{
+		PageID:     pageID,
+		Rows:       func() []PageRow { return data.Get().Rows },
+		OnActivate: activate,
+		EmptyTitle: "没有数据",
+		EmptyHint:  func() string { return data.Get().Note },
 	})
 }

@@ -2,6 +2,11 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -27,6 +32,10 @@ func narrowHiddenColumn(pageID string) string {
 	return narrowHiddenColumns[pageID]
 }
 
+// PageBlocksMembers is the read model id of the members of one block: its
+// rows drill down to the stock of the member, as the rows of a list page do.
+const PageBlocksMembers = "blocks-members"
+
 // drillCellKey is the cell of a row that names the stock its click drills
 // into: the method row carries its ID, the signal and watchlist rows the
 // stock code (desktop-shell spec §3). The rows of 范式库 and 股票池 have
@@ -35,7 +44,7 @@ func drillCellKey(pageID string) string {
 	switch pageID {
 	case PageMethods:
 		return "id"
-	case PageSelection, PageWatchlist, PageUniverse, PageTopics:
+	case PageSelection, PageWatchlist, PageUniverse, PageTopics, PageBlocksMembers:
 		return "code"
 	default:
 		return ""
@@ -51,9 +60,9 @@ type listColumnSpec struct {
 	long  bool
 }
 
-// listColumnSpecs are the fixed widths the five list pages share. A column
-// outside this table takes listDefaultColumnWidth, so a read model that
-// adds one still lines its header up with its rows.
+// listColumnSpecs are the fixed widths the pages share. A column outside
+// this table takes listDefaultColumnWidth, so a read model that adds one
+// still lines its header up with its rows.
 var listColumnSpecs = map[string]listColumnSpec{
 	"rank":        {width: 56},
 	"code":        {width: 88},
@@ -85,6 +94,35 @@ var listColumnSpecs = map[string]listColumnSpec{
 	"d":           {width: 70},
 	"j":           {width: 70},
 	"rsi6":        {width: 70},
+	"price":       {width: 96},
+	"change":      {width: 96},
+	"amount":      {width: 112},
+	"cap":         {width: 112},
+	"industry":    {width: 96},
+	"exchange":    {width: 88},
+	"mentions":    {width: 80},
+	"hot":         {width: 80},
+	"coverage":    {width: 96},
+	"ready":       {width: 96},
+	"frozen":      {width: 72},
+	"scan":        {width: 88},
+	"block":       {width: 128},
+	"type":        {width: 80},
+	"count":       {width: 96},
+	"example":     {width: 110},
+	"sources":     {width: 128},
+	"universe":    {width: 128},
+	"category":    {width: 96},
+	"fenhong":     {width: 112},
+	"song":        {width: 120},
+	"peigu":       {width: 112},
+	"time":        {width: 104},
+	"match":       {width: 96},
+	"unmatched":   {width: 96},
+	"key":         {width: 160},
+	"value":       {width: 240, long: true},
+	"check":       {width: 180},
+	"message":     {width: 240, long: true},
 }
 
 // listDefaultColumnWidth is the width of a column the read model adds that
@@ -98,54 +136,367 @@ func listColumnSpecOf(key string) listColumnSpec {
 	return listColumnSpec{width: listDefaultColumnWidth}
 }
 
-// listHeaderStyle is the style of one header label: the same fixed width
-// and single-line rule as its cells, so the header and the rows line up.
-func listHeaderStyle(key string) style.Attr {
-	return style.Of(
-		style.Width(listColumnSpecOf(key).width),
-		style.SingleLine(true),
-		style.FontSize(shell.FontLabel),
-		style.FontWeight(style.Bold),
-		style.TextColor(shell.TextMuted),
-	)
+// columnSortKinds is how the values of each column compare when the table
+// sorts by it: the columns of numbers and of dates compare as such, the
+// others as text.
+var columnSortKinds = map[string]SortKind{
+	"rank":      SortNumber,
+	"score":     SortNumber,
+	"health":    SortNumber,
+	"filters":   SortNumber,
+	"version":   SortNumber,
+	"count":     SortNumber,
+	"price":     SortNumber,
+	"change":    SortNumber,
+	"amount":    SortNumber,
+	"cap":       SortNumber,
+	"mentions":  SortNumber,
+	"hot":       SortNumber,
+	"coverage":  SortNumber,
+	"match":     SortNumber,
+	"unmatched": SortNumber,
+	"ma5":       SortNumber,
+	"ma10":      SortNumber,
+	"ma20":      SortNumber,
+	"ma60":      SortNumber,
+	"dif":       SortNumber,
+	"dea":       SortNumber,
+	"macd":      SortNumber,
+	"k":         SortNumber,
+	"d":         SortNumber,
+	"j":         SortNumber,
+	"rsi6":      SortNumber,
+	"fenhong":   SortNumber,
+	"song":      SortNumber,
+	"peigu":     SortNumber,
+	"date":      SortDate,
+	"updated":   SortDate,
+	"added":     SortDate,
 }
 
-// listCell renders one cell: the fixed width of its column, its value on a
-// single line, and — for the long text columns states.md names — the whole
-// value in a tooltip once the cell truncates it.
-func listCell(row PageRow, key string) {
-	value := row.Cells[key]
-	cell := ui.Text(value).Style(listCellStyle(key))
-	if listColumnSpecOf(key).long && value != "" {
-		cell.Tooltip(value)
+// columnSortKind is how the values of the column of the given key compare
+// when the table sorts by it.
+func columnSortKind(key string) SortKind {
+	if kind, ok := columnSortKinds[key]; ok {
+		return kind
+	}
+	return SortText
+}
+
+// deskRow is one row of a desk table: the record and the key that names
+// it, which stays with it as the rows are sorted.
+type deskRow struct {
+	row PageRow
+	key string
+}
+
+// deskRows are the rows of a table, in the order the user sorted them.
+func deskRows(rows []PageRow, orders []ui.SortOrder) []deskRow {
+	out := make([]deskRow, len(rows))
+	used := make(map[string]int, len(rows))
+	for i, r := range rows {
+		base := deskRowKey(r)
+		key := base
+		switch {
+		case base == "":
+			key = fmt.Sprintf("row:%d", i)
+		case used[base] > 0:
+			key = fmt.Sprintf("%s#%d", base, used[base])
+		}
+		used[base]++
+		out[i] = deskRow{row: r, key: key}
+	}
+	sortDeskRows(out, orders)
+	return out
+}
+
+// deskRowKey names a row by what says which row it is: the block and the
+// code of a member, the code, the ID, the date, the rank or the name. A
+// row that says none of them is named by its place, so that every key of
+// the table is unique.
+func deskRowKey(row PageRow) string {
+	if block := row.Cells["block"]; block != "" {
+		return "block:" + block + "/" + row.Cells["code"]
+	}
+	for _, key := range []string{"code", "id", "date", "rank", "name", "check"} {
+		if value := row.Cells[key]; value != "" {
+			return key + ":" + value
+		}
+	}
+	return ""
+}
+
+// sortDeskRows sorts the rows as the table's order says: by the columns it
+// names, the first first, each descending when it says so.
+func sortDeskRows(rows []deskRow, orders []ui.SortOrder) {
+	if len(orders) == 0 {
+		return
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		for _, o := range orders {
+			c := compareCell(rows[i].row.Cells[o.Column], rows[j].row.Cells[o.Column], columnSortKind(o.Column))
+			if c == 0 {
+				continue
+			}
+			if o.Descending {
+				return c > 0
+			}
+			return c < 0
+		}
+		return false
+	})
+}
+
+// compareCell compares two cell values as the column's kind says: as
+// numbers, as dates or as text.
+func compareCell(a, b string, kind SortKind) int {
+	switch kind {
+	case SortNumber:
+		return compareNumber(a, b)
+	case SortDate:
+		return compareDate(a, b)
+	default:
+		return strings.Compare(a, b)
 	}
 }
 
-// listCellStyle is the style of one cell: the fixed width of its column so
-// it lines up with the header, and the keying columns (ID, code) keep their
-// place in a mono face, as states.md asks.
-func listCellStyle(key string) style.Attr {
-	spec := listColumnSpecOf(key)
-	s := style.Of(
-		style.Width(spec.width),
-		style.SingleLine(true),
-		style.FontSize(shell.FontBody),
-		style.TextColor(shell.Text),
-	)
-	if key == "id" || key == "code" {
-		s = style.Of(
-			style.Width(spec.width),
-			style.SingleLine(true),
-			style.FontSize(shell.FontBody),
-			style.TextColor(shell.Text),
-			style.Font(monoFont),
-		)
+// compareNumber compares two cell values as numbers: the percent signs and
+// the thousands separators of a price are ignored, and a value that is not
+// a number sorts after the ones that are.
+func compareNumber(a, b string) int {
+	na, oka := numberOf(a)
+	nb, okb := numberOf(b)
+	switch {
+	case oka && okb:
+		switch {
+		case na < nb:
+			return -1
+		case na > nb:
+			return 1
+		default:
+			return 0
+		}
+	case oka:
+		return -1
+	case okb:
+		return 1
+	default:
+		return strings.Compare(a, b)
 	}
-	return s
+}
+
+// numberOf is the number a cell value starts with, and whether it is one.
+// A '#' before it, as a rank has, is not part of the number.
+func numberOf(text string) (float64, bool) {
+	s := strings.TrimSpace(text)
+	s = strings.TrimPrefix(s, "#")
+	i := 0
+	if i < len(s) && (s[i] == '-' || s[i] == '+') {
+		i++
+	}
+	digits := false
+	for i < len(s) {
+		c := s[i]
+		switch {
+		case c >= '0' && c <= '9':
+			digits = true
+		case c == '.' && digits:
+		case c == ',':
+		default:
+			goto done
+		}
+		i++
+	}
+done:
+	if !digits {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(strings.ReplaceAll(s[:i], ",", ""), 64)
+	if err != nil {
+		return 0, false
+	}
+	return v, true
+}
+
+// compareDate compares two cell values as dates: the day of a date, the
+// minute of a date with one, and the text itself when it is neither.
+func compareDate(a, b string) int {
+	ta, oka := dateOf(a)
+	tb, okb := dateOf(b)
+	switch {
+	case oka && okb:
+		switch {
+		case ta.Before(tb):
+			return -1
+		case ta.After(tb):
+			return 1
+		default:
+			return 0
+		}
+	case oka:
+		return -1
+	case okb:
+		return 1
+	default:
+		return strings.Compare(a, b)
+	}
+}
+
+// dateOf is the date a cell value is, and whether it is one.
+func dateOf(text string) (time.Time, bool) {
+	s := strings.TrimSpace(text)
+	for _, layout := range []string{dateLayout, dateTimeLayout} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// DeskTableOptions are the parts of a table of the desktop: what it shows
+// and what a click on it does.
+type DeskTableOptions struct {
+	// PageID is the read model the table shows: the narrow window hides
+	// the column that page hides.
+	PageID string
+	// Columns are the columns of the table, in order.
+	Columns []PageColumn
+	// Rows are the rows of the table, read when it shows.
+	Rows func() []PageRow
+	// OnActivate is what opens a row of the table.
+	OnActivate func(PageRow)
+	// OnChosen is what the page does with the row the user chose: it is
+	// called with the row when one row is chosen.
+	OnChosen func(PageRow)
+	// DrillKey is the column that names the stock a row opens: the code
+	// of a stock, as the page drills down to it. Empty when the rows of
+	// the page have no stock behind them.
+	DrillKey string
+	// Chosen are the rows the user chose; a nil one lets the table keep
+	// its own.
+	Chosen *ui.Set[string]
+	// Cell makes the content of a cell, when the page has one of its own.
+	Cell func(row PageRow, col PageColumn)
+	// FillHeight makes the table take the rest of the column.
+	FillHeight bool
+	// EmptyTitle and EmptyHint say what the table shows when it is empty:
+	// the hint is read when the table shows that it is empty.
+	EmptyTitle string
+	EmptyHint  func() string
+}
+
+// DeskTable renders the table of a page: the columns the user sorts,
+// resizes and pins, the rows of a read model, and the line that counts
+// them. The rows scroll in both directions inside the card, and the table
+// keeps its place when the data changes.
+//
+// The columns sort as their kind says — as numbers, as dates or as text —
+// and a click in a row of a page that drills down opens the stock it
+// names.
+// The rows the user chose are in Chosen, which the page may read to act
+// on them; a nil Chosen lets the table keep its own.
+func DeskTable(opts DeskTableOptions) {
+	chosen := opts.Chosen
+	if chosen == nil {
+		chosen = ui.NewSet[string]()
+	}
+	sortBy := ui.NewSignalFunc[[]ui.SortOrder](nil, slices.Equal)
+	drill := opts.DrillKey
+	if drill == "" {
+		drill = drillCellKey(opts.PageID)
+	}
+	emptyTitle := opts.EmptyTitle
+	if emptyTitle == "" {
+		emptyTitle = "没有数据"
+	}
+
+	card := ui.Column().Style(shellCardStyle)
+	if opts.FillHeight {
+		card = card.Style(style.Grow(1), style.MinHeight(0))
+	}
+	card.Children(func() {
+		if opts.OnChosen != nil {
+			// The row the user chose is the one the set holds; the
+			// page is told of it when it changes.
+			ui.WatchFunc(func() []string { return chosen.Keys() }, func(keys, _ []string) {
+				if len(keys) != 1 {
+					return
+				}
+				for _, r := range deskRows(opts.Rows(), nil) {
+					if r.key == keys[0] {
+						opts.OnChosen(r.row)
+						return
+					}
+				}
+			}, slices.Equal)
+		}
+		ui.Show(func() bool { return len(opts.Rows()) > 0 }, func() {
+			// The table is made anew when its columns change: the narrow
+			// window drops one of them.
+			ui.DynamicOn(
+				func() string { return deskColumnKeys(listVisibleColumns(opts.PageID, opts.Columns)) },
+				func(key string) {
+					visible := deskColumnsByKey(opts.Columns, key)
+					ui.Table(
+						func() []deskRow { return deskRows(opts.Rows(), sortBy.Get()) },
+						func(r deskRow) string { return r.key },
+						deskTableColumns(visible),
+						func(r deskRow, col int) { deskCellOf(opts, r, visible[col], drill) },
+					).
+						SortBy(sortBy).
+						SelectMany(chosen).
+						KeepOffset(true).
+						ScrollbarAxes(true, true)
+				},
+			)
+		})
+		ui.Show(func() bool { return len(opts.Rows()) == 0 }, func() {
+			hint := ""
+			if opts.EmptyHint != nil {
+				hint = opts.EmptyHint()
+			}
+			EmptyState(emptyTitle, hint, nil)
+		})
+		ui.Text(func() string { return fmt.Sprintf("共 %d 行", len(opts.Rows())) }).Style(shellMutedText)
+	})
+}
+
+// deskCellOf is the content of one cell: the page's own, when it has one,
+// and the value of the column otherwise.
+func deskCellOf(opts DeskTableOptions, r deskRow, col PageColumn, drill string) {
+	if opts.Cell != nil {
+		opts.Cell(r.row, col)
+		return
+	}
+	deskCell(r, col, drill, opts.OnActivate)
+}
+
+// rowKey keys a row by the cell that names it: the block of a membership
+// row, then the code, the ID or the date the page shows.
+func rowKey(row PageRow) string { return deskRowKey(row) }
+
+// openStock opens the detail page of the stock with the code: it is where
+// the rows that name a stock go.
+func openStock(navigate func(string), code string) {
+	if navigate == nil || code == "" {
+		return
+	}
+	navigate(shell.StockPath(code))
+}
+
+// deskTableOf is the table of a page whose columns come with its data:
+// the columns are read where the table is made, so that the table waits
+// for the data to land instead of losing itself.
+func deskTableOf(data *ui.Async[PageData], opts DeskTableOptions) {
+	ui.Show(func() bool { return len(data.Get().Columns) > 0 }, func() {
+		opts.Columns = data.Get().Columns
+		DeskTable(opts)
+	})
 }
 
 // listVisibleColumns drops the column the page hides in a narrow window
-// (desktop-shell states.md) and keeps the rest in order.
+// (desktop-shell states.md) and keeps the rest in order: the rule the
+// tables of the desktop share.
 func listVisibleColumns(pageID string, cols []PageColumn) []PageColumn {
 	hidden := narrowHiddenColumn(pageID)
 	if hidden == "" || windowWidth() >= shell.NarrowWidth {
@@ -160,8 +511,137 @@ func listVisibleColumns(pageID string, cols []PageColumn) []PageColumn {
 	return out
 }
 
+// deskColumnKeys is the key of a set of columns: their keys in order, so
+// that the table is made anew when the window hides one of them.
+func deskColumnKeys(cols []PageColumn) string {
+	keys := make([]string, len(cols))
+	for i, c := range cols {
+		keys[i] = c.Key
+	}
+	return strings.Join(keys, "\x00")
+}
+
+// deskColumnsByKey are the columns the key names, in the order of the key.
+func deskColumnsByKey(cols []PageColumn, key string) []PageColumn {
+	if key == "" {
+		return nil
+	}
+	byKey := make(map[string]PageColumn, len(cols))
+	for _, c := range cols {
+		byKey[c.Key] = c
+	}
+	out := make([]PageColumn, 0, len(cols))
+	for _, k := range strings.Split(key, "\x00") {
+		if c, ok := byKey[k]; ok {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// deskTableColumns are the columns of the table as the table wants them:
+// the width the pages share, the numbers to the right, and the first
+// column pinned so that it stays while the others scroll.
+func deskTableColumns(cols []PageColumn) []ui.TableColumn {
+	out := make([]ui.TableColumn, len(cols))
+	for i, c := range cols {
+		out[i] = ui.TableColumn{
+			Title:    c.Label,
+			ID:       c.Key,
+			Width:    float32(listColumnSpecOf(c.Key).width),
+			MinWidth: 48,
+			Sortable: true,
+			Frozen:   i == 0,
+			Align:    deskColumnAlign(c),
+		}
+	}
+	return out
+}
+
+// deskColumnAlign is where the content of a column sits: the numbers to
+// the right, the rest to the left.
+func deskColumnAlign(c PageColumn) style.Alignment {
+	if c.SortKind() == SortNumber {
+		return style.End
+	}
+	return style.Start
+}
+
+// deskCell renders one cell of the table: the value of the column, and —
+// when the page drills down to a stock — a click that opens the row. A
+// click anywhere in the row opens it, as the row did before the table
+// took its place. A long text keeps its whole value on hover, as
+// states.md asks.
+func deskCell(r deskRow, col PageColumn, drill string, onActivate func(PageRow)) {
+	value := r.row.Cells[col.Key]
+	cell := ui.Text(value)
+	if drill != "" && onActivate != nil {
+		if r.row.Cells[drill] != "" {
+			cell.OnClick(func() { onActivate(r.row) })
+			cell.Style(style.Cursor(style.CursorPointer))
+		}
+	}
+	if listColumnSpecOf(col.Key).long && value != "" {
+		cell.Tooltip(value)
+	}
+	cell.Style(deskCellStyle(col.Key, value))
+}
+
+// deskCellStyle is the style of one cell: the face of the code and the ID
+// columns, and the colour a change is written in — red when it rose,
+// green when it fell, as the Chinese market reads it.
+func deskCellStyle(key, value string) style.Attr {
+	s := style.Of(
+		style.FontSize(shell.FontBody),
+		style.TextColor(shell.Text),
+	)
+	switch {
+	case key == "id" || key == "code":
+		s = style.Of(
+			style.FontSize(shell.FontBody),
+			style.TextColor(shell.Text),
+			style.Font(monoFont),
+		)
+	case key == "change":
+		s = style.Of(
+			style.FontSize(shell.FontBody),
+			style.TextColor(deskChangeColor(value)),
+		)
+	}
+	return s
+}
+
+// deskBadge is a value written in the colour of the state it belongs to:
+// a ready snapshot green, a blocked one red.
+func deskBadge(value, status string) {
+	color := shell.Text
+	switch status {
+	case "ready":
+		color = shell.StatusOK
+	case "blocked":
+		color = shell.StatusBlocked
+	}
+	ui.Text(value).Style(style.Of(
+		style.FontSize(shell.FontBody),
+		style.TextColor(color),
+		style.Font(monoFont),
+		style.Background(shell.Surface),
+		style.Radius(shell.Radius6),
+		style.Padding(shell.Space4, shell.Space8),
+	))
+}
+
+// deskChangeColor is the colour a change is written in: red when it rose,
+// green when it fell.
+func deskChangeColor(value string) style.Color {
+	if strings.HasPrefix(strings.TrimSpace(value), "-") {
+		return shell.StatusOK
+	}
+	return shell.StatusBlocked
+}
+
 // pageTable renders a table from a read model the page already holds. It is
-// the same layout as the list pages, so a page that adds a tool above its
+// the same table the list pages show, so a page that adds a tool above its
 // table still lines up.
 func pageTable(columns []PageColumn, rows func() []PageRow, pageID string, navigate func(string)) {
 	pageTableWith(false, columns, rows, pageID, navigate)
@@ -175,52 +655,23 @@ func pageTableFill(columns []PageColumn, rows func() []PageRow, pageID string, n
 }
 
 func pageTableWith(fill bool, columns []PageColumn, rows func() []PageRow, pageID string, navigate func(string)) {
-	ui.Show(func() bool { return len(rows()) > 0 }, func() {
-		card := ui.Column().Style(shellCardStyle)
-		if fill {
-			card = card.Style(style.Grow(1), style.MinHeight(0))
+	activate := func(row PageRow) {
+		if navigate == nil {
+			return
 		}
-		card.Children(func() {
-			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Padding(0, 8))).Children(func() {
-				ui.For(func() []PageColumn { return listVisibleColumns(pageID, columns) },
-					func(c PageColumn) string { return c.Key },
-					func(c PageColumn) {
-						ui.Text(c.Label).Style(listHeaderStyle(c.Key))
-					})
-			})
-			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.Gap(4))).Children(func() {
-				ui.For(rows, func(r PageRow) string {
-					return rowKey(r)
-				}, func(r PageRow) {
-					row := ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Padding(4, 8)))
-					if key := drillCellKey(pageID); key != "" && navigate != nil {
-						if code := r.Cells[key]; code != "" {
-							row = row.OnClick(func() { navigate(shell.StockPath(code)) })
-						}
-					}
-					row.Children(func() {
-						ui.For(func() []PageColumn { return listVisibleColumns(pageID, columns) },
-							func(c PageColumn) string { return c.Key },
-							func(c PageColumn) {
-								listCell(r, c.Key)
-							})
-					})
-				})
-			})
-		})
+		key := drillCellKey(pageID)
+		if key == "" {
+			return
+		}
+		if code := row.Cells[key]; code != "" {
+			navigate(shell.StockPath(code))
+		}
+	}
+	DeskTable(DeskTableOptions{
+		PageID:     pageID,
+		Columns:    columns,
+		Rows:       rows,
+		OnActivate: activate,
+		FillHeight: fill,
 	})
-}
-
-// rowKey keys a row by the cell that names it: the block of a membership
-// row, then the ID, the code or the date the page shows.
-func rowKey(row PageRow) string {
-	if block := row.Cells["block"]; block != "" {
-		return "block:" + block + "/" + row.Cells["code"]
-	}
-	for _, key := range []string{"id", "code", "name", "check", "rank", "date"} {
-		if value := row.Cells[key]; value != "" {
-			return key + ":" + value
-		}
-	}
-	return fmt.Sprintf("%v", row.Cells)
 }
