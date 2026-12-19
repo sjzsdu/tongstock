@@ -17,6 +17,9 @@ type MenuOptions struct {
 	FocusMain func()
 	// OpenChartWindow opens the K-line chart in a window of its own.
 	OpenChartWindow func()
+	// OpenPalette opens the search and command palette. When it is nil,
+	// the shell's active palette is used.
+	OpenPalette func(query string)
 }
 
 // BuildMenu makes the app's menu bar: 文件 / 前往 / 窗口 / 帮助
@@ -26,6 +29,13 @@ func BuildMenu(opts MenuOptions) *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
 		{Label: "文件", Submenu: []*mygo.MenuItem{
+			{Label: "搜索…", Accelerator: "CmdOrCtrl+K", Click: func(*mygo.MenuItem, *mygo.Window) {
+				if opts.OpenPalette != nil {
+					opts.OpenPalette("")
+					return
+				}
+				shell.OpenPalette("")
+			}},
 			{Label: "在独立窗口打开 K 线", Accelerator: "CmdOrCtrl+Shift+K", Click: func(*mygo.MenuItem, *mygo.Window) {
 				if opts.OpenChartWindow != nil {
 					opts.OpenChartWindow()

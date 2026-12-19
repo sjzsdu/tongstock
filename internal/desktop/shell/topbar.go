@@ -27,6 +27,7 @@ func (s *Shell) topBar(c *ui.Context) {
 				style.TextColor(colorText),
 			))
 			ui.Spacer()
+			ui.Button("搜索 / 命令").OnClick(func() { s.OpenPalette("") })
 			ui.Errored(func(err error, reset func()) {
 				ui.Text("数据状态读取失败").Style(mutedStyle)
 				ui.Button("重试").OnClick(reset)

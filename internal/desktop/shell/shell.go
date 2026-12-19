@@ -7,6 +7,31 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// StockResult is one stock the command palette offers. The desktop kernel
+// supplies these; the shell never searches storage itself.
+type StockResult struct {
+	Code string
+	Name string
+	Meta string
+}
+
+// StockSearcher is the optional backend capability the command palette
+// uses. The shell keeps working without it: the palette then shows only
+// routes and recent visits.
+type StockSearcher interface {
+	SearchStocks(ctx context.Context, query string) ([]StockResult, error)
+}
+
+// The desktop supplies the palette and the recent-visit writer. The shell
+// calls them through these hooks so it never has to import the desktop
+// package, which imports the shell.
+var (
+	activeShell    *Shell
+	paletteBuilder func()
+	paletteOpener  func(string)
+	recentRecorder func(route, code string)
+)
+
 // Page is the content of a route. The shell calls it when the route shows,
 // with the code of a stock or K-line route and "" for the others.
 //
@@ -43,6 +68,12 @@ type Shell struct {
 	status *ui.Async[Status]
 	// onSearch is what the search box does when the user presses Enter.
 	onSearch func(code string)
+	// stockSearcher is the backend's optional local search, used by the
+	// command palette.
+	stockSearcher StockSearcher
+	// lastVisitKey avoids writing a recent visit on every render of the
+	// same route.
+	lastVisitKey string
 }
 
 // New makes the shell and the router behind it.
@@ -55,15 +86,19 @@ func New(opts Options) *Shell {
 	if start == "" {
 		start = RouteToday
 	}
-	return &Shell{
-		backend:     backend,
-		router:      ui.NewRouter(start),
-		pages:       map[string]Page{},
-		revision:    ui.NewSignal(0),
-		search:      ui.NewSignal(""),
-		searchError: ui.NewSignal(""),
-		navElements: map[string]ui.Element{},
+	stockSearcher, _ := backend.(StockSearcher)
+	s := &Shell{
+		backend:       backend,
+		router:        ui.NewRouter(start),
+		pages:         map[string]Page{},
+		revision:      ui.NewSignal(0),
+		search:        ui.NewSignal(""),
+		searchError:   ui.NewSignal(""),
+		navElements:   map[string]ui.Element{},
+		stockSearcher: stockSearcher,
 	}
+	activeShell = s
+	return s
 }
 
 // Register mounts the content of a route. A route with no page shows a
@@ -80,6 +115,57 @@ func (s *Shell) Register(path string, page Page) {
 // Enter: it is called with what was typed. Until it is set, the shell goes
 // to the detail page of the code that was typed.
 func (s *Shell) OnSearch(fn func(code string)) { s.onSearch = fn }
+
+// SetPaletteBuilder lets the desktop build the command-palette dialog in
+// the shell's view. Dialogs must be made while the view is being built.
+func SetPaletteBuilder(fn func()) { paletteBuilder = fn }
+
+// SetPaletteOpener lets the desktop open its palette from the shell's
+// shortcut, top bar button and app menu.
+func SetPaletteOpener(fn func(string)) { paletteOpener = fn }
+
+// SetRecentRecorder lets the desktop persist the routes the shell shows.
+func SetRecentRecorder(fn func(route, code string)) { recentRecorder = fn }
+
+// OpenPalette opens the command palette, prefilled with query.
+func (s *Shell) OpenPalette(query string) {
+	activeShell = s
+	if paletteOpener != nil {
+		paletteOpener(query)
+	}
+}
+
+// OpenPalette opens the command palette of the active shell.
+func OpenPalette(query string) {
+	if activeShell != nil {
+		activeShell.OpenPalette(query)
+	}
+}
+
+// ActiveStockSearcher returns the local search of the active shell's
+// backend, nil when the backend has none.
+func ActiveStockSearcher() StockSearcher {
+	if activeShell == nil {
+		return nil
+	}
+	return activeShell.stockSearcher
+}
+
+// NavigateActive takes the active shell to path. The palette uses it to
+// open a stock or a route after a result is chosen.
+func NavigateActive(path string) {
+	if activeShell != nil {
+		activeShell.Navigate(path)
+	}
+}
+
+// ActivePath is the route the active shell shows.
+func ActivePath() string {
+	if activeShell == nil {
+		return ""
+	}
+	return activeShell.Router().Path()
+}
 
 // Router returns the shell's router, so that the entrypoint can go to a
 // route from the menu or the tray without reaching into the window.
@@ -136,6 +222,9 @@ func (s *Shell) build() {
 			s.contentArea()
 		})
 	})
+	if paletteBuilder != nil {
+		paletteBuilder()
+	}
 }
 
 // followMotionPreference keeps the router's transition in step with the
@@ -159,6 +248,7 @@ func (s *Shell) contentArea() {
 		style.Width(style.Fill),
 		style.Background(colorPageBg),
 	)).Children(func() {
+		ui.Shortcut(ui.Cmd, ui.KeyK, func() { s.OpenPalette("") })
 		ui.Row().Style(style.Of(
 			style.Width(style.Fill),
 			style.Grow(1),
@@ -226,6 +316,13 @@ func (s *Shell) page(r *ui.Route) {
 // show mounts the page of the route, or its placeholder.
 func (s *Shell) show(r *ui.Route, path, code string) {
 	r.Title(routeTitle(r.Path()))
+	visitKey := path + "\x00" + code
+	if s.lastVisitKey != visitKey {
+		s.lastVisitKey = visitKey
+		if recentRecorder != nil {
+			recentRecorder(path, code)
+		}
+	}
 	page, ok := s.pages[path]
 	if !ok {
 		s.placeholder(routeTitle(path), path)

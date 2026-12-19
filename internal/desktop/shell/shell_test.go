@@ -418,6 +418,69 @@ func TestReduceMotionMakesThePagesReplaceEachOtherAtOnce(t *testing.T) {
 	}
 }
 
+func TestCmdOrCtrlKOpensThePalette(t *testing.T) {
+	old := paletteOpener
+	defer func() { paletteOpener = old }()
+	calls := 0
+	SetPaletteOpener(func(query string) {
+		calls++
+		if query != "" {
+			t.Errorf("the shortcut passed %q, want an empty query", query)
+		}
+	})
+
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	tt.KeyPress(ui.Cmd, ui.KeyK)
+	settle(tt)
+	if calls != 1 {
+		t.Fatalf("the palette was opened %d times, want 1", calls)
+	}
+}
+
+func TestRouteChangesAreRecordedAsRecentVisits(t *testing.T) {
+	old := recentRecorder
+	defer func() { recentRecorder = old }()
+	var visits []string
+	SetRecentRecorder(func(route, code string) { visits = append(visits, route+":"+code) })
+
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if len(visits) != 1 || visits[0] != RouteToday+":" {
+		t.Fatalf("the start route was not recorded: %q", visits)
+	}
+	if err := tt.Click("持仓卖出"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if len(visits) != 2 || visits[1] != RoutePositions+":" {
+		t.Fatalf("the new route was not recorded: %q", visits)
+	}
+}
+
+func TestTopBarButtonOpensThePalette(t *testing.T) {
+	old := paletteOpener
+	defer func() { paletteOpener = old }()
+	calls := 0
+	SetPaletteOpener(func(string) { calls++ })
+
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("搜索 / 命令"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if calls != 1 {
+		t.Fatalf("the palette was opened %d times, want 1", calls)
+	}
+}
+
 func TestThePagesSlideWhenTheDesktopAllowsTheMotion(t *testing.T) {
 	s := New(Options{Backend: newFakeBackend()})
 	tt := ui.NewTester(s.View(), 1280, 800)

@@ -2,8 +2,13 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sort"
 	"strings"
+
+	"github.com/sjzsdu/tongstock/internal/desktop/shell"
+	"github.com/sjzsdu/tongstock/pkg/stockinfo"
 )
 
 // StockSearcher resolves what the user typed in the search box of the
@@ -14,31 +19,188 @@ type StockSearcher interface {
 	SearchStock(ctx context.Context, query string) (string, error)
 }
 
+// StockSuggestion is one stock the local search offers.
+type StockSuggestion struct {
+	Code     string
+	Name     string
+	Exchange string
+}
+
+// stockMasterSearcher is the local securities master's search. The facade
+// implements it; tests can use a fixed in-memory list.
+type stockMasterSearcher interface {
+	SearchStocks(ctx context.Context, query string) ([]StockSuggestion, error)
+}
+
+// errMultipleMatches is what the one-code compatibility API reports when
+// the query names more than one stock. The command palette is opened with
+// the same query so the user can choose.
+var errMultipleMatches = errors.New("多条匹配：已在命令面板列出，请选择")
+
 // searchStocks resolves the query of the search box with the read models
-// the desktop already has: a code is taken as it is, a name is looked up
-// in the watchlist.
+// the desktop already has: the local securities master first, then the
+// watchlist as a fallback.
 type searchStocks struct {
-	pages PageService
+	pages  PageService
+	stocks stockMasterSearcher
 }
 
 // SearchStock resolves the query of the search box.
+//
+// It keeps the old one-code contract for callers that only want a code.
+// When the query matches several stocks it returns the first and a
+// "多条匹配" error, and opens the command palette with the same query so
+// the user can pick the right one.
 func (s searchStocks) SearchStock(ctx context.Context, query string) (string, error) {
-	query = strings.TrimSpace(query)
-	if query == "" {
+	q := strings.TrimSpace(query)
+	if q == "" {
 		return "", fmt.Errorf("请输入股票代码或名称")
 	}
-	if isStockCode(query) {
-		return query, nil
+	if isStockCode(q) {
+		return q, nil
 	}
-	data, err := s.pages.Page(ctx, PageWatchlist)
+
+	matches, err := s.stockSuggestions(ctx, q)
+	if err != nil || len(matches) == 0 {
+		return "", fmt.Errorf("未找到匹配的股票：%s", q)
+	}
+	if len(matches) == 1 {
+		return matches[0].Code, nil
+	}
+	shell.OpenPalette(q)
+	return matches[0].Code, errMultipleMatches
+}
+
+// stockSuggestions is the full local search: the securities master first,
+// with the watchlist as the fallback when the master is empty or cannot be
+// read.
+func (s searchStocks) stockSuggestions(ctx context.Context, query string) ([]StockSuggestion, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return nil, nil
+	}
+	if s.stocks != nil {
+		if matches, err := s.stocks.SearchStocks(ctx, q); err == nil && len(matches) > 0 {
+			return matches, nil
+		}
+	}
+	if s.pages != nil {
+		data, err := s.pages.Page(ctx, PageWatchlist)
+		if err == nil {
+			return watchlistSuggestions(data, q), nil
+		}
+	}
+	return nil, fmt.Errorf("未找到匹配的股票：%s", q)
+}
+
+// SearchStocks reads the local securities master and ranks its matches.
+// This is the search the sidebar and the command palette share.
+func (f *Facade) SearchStocks(_ context.Context, query string) ([]StockSuggestion, error) {
+	if f == nil || f.stockinfo == nil {
+		return nil, fmt.Errorf("证券主数据不可用")
+	}
+	infos, err := f.stockinfo.GetAll()
 	if err != nil {
-		return "", fmt.Errorf("查找股票失败：%w", err)
+		return nil, fmt.Errorf("读取证券主数据失败：%w", err)
 	}
-	code, ok := matchWatchlistName(data, query)
-	if !ok {
-		return "", fmt.Errorf("未找到匹配的股票：%s", query)
+	items := make([]StockSuggestion, 0, len(infos))
+	for _, info := range infos {
+		items = append(items, StockSuggestion{
+			Code:     strings.TrimSpace(info.Code),
+			Name:     strings.TrimSpace(info.Name),
+			Exchange: strings.TrimSpace(info.Exchange),
+		})
 	}
-	return code, nil
+	return rankSuggestions(items, query), nil
+}
+
+// SearchStocks exposes the same local search through the shell backend, so
+// the shell can offer it in the command palette without importing the
+// desktop kernel.
+func (b *ShellBackend) SearchStocks(ctx context.Context, query string) ([]shell.StockResult, error) {
+	if b == nil || b.facade == nil {
+		return nil, fmt.Errorf("证券主数据不可用")
+	}
+	suggestions, err := searchStocks{stocks: b.facade, pages: b.facade}.stockSuggestions(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]shell.StockResult, 0, len(suggestions))
+	for _, item := range suggestions {
+		out = append(out, shell.StockResult{
+			Code: item.Code,
+			Name: item.Name,
+			Meta: item.Exchange,
+		})
+	}
+	return out, nil
+}
+
+// rankSuggestions sorts matches in four tiers: code exact, name exact,
+// name prefix, name contains. Ties keep the master's own order, and only
+// the first eight suggestions are returned.
+func rankSuggestions(items []StockSuggestion, query string) []StockSuggestion {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return nil
+	}
+	lower := strings.ToLower(q)
+	type ranked struct {
+		item  StockSuggestion
+		tier  int
+		order int
+	}
+	matches := make([]ranked, 0, len(items))
+	for i, item := range items {
+		code := strings.TrimSpace(item.Code)
+		name := strings.TrimSpace(item.Name)
+		if code == "" || name == "" {
+			continue
+		}
+		tier := 0
+		switch {
+		case code == q:
+			tier = 0
+		case strings.EqualFold(name, q):
+			tier = 1
+		case strings.HasPrefix(strings.ToLower(name), lower):
+			tier = 2
+		case strings.Contains(strings.ToLower(name), lower):
+			tier = 3
+		default:
+			continue
+		}
+		matches = append(matches, ranked{item: item, tier: tier, order: i})
+	}
+	sort.SliceStable(matches, func(i, j int) bool {
+		if matches[i].tier != matches[j].tier {
+			return matches[i].tier < matches[j].tier
+		}
+		return matches[i].order < matches[j].order
+	})
+	if len(matches) > maxStockSuggestions {
+		matches = matches[:maxStockSuggestions]
+	}
+	out := make([]StockSuggestion, 0, len(matches))
+	for _, match := range matches {
+		out = append(out, match.item)
+	}
+	return out
+}
+
+const maxStockSuggestions = 8
+
+// watchlistSuggestions turns the watchlist page into stock suggestions:
+// the fallback when the securities master has no answer.
+func watchlistSuggestions(data PageData, query string) []StockSuggestion {
+	items := make([]StockSuggestion, 0, len(data.Rows))
+	for _, row := range data.Rows {
+		items = append(items, StockSuggestion{
+			Code: strings.TrimSpace(row.Cells["code"]),
+			Name: strings.TrimSpace(row.Cells["name"]),
+		})
+	}
+	return rankSuggestions(items, query)
 }
 
 // isStockCode tells whether the query is the code of a stock: the codes of
@@ -55,28 +217,22 @@ func isStockCode(query string) bool {
 	return true
 }
 
-// matchWatchlistName finds the stock of the watchlist the query names: an
-// exact name first, then a name that starts with it, when only one does.
+// matchWatchlistName keeps the old watchlist helper used by callers that
+// only accept one code.
 func matchWatchlistName(data PageData, query string) (string, bool) {
-	lower := strings.ToLower(query)
-	prefix := ""
-	prefixes := 0
-	for _, row := range data.Rows {
-		name := strings.TrimSpace(row.Cells["name"])
-		code := strings.TrimSpace(row.Cells["code"])
-		if name == "" || code == "" {
-			continue
-		}
-		if strings.EqualFold(name, query) {
-			return code, true
-		}
-		if strings.HasPrefix(strings.ToLower(name), lower) {
-			prefix = code
-			prefixes++
-		}
+	matches := watchlistSuggestions(data, query)
+	if len(matches) != 1 {
+		return "", false
 	}
-	if prefixes == 1 {
-		return prefix, true
+	return matches[0].Code, true
+}
+
+// stockInfoNames is kept for callers that want the master's names as a
+// simple map.
+func stockInfoNames(infos []stockinfo.StockInfo) map[string]string {
+	out := make(map[string]string, len(infos))
+	for _, info := range infos {
+		out[strings.TrimSpace(info.Code)] = strings.TrimSpace(info.Name)
 	}
-	return "", false
+	return out
 }

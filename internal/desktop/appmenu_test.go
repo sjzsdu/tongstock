@@ -68,16 +68,27 @@ func TestBuildMenuGoItemTakesTheUserThere(t *testing.T) {
 	}
 }
 
-func TestBuildMenuFileMenuOpensTheChartInItsOwnWindow(t *testing.T) {
+func TestBuildMenuFileMenuSearchesAndOpensTheChartWindow(t *testing.T) {
 	opened := false
-	file := menuItem(t, BuildMenu(MenuOptions{OpenChartWindow: func() { opened = true }}), "文件")
-	if len(file.Submenu) != 1 {
-		t.Fatalf("文件菜单应只有 1 项，实际 %d 项", len(file.Submenu))
+	searched := ""
+	file := menuItem(t, BuildMenu(MenuOptions{
+		OpenChartWindow: func() { opened = true },
+		OpenPalette:     func(query string) { searched = query },
+	}), "文件")
+	if len(file.Submenu) != 2 {
+		t.Fatalf("文件菜单应有 2 项，实际 %d 项", len(file.Submenu))
 	}
-	if file.Submenu[0].Label != "在独立窗口打开 K 线" {
-		t.Errorf("文件菜单的项应是「在独立窗口打开 K 线」，实际 %q", file.Submenu[0].Label)
+	if file.Submenu[0].Label != "搜索…" || file.Submenu[0].Accelerator != "CmdOrCtrl+K" {
+		t.Errorf("文件菜单第一项应是「搜索… CmdOrCtrl+K」，实际 %q / %q", file.Submenu[0].Label, file.Submenu[0].Accelerator)
+	}
+	if file.Submenu[1].Label != "在独立窗口打开 K 线" {
+		t.Errorf("文件菜单第二项应是「在独立窗口打开 K 线」，实际 %q", file.Submenu[1].Label)
 	}
 	file.Submenu[0].Click(file.Submenu[0], nil)
+	if searched != "" {
+		t.Errorf("菜单搜索传入了 %q，应为空", searched)
+	}
+	file.Submenu[1].Click(file.Submenu[1], nil)
 	if !opened {
 		t.Error("文件菜单没有打开 K 线的独立窗口")
 	}
