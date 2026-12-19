@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,21 +30,6 @@ func pageTitle(id string) string {
 	default:
 		return "页面"
 	}
-}
-
-// pageHead is the head of a page: its title and the refresh button.
-func pageHead(title string, refresh func()) {
-	ui.Row().Style(style.Of(
-		style.Width(style.Fill),
-		style.Gap(12),
-		style.Align(style.Center),
-	)).Children(func() {
-		ui.Text(title).Style(shellSectionTitle)
-		ui.Spacer()
-		if refresh != nil {
-			ui.Button("刷新").OnClick(refresh)
-		}
-	})
 }
 
 // feedbackLine is the line under a form: what the last action said.

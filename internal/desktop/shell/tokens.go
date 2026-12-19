@@ -75,7 +75,6 @@ var (
 	colorStatusOK        = style.Hex("#22c55e")
 	colorStatusAttention = style.Hex("#f59e0b")
 	colorStatusBlocked   = style.Hex("#ef4444")
-	colorNeutral         = style.Hex("#94a3b8")
 )
 
 // The type scale of the shell (desktop-shell spec §4).

@@ -57,7 +57,10 @@ func PoolPage(svc PoolFormService) shell.Page {
 		}
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			pageHead("股票池", refresh)
+			PageHeader("股票池", nil, func() {
+				ui.Button("刷新").OnClick(refresh)
+			})
+			OfflineBanner(svc)
 			formCard("新建 / 编辑股票池", "ID 留空时新建；筛选条件是 JSON 数组，留空表示无条件股票池。", func() {
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
 					ui.TextInput(id).Placeholder("pool-…（编辑时填）").Label("ID")
@@ -72,11 +75,10 @@ func PoolPage(svc PoolFormService) shell.Page {
 				feedbackLine(message, errText)
 			})
 			ui.Errored(func(err error, reset func()) {
-				ui.Text(err.Error()).Style(shellErrorText)
-				ui.Button("重试").OnClick(reset)
+				ErrorState(err, reset)
 			}, func() {
 				ui.Loading(func() {
-					ui.Text("正在加载…").Style(shellMutedText)
+					LoadingRows(3)
 				}, func() {
 					listMetaRow(data)
 					listEmptyNote(data)

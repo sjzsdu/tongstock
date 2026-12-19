@@ -69,7 +69,7 @@ func (f *Facade) watchlistPage(context.Context) (PageData, error) {
 	p.DataDate = dataDate
 	switch {
 	case len(p.Rows) == 0:
-		p.Note = "自选股为空。可在 CLI 中执行 `tongstock watchlist add` 添加。"
+		p.Note = "自选股为空。用页面上方的「添加自选股」添加第一只。"
 	case missing > 0:
 		p.Note = fmt.Sprintf("%d 只自选股不在本地证券主数据中，现价等列显示 —。", missing)
 	}

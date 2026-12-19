@@ -81,8 +81,9 @@ func main() {
 	// list the dashboard pages mounted.
 	desktopShell.Register(shell.RouteSettings, desktop.SettingsPage(facade))
 
-	// The AI research workbench and the holdings and trading pages: stubs
-	// for now, filled in by the next batch.
+	// The AI research workbench and the holdings and trading pages: the
+	// research page runs the method research, the holdings page records
+	// the trades.
 	desktop.MountResearchPages(desktopShell, facade)
 	desktop.MountHoldingsPages(desktopShell, facade)
 

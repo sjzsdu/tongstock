@@ -388,25 +388,26 @@ func stockXdxrPanel(data *stockTabData) {
 	}
 	tabColumn(func() {
 		ui.Errored(func(err error, reset func()) {
-			ui.Text(err.Error()).Style(shellErrorText)
-			ui.Button("重试").OnClick(reset)
+			ErrorState(err, reset)
 		}, func() {
-			ui.Loading(func() { ui.Text("正在读取除权除息…").Style(shellMutedText) }, func() {
+			ui.Loading(func() { LoadingRows(3) }, func() {
 				ui.Text(func() string {
 					return fmt.Sprintf("共 %d 条除权除息记录 · 最近分红 %s",
 						len(data.xdxr.Get()), orDash(latest(data.xdxr.Get()).Date))
 				}).Style(shellMutedText)
 				ui.Show(func() bool { return len(data.xdxr.Get()) > 0 }, func() {
 					ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), shellCardStyle)).Children(func() {
-						ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(10), style.Padding(0, 8))).Children(func() {
-							for _, label := range []string{"日期", "类型", "分红(元/股)", "送转(股/10股)", "配股(股/10股)", "配股价(元)"} {
-								ui.Text(label).Style(style.Of(
-									style.Width(130), style.FontSize(shell.FontLabel),
-									style.FontWeight(style.Bold), style.TextColor(shell.TextMuted),
-								))
-							}
-						})
+						// The header scrolls with the rows, so that the
+						// columns keep line up in a narrow window.
 						ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1))).Children(func() {
+							ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(10), style.Padding(0, 8))).Children(func() {
+								for _, label := range []string{"日期", "类型", "分红(元/股)", "送转(股/10股)", "配股(股/10股)", "配股价(元)"} {
+									ui.Text(label).Style(style.Of(
+										style.Width(130), style.FontSize(shell.FontLabel),
+										style.FontWeight(style.Bold), style.TextColor(shell.TextMuted),
+									))
+								}
+							})
 							mark := latest(data.xdxr.Get())
 							ui.For(func() []XdxrRow { return data.xdxr.Get() },
 								func(row XdxrRow) string { return row.Date + "/" + row.Category },
@@ -456,10 +457,9 @@ func stockNewsPanel(data *stockTabData) {
 	rowsOf := func() []NewsRow { return filteredNews(data.news.Get().Rows, filter()) }
 	tabColumn(func() {
 		ui.Errored(func(err error, reset func()) {
-			ui.Text(err.Error()).Style(shellErrorText)
-			ui.Button("重试").OnClick(reset)
+			ErrorState(err, reset)
 		}, func() {
-			ui.Loading(func() { ui.Text("正在读取资讯…").Style(shellMutedText) }, func() {
+			ui.Loading(func() { LoadingRows(3) }, func() {
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Align(style.Center), style.Gap(10))).Children(func() {
 					ui.Text(func() string {
 						v := data.news.Get()
@@ -624,10 +624,9 @@ func stockIndicatorPanel(data *stockTabData) {
 	tabColumn(func() {
 		ui.Segmented(data.sources.periodIndex, indicatorPeriodLabels...)
 		ui.Errored(func(err error, reset func()) {
-			ui.Text(err.Error()).Style(shellErrorText)
-			ui.Button("重试").OnClick(reset)
+			ErrorState(err, reset)
 		}, func() {
-			ui.Loading(func() { ui.Text("正在计算技术指标…").Style(shellMutedText) }, func() {
+			ui.Loading(func() { LoadingRows(3) }, func() {
 				ui.Text(func() string {
 					v := data.indicators.Get()
 					return fmt.Sprintf("数据日期 %s · %d 个交易日", orDash(v.DataDate), len(v.Rows))
@@ -752,10 +751,9 @@ func summarizeAuction(rows []AuctionRow) auctionSummary {
 func stockAuctionPanel(data *stockTabData) {
 	tabColumn(func() {
 		ui.Errored(func(err error, reset func()) {
-			ui.Text(err.Error()).Style(shellErrorText)
-			ui.Button("重试").OnClick(reset)
+			ErrorState(err, reset)
 		}, func() {
-			ui.Loading(func() { ui.Text("正在读取集合竞价…").Style(shellMutedText) }, func() {
+			ui.Loading(func() { LoadingRows(3) }, func() {
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
 					miniStatDyn("开盘参考价", func() string { return summarizeAuction(data.auction.Get()).price })
 					miniStatDyn("匹配量", func() string {
@@ -821,10 +819,9 @@ func auctionRow(row AuctionRow, lastClose float64) {
 func stockBlocksPanel(data *stockTabData, navigate func(string)) {
 	tabColumn(func() {
 		ui.Errored(func(err error, reset func()) {
-			ui.Text(err.Error()).Style(shellErrorText)
-			ui.Button("重试").OnClick(reset)
+			ErrorState(err, reset)
 		}, func() {
-			ui.Loading(func() { ui.Text("正在读取板块归属…").Style(shellMutedText) }, func() {
+			ui.Loading(func() { LoadingRows(3) }, func() {
 				ui.Text(func() string {
 					return fmt.Sprintf("共 %d 个板块", len(data.blocks.Get()))
 				}).Style(shellMutedText)

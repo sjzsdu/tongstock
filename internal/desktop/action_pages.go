@@ -87,17 +87,19 @@ func SelectionPage(svc ActionService) shell.Page {
 		}
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			pageHead("信号筛选 / 选股结果", refresh)
+			PageHeader("信号筛选 / 选股结果", nil, func() {
+				ui.Button("刷新").OnClick(refresh)
+			})
+			OfflineBanner(svc)
 			actionCard("运行选股", "在最新 frozen + ready 快照上运行全部可信方法。", "运行选股", running, result, run)
 			if screener, ok := svc.(ScreenService); ok {
 				screenCard(screener)
 			}
 			ui.Errored(func(err error, reset func()) {
-				ui.Text(err.Error()).Style(shellErrorText)
-				ui.Button("重试").OnClick(reset)
+				ErrorState(err, reset)
 			}, func() {
 				ui.Loading(func() {
-					ui.Text("正在加载…").Style(shellMutedText)
+					LoadingRows(3)
 				}, func() {
 					listMetaRow(data)
 					listEmptyNote(data)
@@ -268,16 +270,18 @@ func MethodsPage(svc ActionService) shell.Page {
 		}
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			pageHead("我的选股方法", refresh)
+			PageHeader("我的选股方法", nil, func() {
+				ui.Button("刷新").OnClick(refresh)
+			})
+			OfflineBanner(svc)
 			actionCard("载入内置示例方法",
 				"逐个编译并在真实数据上回测，按验证工厂的结论注册；未过门槛的方法会如实标注为 rejected。",
 				"载入内置方法", running, result, run)
 			ui.Errored(func(err error, reset func()) {
-				ui.Text(err.Error()).Style(shellErrorText)
-				ui.Button("重试").OnClick(reset)
+				ErrorState(err, reset)
 			}, func() {
 				ui.Loading(func() {
-					ui.Text("正在加载…").Style(shellMutedText)
+					LoadingRows(3)
 				}, func() {
 					listMetaRow(data)
 					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
@@ -315,13 +319,6 @@ type PositionRunner interface {
 	RunPositionDecision(ctx context.Context) (ActionResult, error)
 }
 
-// SellQueuePageWithRunner is 持仓卖出 plus the button that runs the decision
-// on the newest frozen snapshot.
-func SellQueuePageWithRunner(svc DashboardService, runner PositionRunner) shell.Page {
-	page := sellQueuePage(svc, runner)
-	return page
-}
-
 // positionActionCard is the run card of 持仓卖出.
 func positionActionCard(runner PositionRunner, refresh func()) {
 	running := ui.NewSignal(false)
@@ -348,4 +345,4 @@ func positionActionCard(runner PositionRunner, refresh func()) {
 	actionCard("运行持仓判断", "基于真实持仓与最新 frozen 快照生成不可变卖出决策。", "运行持仓判断", running, result, run)
 }
 
-func mustFloat(s string) float64 { v,_ := strconv.ParseFloat(s,64); return v }
+func mustFloat(s string) float64 { v, _ := strconv.ParseFloat(s, 64); return v }

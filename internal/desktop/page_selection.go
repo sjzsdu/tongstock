@@ -16,7 +16,7 @@ func (f *Facade) selectionPage(ctx context.Context) (PageData, error) {
 		Columns: []PageColumn{{"rank", "排名"}, {"code", "代码"}, {"action", "动作"}, {"score", "得分"}, {"date", "数据日期"}},
 	}
 	if len(runs) == 0 || runs[0] == nil {
-		p.Note = "还没有选股运行。先执行选股后再查看信号筛选结果。"
+		p.Note = "还没有选股运行。在「信号筛选」页运行选股后再查看结果；离线时需要联网才能运行。"
 		return p, nil
 	}
 	run := runs[0]

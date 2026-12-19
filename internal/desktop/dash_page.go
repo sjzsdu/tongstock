@@ -112,21 +112,15 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			ui.Row().Style(style.Of(
-				style.Width(style.Fill),
-				style.Gap(12),
-				style.Align(style.Center),
-			)).Children(func() {
-				ui.Text("今日决策").Style(shellSectionTitle)
-				ui.Spacer()
+			PageHeader("今日决策", nil, func() {
 				ui.Button("刷新").OnClick(refresh)
 			})
+			OfflineBanner(svc)
 			ui.Errored(func(err error, reset func()) {
-				ui.Text("加载今日决策失败：" + err.Error()).Style(shellErrorText)
-				ui.Button("重试").OnClick(reset)
+				ErrorState(err, reset)
 			}, func() {
 				ui.Loading(func() {
-					ui.Text("正在加载今日决策…").Style(shellMutedText)
+					LoadingRows(3)
 				}, func() {
 					ui.Show(func() bool { return today.Get() != nil }, func() {
 						todaySummaryCards(today)
@@ -136,7 +130,7 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 					todayWorkLog(today)
 				})
 			})
-				todayActionCards(svc, refresh)
+			todayActionCards(svc, refresh)
 			todaySyncCard(codes, progress, running, sync, startSync, startAll)
 		})
 	}
@@ -325,12 +319,12 @@ func todayCandidateRow(c selection.Candidate, navigate func(string)) {
 		positionCap = fmt.Sprintf("%.0f%%", c.PositionCapPct)
 	}
 	r.Children(func() {
-		ui.Text(fmt.Sprintf("#%d", c.Rank)).Style(shellBodyText)
+		ui.Text(fmt.Sprintf("#%d", c.Rank)).Style(style.Of(shellBodyText, style.Font(monoFont)))
 		ui.Text(c.Code).Style(shellMonoText)
 		ui.Text(c.Action).Style(shellBodyText)
 		ui.Text(fmt.Sprintf("%.1f", c.Score)).Style(shellMonoText)
 		ui.Text(orDash(c.BuyWindow)).Style(shellBodyText)
-		ui.Text(positionCap).Style(shellBodyText)
+		ui.Text(positionCap).Style(style.Of(shellBodyText, style.Font(monoFont)))
 		if windowWidth() >= shell.NarrowWidth {
 			ui.Text(c.DataDate).Style(shellMutedText)
 		}
@@ -403,9 +397,8 @@ func todaySyncCard(codes, progress *ui.Signal[string], running *ui.Signal[bool],
 }
 
 // SellQueuePage is the 持仓卖出 page: the meta line of the last decision
-// run, then one card per decision. The confirmation button is a
-// placeholder: the desktop has no sell path yet (desktop-shell spec §3,
-// states.md).
+// run, then one card per decision. The confirmation of a decision asks
+// the kernel to record the trade (desktop-shell spec §3, states.md).
 func SellQueuePage(svc DashboardService) shell.Page {
 	return sellQueuePage(svc, nil)
 }
@@ -422,36 +415,22 @@ func sellQueuePage(svc DashboardService, runner PositionRunner) shell.Page {
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			ui.Row().Style(style.Of(
-				style.Width(style.Fill),
-				style.Gap(12),
-				style.Align(style.Center),
-			)).Children(func() {
-				ui.Text("持仓卖出").Style(shellSectionTitle)
-				ui.Spacer()
+			PageHeader("持仓卖出", nil, func() {
 				ui.Button("刷新").OnClick(refresh)
 			})
+			OfflineBanner(svc)
 			if runner != nil {
 				positionActionCard(runner, refresh)
 			}
 			ui.Errored(func(err error, reset func()) {
-				ui.Text("加载持仓决策失败：" + err.Error()).Style(shellErrorText)
-				ui.Button("重试").OnClick(reset)
+				ErrorState(err, reset)
 			}, func() {
 				ui.Loading(func() {
-					ui.Text("正在读取持仓决策…").Style(shellMutedText)
+					LoadingRows(3)
 				}, func() {
 					sellQueueMeta(queue)
 					ui.Show(func() bool { return len(queue.Get().Decisions) == 0 }, func() {
-						ui.Column().Style(shellCardStyle).Children(func() {
-							ui.Text(func() string {
-								note := queue.Get().Note
-								if note == "" {
-									note = "暂无持仓决策。执行 `tongstock position decide` 后在这里展示。"
-								}
-								return note
-							}).Style(shellBodyText)
-						})
+						EmptyState("暂无持仓决策", sellQueueEmptyNote(queue.Get()), nil)
 					})
 					ui.Show(func() bool { return len(queue.Get().Decisions) > 0 }, func() {
 						ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.Gap(8))).Children(func() {
@@ -482,10 +461,19 @@ func sellQueueMeta(queue *ui.Async[SellQueue]) {
 	}).Style(shellMutedText)
 }
 
+// sellQueueEmptyNote is the hint of the empty state of the sell queue: the
+// note of the read model, or the way out when it has none.
+func sellQueueEmptyNote(q SellQueue) string {
+	if strings.TrimSpace(q.Note) != "" {
+		return q.Note
+	}
+	return "执行 `tongstock position decide` 后在这里展示。"
+}
+
 // sellDecisionCard is one decision of the queue: the action and the stock
 // it names, its numbers in the color of the market (涨红跌绿, ADR-0001),
-// the partitions of its reasoning, and the placeholder of the confirmation
-// the sell path will one day ask for.
+// the partitions of its reasoning, and the confirmation that records the
+// trade when the kernel is there to write it.
 func sellDecisionCard(d SellDecision, refresh func(), svc any) {
 	action := d.Action
 	if d.Inferred {
@@ -595,7 +583,6 @@ func sellDecisionJoinedLine(label string, parts func() []string) {
 	})
 }
 
-
 // todayActionCards offers the one-shot runs of the daily chain on the today
 // page, when the service supports them.
 func todayActionCards(svc DashboardService, refresh func()) {
@@ -625,7 +612,6 @@ func todayActionCards(svc DashboardService, refresh func()) {
 		positionActionCard(posRunner, nil)
 	}
 }
-
 
 // sortedSellDecisions orders decisions by action then priority.
 func sortedSellDecisions(in []SellDecision) []SellDecision {

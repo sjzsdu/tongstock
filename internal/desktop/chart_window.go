@@ -135,13 +135,12 @@ func chartWindowContent(svc ChartService, code *ui.Signal[string]) {
 			})
 			klineToolbar(zoom)
 			ui.Errored(func(err error, reset func()) {
-				ui.Text("读取 K 线失败：" + err.Error()).Style(shellErrorText)
-				ui.Button("重试").OnClick(reset)
+				ErrorState(err, reset)
 				klineInfoBar(bars.Peek, zoom, period)
 				klineChart(func() KlineSeries { return bars.Peek() }, zoomNow, chartWindowHeight, true)
 			}, func() {
 				ui.Loading(func() {
-					ui.Text(func() string { return "正在读取" + periodLabel(period.Peek()) + "…" }).Style(shellMutedText)
+					LoadingRows(3)
 				}, func() {
 					klineInfoBar(bars.Get, zoom, period)
 					klineSeriesChart(bars, zoomNow, chartWindowHeight, true)

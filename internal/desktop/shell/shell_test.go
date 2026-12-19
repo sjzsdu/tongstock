@@ -34,7 +34,7 @@ func settle(tt *ui.Tester) {
 	}
 }
 
-func TestSidebarHasFourGroupsAndNineEntries(t *testing.T) {
+func TestSidebarHasFourGroupsAndSixteenEntries(t *testing.T) {
 	want := []struct {
 		group, path, title string
 	}{
@@ -419,8 +419,8 @@ func TestReduceMotionMakesThePagesReplaceEachOtherAtOnce(t *testing.T) {
 }
 
 func TestCmdOrCtrlKOpensThePalette(t *testing.T) {
-	old := paletteOpener
-	defer func() { paletteOpener = old }()
+	old := paletteOpenerFn()
+	defer SetPaletteOpener(old)
 	calls := 0
 	SetPaletteOpener(func(query string) {
 		calls++
@@ -441,8 +441,8 @@ func TestCmdOrCtrlKOpensThePalette(t *testing.T) {
 }
 
 func TestRouteChangesAreRecordedAsRecentVisits(t *testing.T) {
-	old := recentRecorder
-	defer func() { recentRecorder = old }()
+	old := recentRecorderFn()
+	defer SetRecentRecorder(old)
 	var visits []string
 	SetRecentRecorder(func(route, code string) { visits = append(visits, route+":"+code) })
 
@@ -463,8 +463,8 @@ func TestRouteChangesAreRecordedAsRecentVisits(t *testing.T) {
 }
 
 func TestTopBarButtonOpensThePalette(t *testing.T) {
-	old := paletteOpener
-	defer func() { paletteOpener = old }()
+	old := paletteOpenerFn()
+	defer SetPaletteOpener(old)
 	calls := 0
 	SetPaletteOpener(func(string) { calls++ })
 

@@ -101,10 +101,14 @@ func sampleToday() *dashboard.Today {
 	}
 }
 
+// bindFacadeOnce binds the facade once for the whole run: MyGo binds a
+// service by its name and refuses a second binding of the same name.
+var bindFacadeOnce sync.Once
+
 // Verify the read-only facade contract can be bound without MyGo rejecting
 // any of its method types (it panics at startup otherwise).
 func TestBoundFacadeIsBindable(t *testing.T) {
-	mygo.Bind(&BoundFacade{})
+	bindFacadeOnce.Do(func() { mygo.Bind(&BoundFacade{}) })
 }
 
 type fakePages struct {

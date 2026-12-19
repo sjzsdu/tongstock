@@ -53,7 +53,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 		service, ok := svc.(ResearchService)
 		if !ok {
 			ui.Column().Style(shellPageStyle).Children(func() {
-				pageHead("AI 研究工作台", nil)
+				PageHeader("AI 研究工作台", nil)
 				noteCard("研究工作台不可用：当前服务没有提供研究能力。")
 			})
 			return
@@ -209,7 +209,9 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 		}
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			pageHead("AI 研究工作台", refresh)
+			PageHeader("AI 研究工作台", nil, func() {
+				ui.Button("刷新").OnClick(refresh)
+			})
 
 			if !cfg.Available {
 				configGateCard(cfg, openSettings)
@@ -231,6 +233,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 				ui.Column().Style(style.Of(
 					style.Width(300),
 					style.Height(style.Fill),
+					style.MinWidth(0),
 					style.MinHeight(0),
 					style.Gap(8),
 				)).Children(func() {
@@ -241,17 +244,16 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 					})
 					ui.Column().Style(style.Of(shellCardStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 						ui.Errored(func(err error, reset func()) {
-							ui.Text("研究历史读取失败：" + err.Error()).Style(shellErrorText)
-							ui.Button("重试").OnClick(reset)
+							ErrorState(err, reset)
 						}, func() {
 							ui.Loading(func() {
-								ui.Text("正在读取研究历史…").Style(shellMutedText)
+								LoadingRows(3)
 							}, func() {
 								history := ui.NewAsync(func() int { return historyRev.Get() }, func(ctx context.Context, _ int) ([]ResearchSummary, error) {
 									return service.ListResearch(ctx)
 								})
 								ui.Show(func() bool { return len(history.Get()) == 0 }, func() {
-									ui.Text("还没有研究记录。填写右侧表单发起第一次研究。").Style(shellMutedText)
+									EmptyState("还没有研究记录", "填写右侧表单发起第一次研究。", nil)
 								})
 								ui.Show(func() bool { return len(history.Get()) > 0 }, func() {
 									ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.Gap(4))).Children(func() {
@@ -296,21 +298,21 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 				ui.Column().Style(style.Of(
 					style.Grow(1),
 					style.Width(style.Fill),
+					style.MinWidth(0),
 					style.MinHeight(0),
 					style.Gap(12),
 				)).Children(func() {
 					ui.Show(func() bool { return selected.Get() != "" }, func() {
 						ui.Errored(func(err error, reset func()) {
 							ui.Column().Style(shellCardStyle).Children(func() {
-								ui.Text("研究结果读取失败：" + err.Error()).Style(shellErrorText)
+								ErrorState(err, reset)
 								ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(func() {
-									ui.Button("重试").OnClick(reset)
 									ui.Button("返回新建").OnClick(newResearch)
 								})
 							})
 						}, func() {
 							ui.Loading(func() {
-								ui.Text("正在读取研究结果…").Style(shellMutedText)
+								LoadingRows(3)
 							}, func() {
 								type detailKey struct {
 									ID  string
@@ -622,7 +624,7 @@ func researchMetaRow(label, value string) {
 	}
 	ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
 		ui.Text(label).Style(style.Of(style.Width(84), style.FontSize(shell.FontMuted), style.TextColor(shell.TextMuted)))
-		ui.Text(value).Style(style.Of(style.FontSize(shell.FontBody), style.TextColor(shell.Text), style.SingleLine(true))).Tooltip(value)
+		ui.Text(value).Style(style.Of(style.FontSize(shell.FontBody), style.TextColor(shell.Text), style.MinWidth(0), style.SingleLine(true))).Tooltip(value)
 	})
 }
 

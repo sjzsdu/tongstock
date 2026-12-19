@@ -10,6 +10,7 @@ import (
 
 	"github.com/sjzsdu/tongstock/internal/adapter/automationrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/marketsnapshotrepo"
+	"github.com/sjzsdu/tongstock/internal/automation"
 	"github.com/sjzsdu/tongstock/internal/core"
 	"github.com/sjzsdu/tongstock/internal/marketsnapshot"
 	"github.com/sjzsdu/tongstock/internal/methodregistry"
@@ -36,8 +37,12 @@ func (f *Facade) RunAutomation(ctx context.Context) (ActionResult, error) {
 	if err != nil {
 		return ActionResult{}, err
 	}
-	job, err := f.background.Automation.Run(ctx, id)
-	if err != nil {
+	var job *automation.Job
+	if err := f.withWriteLock(ctx, func() error {
+		var inner error
+		job, inner = f.background.Automation.Run(ctx, id)
+		return inner
+	}); err != nil {
 		return ActionResult{}, fmt.Errorf("运行每日闭环失败: %w", err)
 	}
 	return ActionResult{
@@ -58,7 +63,9 @@ func (f *Facade) UnlockAutomation(ctx context.Context, snapshotID string) (Actio
 	if err != nil {
 		return ActionResult{}, err
 	}
-	unlocked, err := repo.Unlock(ctx, snapshotID)
+	unlocked, err := withWriteLockResult(f, ctx, func(ctx context.Context) (bool, error) {
+		return repo.Unlock(ctx, snapshotID)
+	})
 	if err != nil {
 		return ActionResult{}, fmt.Errorf("解锁失败: %w", err)
 	}

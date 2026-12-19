@@ -24,6 +24,21 @@ import (
 	"github.com/sjzsdu/tongstock/internal/methodresearch"
 )
 
+// lockedResearchRepo saves the research result under the same exclusive
+// lock as the CLI writers, so that a research run never collides with a
+// write of the CLI.
+type lockedResearchRepo struct {
+	inner  methodresearch.Repository
+	facade *Facade
+}
+
+// Save writes the result under the write lock.
+func (r lockedResearchRepo) Save(ctx context.Context, result *methodresearch.ResearchResult) error {
+	return r.facade.withWriteLock(ctx, func() error {
+		return r.inner.Save(ctx, result)
+	})
+}
+
 const (
 	// researchTaskName is the TaskRunner key of the one research run, so
 	// that a cancel can reach it.
@@ -307,7 +322,7 @@ func (f *Facade) runResearch(ctx context.Context, in ResearchInput, cfg Research
 		fail(err)
 		return
 	}
-	researcher, err := methodresearch.New(provider, repo)
+	researcher, err := methodresearch.New(provider, lockedResearchRepo{inner: repo, facade: f})
 	if err != nil {
 		fail(err)
 		return

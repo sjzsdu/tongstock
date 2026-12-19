@@ -170,7 +170,14 @@ func (f *Facade) FetchNews(ctx context.Context) (ActionResult, error) {
 	if err != nil {
 		return ActionResult{}, err
 	}
-	n, degraded := svc.GlobalSync(ctx)
+	var n int
+	var degraded []newsfeed.SourceDegradation
+	if err := f.withWriteLock(ctx, func() error {
+		n, degraded = svc.GlobalSync(ctx)
+		return nil
+	}); err != nil {
+		return ActionResult{}, fmt.Errorf("抓取资讯失败: %w", err)
+	}
 	detail := ""
 	if len(degraded) > 0 {
 		parts := make([]string, 0, len(degraded))
@@ -193,8 +200,12 @@ func (f *Facade) ReindexNews(ctx context.Context) (ActionResult, error) {
 	if err != nil {
 		return ActionResult{}, err
 	}
-	changed, pruned, err := svc.RebuildRefs(ctx)
-	if err != nil {
+	var changed, pruned int
+	if err := f.withWriteLock(ctx, func() error {
+		var inner error
+		changed, pruned, inner = svc.RebuildRefs(ctx)
+		return inner
+	}); err != nil {
 		return ActionResult{}, fmt.Errorf("重建关联失败: %w", err)
 	}
 	return ActionResult{

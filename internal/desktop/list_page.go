@@ -43,6 +43,7 @@ func ListPage(svc ListPageService, pageID string, navigate func(string)) shell.P
 			PageHeader(pageTitle(pageID), func() string { return meta.Get() }, func() {
 				ui.Button("刷新").OnClick(refresh)
 			})
+			OfflineBanner(svc)
 			ui.Errored(func(err error, reset func()) {
 				ErrorState(err, reset)
 			}, func() {

@@ -64,7 +64,9 @@ func (f *Facade) AddWatchlist(code, name, group, note string) (watchlist.Watchli
 		Code: normalized, Name: strings.TrimSpace(name),
 		Group: strings.TrimSpace(group), Note: strings.TrimSpace(note),
 	}
-	if err := f.watchlist.Upsert(stock); err != nil {
+	if err := f.withWriteLock(context.Background(), func() error {
+		return f.watchlist.Upsert(stock)
+	}); err != nil {
 		return watchlist.WatchlistStock{}, fmt.Errorf("写入自选股失败: %w", err)
 	}
 	return stock, nil
@@ -83,7 +85,9 @@ func (f *Facade) RemoveWatchlist(code string) error {
 	if !exists {
 		return fmt.Errorf("%s 不在自选股中", normalized)
 	}
-	if err := f.watchlist.Delete(normalized); err != nil {
+	if err := f.withWriteLock(context.Background(), func() error {
+		return f.watchlist.Delete(normalized)
+	}); err != nil {
 		return fmt.Errorf("移除自选股失败: %w", err)
 	}
 	return nil
@@ -95,7 +99,9 @@ func (f *Facade) UpdateWatchlistNote(code, note string) error {
 	if err != nil {
 		return err
 	}
-	if err := f.watchlist.UpdateNote(normalized, strings.TrimSpace(note)); err != nil {
+	if err := f.withWriteLock(context.Background(), func() error {
+		return f.watchlist.UpdateNote(normalized, strings.TrimSpace(note))
+	}); err != nil {
 		return fmt.Errorf("更新备注失败: %w", err)
 	}
 	return nil
@@ -110,7 +116,9 @@ func (f *Facade) UpdateWatchlistGroup(code, group string) error {
 	if strings.TrimSpace(group) == "" {
 		return fmt.Errorf("分组不能为空")
 	}
-	if err := f.watchlist.UpdateGroup(normalized, strings.TrimSpace(group)); err != nil {
+	if err := f.withWriteLock(context.Background(), func() error {
+		return f.watchlist.UpdateGroup(normalized, strings.TrimSpace(group))
+	}); err != nil {
 		return fmt.Errorf("更新分组失败: %w", err)
 	}
 	return nil
@@ -146,7 +154,9 @@ func (f *Facade) SavePool(in PoolInput) (stockpool.StockPool, error) {
 	} else if existing, err := f.pools.GetByID(pool.ID); err == nil && existing != nil {
 		pool.CreatedAt = existing.CreatedAt
 	}
-	if err := f.pools.Upsert(pool); err != nil {
+	if err := f.withWriteLock(context.Background(), func() error {
+		return f.pools.Upsert(pool)
+	}); err != nil {
 		return stockpool.StockPool{}, fmt.Errorf("保存股票池失败: %w", err)
 	}
 	return pool, nil
@@ -158,10 +168,28 @@ func (f *Facade) DeletePool(id string) error {
 	if id == "" {
 		return fmt.Errorf("缺少股票池 ID")
 	}
-	if err := f.pools.Delete(id); err != nil {
+	if err := f.withWriteLock(context.Background(), func() error {
+		return f.pools.Delete(id)
+	}); err != nil {
 		return fmt.Errorf("删除股票池失败: %w", err)
 	}
 	return nil
+}
+
+// withWriteLockResult runs fn under the same exclusive lock as
+// withWriteLock and returns what fn returns. It is the form of the lock
+// for the writes that have a result.
+func withWriteLockResult[T any](f *Facade, ctx context.Context, fn func(context.Context) (T, error)) (T, error) {
+	var out T
+	if err := f.withWriteLock(ctx, func() error {
+		var inner error
+		out, inner = fn(ctx)
+		return inner
+	}); err != nil {
+		var zero T
+		return zero, err
+	}
+	return out, nil
 }
 
 // withWriteLock takes the same exclusive lock as the CLI writers for the

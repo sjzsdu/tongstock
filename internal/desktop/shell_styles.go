@@ -12,7 +12,7 @@ var (
 	// shellPageStyle is the column of a page: the content of the window.
 	shellPageStyle = style.Of(
 		style.Width(style.Fill),
-		style.Padding(20),
+		style.Padding(shell.Space20),
 		style.Gap(16),
 	)
 	// shellCardStyle is a card of a page.
@@ -21,7 +21,7 @@ var (
 		style.Background(shell.Surface),
 		style.BorderColor(shell.Border),
 		style.BorderWidth(1),
-		style.Radius(10),
+		style.Radius(shell.Radius10),
 		style.Padding(12),
 		style.Gap(8),
 	)

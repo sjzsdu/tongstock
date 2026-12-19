@@ -125,7 +125,7 @@ func TestTheStockDetailPageShowsAFailedChartWithoutFailingThePage(t *testing.T) 
 	if !tt.HasText("贵州茅台") {
 		t.Fatalf("the page does not show the quote; texts %q", tt.Texts())
 	}
-	if !tt.HasText("日K 读取失败：无网络") {
+	if !tt.HasText("无网络") {
 		t.Fatalf("the page does not say that the chart failed; texts %q", tt.Texts())
 	}
 	if tt.HasText("查询失败") {
@@ -140,7 +140,7 @@ func TestTheStockDetailPageShowsTheErrorStateWhenTheQuoteCannotBeRead(t *testing
 	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("查询失败：内核不可用") {
+	if !tt.HasText("内核不可用") {
 		t.Fatalf("the page shows no error; texts %q", tt.Texts())
 	}
 }

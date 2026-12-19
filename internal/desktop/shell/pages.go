@@ -32,8 +32,6 @@ var (
 
 // The type scale of the pages (desktop-shell spec §4).
 const (
-	// FontPageTitle is the size of the title of a page.
-	FontPageTitle = fontSizeHeading
 	// FontSection is the size of the title of a section of a page.
 	FontSection = fontSizeTitle
 	// FontBody is the size of the text of a page.

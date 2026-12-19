@@ -75,7 +75,29 @@ func StatTile(label, value string, tone func() string) {
 			style.FontSize(shell.FontSizeDisplay),
 			style.FontWeight(style.Bold),
 			style.TextColor(color),
+			// The numbers of a tile keep their place, so that the
+			// tile does not jump when they change.
+			style.Font(monoFont),
 		))
+	})
+}
+
+// offlineReporter is what a service that knows whether the kernel runs
+// on cached data only implements. The facade does.
+type offlineReporter interface {
+	IsOffline() bool
+}
+
+// OfflineBanner tells the user that the page shows cached data only. It
+// says nothing when the kernel is online, so a page may call it without
+// asking.
+func OfflineBanner(svc any) {
+	reporter, ok := svc.(offlineReporter)
+	if !ok || !reporter.IsOffline() {
+		return
+	}
+	StatusBanner("attention", func() string {
+		return "离线模式：仅显示本地缓存，联网后重启可刷新"
 	})
 }
 

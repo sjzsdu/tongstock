@@ -98,7 +98,7 @@ func TestTheChartRouteShowsTheChartPage(t *testing.T) {
 	sh.Navigate(shell.ChartPath("600519"))
 	settle(tt)
 
-	if !tt.HasText("K 线 · 600519") {
+	if !tt.HasText("代码 600519") {
 		t.Fatalf("the page does not show the chart; texts %q", tt.Texts())
 	}
 	if tt.HasText("页面内容尚未接入。") {

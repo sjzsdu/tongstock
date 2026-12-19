@@ -82,19 +82,17 @@ func HoldingsPage(svc HoldingsService) shell.Page {
 		}
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Align(style.Center))).Children(func() {
-				ui.Text("持仓与交易").Style(shellSectionTitle)
-				ui.Spacer()
+			PageHeader("持仓与交易", nil, func() {
 				ui.Button("刷新").OnClick(refresh)
 			})
+			OfflineBanner(svc)
 
 			// holdings table
 			ui.Text("当前持仓").Style(shellSectionTitle)
 			ui.Errored(func(err error, reset func()) {
-				ui.Text("读取持仓失败：" + err.Error()).Style(shellErrorText)
-				ui.Button("重试").OnClick(reset)
+				ErrorState(err, reset)
 			}, func() {
-				ui.Loading(func() { ui.Text("正在读取持仓…").Style(shellMutedText) }, func() {
+				ui.Loading(func() { LoadingRows(3) }, func() {
 					pageTable([]PageColumn{
 						{"code", "代码"}, {"name", "名称"}, {"qty", "数量"},
 						{"cost", "成本"}, {"price", "现价"}, {"pnl", "浮动盈亏"}, {"pct", "盈亏%"},
@@ -157,10 +155,9 @@ func HoldingsPage(svc HoldingsService) shell.Page {
 			// trades table
 			ui.Text("交易流水").Style(shellSectionTitle)
 			ui.Errored(func(err error, reset func()) {
-				ui.Text("读取交易流水失败：" + err.Error()).Style(shellErrorText)
-				ui.Button("重试").OnClick(reset)
+				ErrorState(err, reset)
 			}, func() {
-				ui.Loading(func() { ui.Text("正在读取交易流水…").Style(shellMutedText) }, func() {
+				ui.Loading(func() { LoadingRows(3) }, func() {
 					pageTable([]PageColumn{
 						{"time", "时间"}, {"action", "方向"}, {"code", "代码"}, {"name", "名称"},
 						{"price", "价格"}, {"qty", "数量"}, {"reason", "原因"},

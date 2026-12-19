@@ -51,12 +51,19 @@ func StockDetailPage(svc StockDetailService, navigate func(string), openers ...C
 		actions := newStockHeaderActions(svc, code, navigate, detail, openers...)
 
 		ui.Column().Style(shellPageStyle).Children(func() {
+			PageHeader("个股详情", func() string {
+				d := detail.Peek()
+				if d.Code == "" {
+					return ""
+				}
+				return d.Code + " " + d.Name
+			})
+			OfflineBanner(svc)
 			ui.Errored(func(err error, reset func()) {
-				ui.Text("查询失败：" + err.Error()).Style(shellErrorText)
-				ui.Button("重试").OnClick(reset)
+				ErrorState(err, reset)
 			}, func() {
 				ui.Loading(func() {
-					ui.Text("正在读取个股数据…").Style(shellMutedText)
+					LoadingRows(3)
 				}, func() {
 					stockDetailTabs(data, actions)
 				})
@@ -286,11 +293,10 @@ func stockDailyChart(detail *ui.Async[StockDetail], bars *ui.Async[KlineSeries])
 			return "迷你日 K · 数据日期 " + orDash(d.DataDate) + " · 新鲜度 " + freshnessText(d.Freshness)
 		}).Style(shellMutedText)
 		ui.Errored(func(err error, reset func()) {
-			ui.Text("日K 读取失败：" + err.Error()).Style(shellErrorText)
-			ui.Button("重试").OnClick(reset)
+			ErrorState(err, reset)
 		}, func() {
 			ui.Loading(func() {
-				ui.Text("正在读取日K…").Style(shellMutedText)
+				LoadingRows(2)
 			}, func() {
 				klinePlot(bars, span, 180, false)
 			})

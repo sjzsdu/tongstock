@@ -169,6 +169,7 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 					return "添加自选股"
 				}).OnClick(func() { addOpen.Set(!addOpen.Get()) })
 			})
+			OfflineBanner(svc)
 			ui.Errored(func(err error, reset func()) {
 				ErrorState(err, reset)
 			}, func() {

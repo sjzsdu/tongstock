@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The routes of the shell (desktop-shell flow.md). The nine navigation
+// The routes of the shell (desktop-shell flow.md). The sixteen navigation
 // entries are the sidebar's; /stock/{code} is a route page reached from the
 // search box or from a list row, not an entry of its own.
 const (
@@ -52,7 +52,7 @@ type NavGroup struct {
 
 // navGroups is the sidebar's information architecture (desktop-shell
 // flow.md): the ten functions of the old windows, with 个股详情 left out as
-// it is a route page, reach nine navigation entries.
+// it is a route page, reach sixteen navigation entries.
 var navGroups = []NavGroup{
 	{Title: "决策", Items: []NavItem{
 		{Path: RouteToday, Title: "今日决策", Icon: iconToday},

@@ -96,6 +96,10 @@ var listColumnSpecs = map[string]listColumnSpec{
 	"rsi6":        {width: 70},
 	"price":       {width: 96},
 	"change":      {width: 96},
+	"qty":         {width: 72},
+	"cost":        {width: 96},
+	"pnl":         {width: 96},
+	"pct":         {width: 88},
 	"amount":      {width: 112},
 	"cap":         {width: 112},
 	"industry":    {width: 96},
@@ -150,6 +154,10 @@ var columnSortKinds = map[string]SortKind{
 	"change":    SortNumber,
 	"amount":    SortNumber,
 	"cap":       SortNumber,
+	"qty":       SortNumber,
+	"cost":      SortNumber,
+	"pnl":       SortNumber,
+	"pct":       SortNumber,
 	"mentions":  SortNumber,
 	"hot":       SortNumber,
 	"coverage":  SortNumber,
@@ -587,9 +595,18 @@ func deskCell(r deskRow, col PageColumn, drill string, onActivate func(PageRow))
 	cell.Style(deskCellStyle(col.Key, value))
 }
 
+// directionColumnKeys are the columns whose value says in which direction
+// the market moved: they are written in the colour of the movement.
+var directionColumnKeys = map[string]bool{
+	"change": true,
+	"pnl":    true,
+	"pct":    true,
+}
+
 // deskCellStyle is the style of one cell: the face of the code and the ID
-// columns, and the colour a change is written in — red when it rose,
-// green when it fell, as the Chinese market reads it.
+// columns, the colour a change is written in — red when it rose, green
+// when it fell, as the Chinese market reads it — and the monospaced face
+// of the numbers, which keep their place in a column.
 func deskCellStyle(key, value string) style.Attr {
 	s := style.Of(
 		style.FontSize(shell.FontBody),
@@ -602,10 +619,17 @@ func deskCellStyle(key, value string) style.Attr {
 			style.TextColor(shell.Text),
 			style.Font(monoFont),
 		)
-	case key == "change":
+	case directionColumnKeys[key]:
 		s = style.Of(
 			style.FontSize(shell.FontBody),
 			style.TextColor(deskChangeColor(value)),
+			style.Font(monoFont),
+		)
+	case columnSortKind(key) == SortNumber:
+		s = style.Of(
+			style.FontSize(shell.FontBody),
+			style.TextColor(shell.Text),
+			style.Font(monoFont),
 		)
 	}
 	return s
@@ -632,12 +656,32 @@ func deskBadge(value, status string) {
 }
 
 // deskChangeColor is the colour a change is written in: red when it rose,
-// green when it fell.
+// green when it fell, as the Chinese market reads it. A value that did not
+// move — and a value that is missing — keeps the neutral colour, so that
+// a flat or an unknown price is never read as a rise.
 func deskChangeColor(value string) style.Color {
-	if strings.HasPrefix(strings.TrimSpace(value), "-") {
-		return shell.StatusOK
+	text := strings.TrimSpace(value)
+	if text == "" || text == "—" || text == "-" {
+		return shell.PriceFlat
 	}
-	return shell.StatusBlocked
+	if strings.HasPrefix(text, "-") {
+		return shell.PriceDown
+	}
+	if strings.HasPrefix(text, "+") {
+		return shell.PriceUp
+	}
+	number, err := strconv.ParseFloat(strings.TrimSuffix(text, "%"), 64)
+	if err != nil {
+		return shell.PriceFlat
+	}
+	switch {
+	case number < 0:
+		return shell.PriceDown
+	case number > 0:
+		return shell.PriceUp
+	default:
+		return shell.PriceFlat
+	}
 }
 
 // pageTable renders a table from a read model the page already holds. It is

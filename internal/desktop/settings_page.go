@@ -112,6 +112,7 @@ func SettingsPage(svc SettingsService) shell.Page {
 				ui.Button("检查配置").Disabled(func() bool { return saving.Get() }).OnClick(check)
 				ui.PrimaryButton("保存配置").Disabled(func() bool { return saving.Get() }).OnClick(save)
 			})
+			OfflineBanner(svc)
 			SectionCard("Agent", "密钥不写进配置：这里只填环境变量名，密钥由系统环境提供。", func() {
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Align(style.Center))).Children(func() {
 					ui.Switch(enabled, "启用 Agent")

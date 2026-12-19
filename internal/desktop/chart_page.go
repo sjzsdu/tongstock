@@ -96,7 +96,13 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 		}
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			ui.Text(func() string { return "K 线 · " + code }).Style(shellSectionTitle)
+			PageHeader("K 线与指标", func() string {
+				if code == "" {
+					return "输入一个六位代码查看 K 线"
+				}
+				return "代码 " + code
+			})
+			OfflineBanner(svc)
 			ui.Row().Style(style.Of(
 				style.Width(style.Fill),
 				style.Gap(8),
@@ -113,21 +119,20 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 				ui.Text(func() string { return hint.Get() }).Style(shellMutedText)
 			})
 			if code == "" {
-				ui.Text("输入代码查看 K 线。").Style(shellMutedText)
+				EmptyState("输入代码查看 K 线", "在上面的输入框里填一个六位代码，图表会画出它的 K 线与指标。", nil)
 				return
 			}
 			ui.Column().Style(shellCardStyle).Children(func() {
 				klineToolbar(zoom)
 				ui.Errored(func(err error, reset func()) {
-					ui.Text("读取 K 线失败：" + err.Error()).Style(shellErrorText)
-					ui.Button("重试").OnClick(reset)
+					ErrorState(err, reset)
 					// The bars the last read gave stay drawn: only the
 					// read failed, so the chart draws them with Peek.
 					klineInfoBar(bars.Peek, zoom, period)
 					klineChart(func() KlineSeries { return bars.Peek() }, zoomNow, 360, true)
 				}, func() {
 					ui.Loading(func() {
-						ui.Text(func() string { return "正在读取" + periodLabel(period.Peek()) + "…" }).Style(shellMutedText)
+						LoadingRows(3)
 					}, func() {
 						klineInfoBar(bars.Get, zoom, period)
 						klineSeriesChart(bars, zoomNow, 360, true)

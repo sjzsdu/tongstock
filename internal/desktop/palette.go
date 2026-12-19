@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -39,9 +40,34 @@ type commandPalette struct {
 	selected *ui.Signal[int]
 	stocks   *ui.Async[[]shell.StockResult]
 	timer    *time.Timer
+	// ctx is the window the palette belongs to. MyGo's signals are not
+	// safe to write from another goroutine, so what the palette writes
+	// from outside the window's thread is posted to it.
+	ctx *ui.Context
 }
 
-var activePalette *commandPalette
+var (
+	// activePalette is the palette of the window that is open. It is
+	// written where the window is built and read from wherever the
+	// palette is opened, so it is kept under a lock.
+	activePaletteMu sync.RWMutex
+	activePalette   *commandPalette
+)
+
+// setActivePalette makes p the palette the shell opens.
+func setActivePalette(p *commandPalette) {
+	activePaletteMu.Lock()
+	activePalette = p
+	activePaletteMu.Unlock()
+}
+
+// activePaletteInstance returns the palette the shell opens, nil when no
+// window has built one yet.
+func activePaletteInstance() *commandPalette {
+	activePaletteMu.RLock()
+	defer activePaletteMu.RUnlock()
+	return activePalette
+}
 
 func init() {
 	shell.SetPaletteBuilder(buildCommandPalette)
@@ -50,8 +76,8 @@ func init() {
 
 // openCommandPalette opens the active dialog with query prefilled.
 func openCommandPalette(query string) {
-	if activePalette != nil {
-		activePalette.openWith(query)
+	if p := activePaletteInstance(); p != nil {
+		p.openWith(query)
 	}
 }
 
@@ -62,6 +88,7 @@ func buildCommandPalette() {
 		query:    ui.NewSignal(""),
 		deferred: ui.NewSignal(""),
 		selected: ui.NewSignal(0),
+		ctx:      currentContext(),
 	}
 	p.stocks = ui.NewAsync(func() string { return p.deferred.Get() }, func(ctx context.Context, query string) ([]shell.StockResult, error) {
 		searcher := shell.ActiveStockSearcher()
@@ -70,7 +97,7 @@ func buildCommandPalette() {
 		}
 		return searcher.SearchStocks(ctx, query)
 	})
-	activePalette = p
+	setActivePalette(p)
 
 	ui.Dialog(p.open, func(panel ui.Element) {
 		panel.Style(style.Of(
@@ -123,15 +150,31 @@ func buildCommandPalette() {
 
 // openWith opens the dialog with query prefilled. A prefilled query from a
 // shortcut or a search box does not need the typing debounce.
+//
+// The signals are written on the window's thread: the search that opens
+// the palette may run off it, and MyGo's signals are not safe to write
+// from another goroutine.
 func (p *commandPalette) openWith(query string) {
-	if p.timer != nil {
-		p.timer.Stop()
-	}
 	q := strings.TrimSpace(query)
-	p.query.Set(q)
-	p.deferred.Set(q)
-	p.selected.Set(0)
-	p.open.Set(true)
+	p.onWindow(func() {
+		if p.timer != nil {
+			p.timer.Stop()
+		}
+		p.query.Set(q)
+		p.deferred.Set(q)
+		p.selected.Set(0)
+		p.open.Set(true)
+	})
+}
+
+// onWindow runs fn on the window's thread, where MyGo's signals may be
+// written. Without a window, fn runs where it is called.
+func (p *commandPalette) onWindow(fn func()) {
+	if p.ctx == nil {
+		fn()
+		return
+	}
+	p.ctx.Post(fn)
 }
 
 // scheduleSearch starts the 150ms debounce for typed input.
@@ -141,10 +184,12 @@ func (p *commandPalette) scheduleSearch() {
 		p.timer.Stop()
 	}
 	if q == "" {
-		p.deferred.Set("")
+		p.onWindow(func() { p.deferred.Set("") })
 		return
 	}
-	p.timer = time.AfterFunc(paletteDebounce, func() { p.deferred.Set(q) })
+	p.timer = time.AfterFunc(paletteDebounce, func() {
+		p.onWindow(func() { p.deferred.Set(q) })
+	})
 }
 
 // paletteKey moves the selection and opens the chosen row.

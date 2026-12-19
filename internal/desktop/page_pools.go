@@ -26,7 +26,7 @@ func (f *Facade) blocksPage() (PageData, error) {
 	}
 	p.DataDate = dataDate
 	if len(p.Rows) == 0 {
-		p.Note = "还没有自定义股票池。板块浏览能力暂未迁移到原生 UI（见验收清单）。"
+		p.Note = "还没有自定义股票池。板块与成分股在「板块」页面查看。"
 	}
 	return p, nil
 }

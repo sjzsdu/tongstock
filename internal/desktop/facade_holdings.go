@@ -12,12 +12,12 @@ import (
 
 // TradeInput is what the holdings page submits for one trade.
 type TradeInput struct {
-	Code     string `json:"code"`
-	Name     string `json:"name"`
-	Action   string `json:"action"`
+	Code     string  `json:"code"`
+	Name     string  `json:"name"`
+	Action   string  `json:"action"`
 	Price    float64 `json:"price"`
 	Quantity int     `json:"quantity"`
-	Reason   string `json:"reason"`
+	Reason   string  `json:"reason"`
 }
 
 // Holding is one open position aggregated from the trade ledger.

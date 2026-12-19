@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"sync"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -26,11 +27,59 @@ type StockSearcher interface {
 // calls them through these hooks so it never has to import the desktop
 // package, which imports the shell.
 var (
-	activeShell    *Shell
+	// activeShell is the shell the package-level helpers act on. It is
+	// read from the goroutines that fetch data as well, so it is kept
+	// under a lock.
+	activeShellMu sync.RWMutex
+	activeShell   *Shell
+
+	// hooksMu keeps the three hooks below, which the desktop sets once
+	// and the shell reads from its own thread and from the goroutines
+	// that fetch data.
+	hooksMu        sync.RWMutex
 	paletteBuilder func()
 	paletteOpener  func(string)
 	recentRecorder func(route, code string)
 )
+
+// setActiveShell makes s the shell the package-level helpers act on.
+func setActiveShell(s *Shell) {
+	activeShellMu.Lock()
+	activeShell = s
+	activeShellMu.Unlock()
+}
+
+// activeShellInstance returns the shell the package-level helpers act on,
+// nil when there is none yet.
+func activeShellInstance() *Shell {
+	activeShellMu.RLock()
+	defer activeShellMu.RUnlock()
+	return activeShell
+}
+
+// paletteBuilderFn returns the builder of the command palette, nil when
+// the desktop has none.
+func paletteBuilderFn() func() {
+	hooksMu.RLock()
+	defer hooksMu.RUnlock()
+	return paletteBuilder
+}
+
+// paletteOpenerFn returns the opener of the command palette, nil when the
+// desktop has none.
+func paletteOpenerFn() func(string) {
+	hooksMu.RLock()
+	defer hooksMu.RUnlock()
+	return paletteOpener
+}
+
+// recentRecorderFn returns the recorder of the recent visits, nil when
+// the desktop has none.
+func recentRecorderFn() func(route, code string) {
+	hooksMu.RLock()
+	defer hooksMu.RUnlock()
+	return recentRecorder
+}
 
 // Page is the content of a route. The shell calls it when the route shows,
 // with the code of a stock or K-line route and "" for the others.
@@ -97,7 +146,7 @@ func New(opts Options) *Shell {
 		navElements:   map[string]ui.Element{},
 		stockSearcher: stockSearcher,
 	}
-	activeShell = s
+	setActiveShell(s)
 	return s
 }
 
@@ -118,53 +167,73 @@ func (s *Shell) OnSearch(fn func(code string)) { s.onSearch = fn }
 
 // SetPaletteBuilder lets the desktop build the command-palette dialog in
 // the shell's view. Dialogs must be made while the view is being built.
-func SetPaletteBuilder(fn func()) { paletteBuilder = fn }
+func SetPaletteBuilder(fn func()) {
+	hooksMu.Lock()
+	paletteBuilder = fn
+	hooksMu.Unlock()
+}
 
 // SetPaletteOpener lets the desktop open its palette from the shell's
 // shortcut, top bar button and app menu.
-func SetPaletteOpener(fn func(string)) { paletteOpener = fn }
+func SetPaletteOpener(fn func(string)) {
+	hooksMu.Lock()
+	paletteOpener = fn
+	hooksMu.Unlock()
+}
 
 // SetRecentRecorder lets the desktop persist the routes the shell shows.
-func SetRecentRecorder(fn func(route, code string)) { recentRecorder = fn }
+func SetRecentRecorder(fn func(route, code string)) {
+	hooksMu.Lock()
+	recentRecorder = fn
+	hooksMu.Unlock()
+}
 
 // OpenPalette opens the command palette, prefilled with query.
 func (s *Shell) OpenPalette(query string) {
-	activeShell = s
-	if paletteOpener != nil {
-		paletteOpener(query)
+	setActiveShell(s)
+	if opener := paletteOpenerFn(); opener != nil {
+		opener(query)
 	}
 }
 
 // OpenPalette opens the command palette of the active shell.
 func OpenPalette(query string) {
-	if activeShell != nil {
-		activeShell.OpenPalette(query)
+	if s := activeShellInstance(); s != nil {
+		s.OpenPalette(query)
+		return
+	}
+	// No shell yet: the desktop's palette is opened anyway, so that a
+	// search that finds several stocks can offer the list of them.
+	if opener := paletteOpenerFn(); opener != nil {
+		opener(query)
 	}
 }
 
 // ActiveStockSearcher returns the local search of the active shell's
 // backend, nil when the backend has none.
 func ActiveStockSearcher() StockSearcher {
-	if activeShell == nil {
+	s := activeShellInstance()
+	if s == nil {
 		return nil
 	}
-	return activeShell.stockSearcher
+	return s.stockSearcher
 }
 
 // NavigateActive takes the active shell to path. The palette uses it to
 // open a stock or a route after a result is chosen.
 func NavigateActive(path string) {
-	if activeShell != nil {
-		activeShell.Navigate(path)
+	if s := activeShellInstance(); s != nil {
+		s.Navigate(path)
 	}
 }
 
 // ActivePath is the route the active shell shows.
 func ActivePath() string {
-	if activeShell == nil {
+	s := activeShellInstance()
+	if s == nil {
 		return ""
 	}
-	return activeShell.Router().Path()
+	return s.Router().Path()
 }
 
 // Router returns the shell's router, so that the entrypoint can go to a
@@ -222,8 +291,8 @@ func (s *Shell) build() {
 			s.contentArea()
 		})
 	})
-	if paletteBuilder != nil {
-		paletteBuilder()
+	if builder := paletteBuilderFn(); builder != nil {
+		builder()
 	}
 }
 
@@ -319,8 +388,8 @@ func (s *Shell) show(r *ui.Route, path, code string) {
 	visitKey := path + "\x00" + code
 	if s.lastVisitKey != visitKey {
 		s.lastVisitKey = visitKey
-		if recentRecorder != nil {
-			recentRecorder(path, code)
+		if recorder := recentRecorderFn(); recorder != nil {
+			recorder(path, code)
 		}
 	}
 	page, ok := s.pages[path]
@@ -335,7 +404,7 @@ func (s *Shell) show(r *ui.Route, path, code string) {
 func (s *Shell) placeholder(title, path string) {
 	ui.Column().Style(style.Of(
 		style.Width(style.Fill),
-		style.Padding(20),
+		style.Padding(Space20),
 		style.Gap(12),
 	)).Children(func() {
 		ui.Column().Style(style.Of(
@@ -343,8 +412,8 @@ func (s *Shell) placeholder(title, path string) {
 			style.Background(colorSurface),
 			style.BorderColor(colorBorder),
 			style.BorderWidth(1),
-			style.Radius(10),
-			style.Padding(20),
+			style.Radius(Radius10),
+			style.Padding(Space20),
 			style.Gap(8),
 		)).Children(func() {
 			ui.Text(title).Style(style.Of(

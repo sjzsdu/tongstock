@@ -80,7 +80,7 @@ func stockCompanyPanel(data *stockTabData) {
 				ui.Text("F10 栏目").Style(shellSectionTitle)
 				ui.TextInput(data.sources.companySearch).Placeholder("搜索栏目").Label("搜索栏目")
 				ui.Show(func() bool { return data.company.Get().CatalogError != "" }, func() {
-					ui.Text(func() string { return data.company.Get().CatalogError }).Style(shellErrorText)
+					StatusBanner("blocked", func() string { return data.company.Get().CatalogError })
 				})
 				ui.Show(func() bool {
 					v := data.company.Get()
@@ -113,22 +113,22 @@ func stockCompanyPanel(data *stockTabData) {
 				})
 			})
 			ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0), shellCardStyle)).Children(func() {
-					ui.Row().Style(style.Of(style.Width(style.Fill), style.Align(style.Center), style.Gap(8))).Children(func() {
-						ui.Text(func() string {
-							block := data.company.Get().Block
-							if block == "" {
-								return "公司资料"
-							}
-							return block
-						}).Style(shellSectionTitle)
-						ui.Show(func() bool { return strings.TrimSpace(data.company.Get().Content) != "" }, func() {
+				ui.Row().Style(style.Of(style.Width(style.Fill), style.Align(style.Center), style.Gap(8))).Children(func() {
+					ui.Text(func() string {
+						block := data.company.Get().Block
+						if block == "" {
+							return "公司资料"
+						}
+						return block
+					}).Style(shellSectionTitle)
+					ui.Show(func() bool { return strings.TrimSpace(data.company.Get().Content) != "" }, func() {
 						ui.Button("复制全文").OnClick(func() {
 							ui.Current().Clipboard().SetText(data.company.Peek().Content)
 						})
 					})
 				})
 				ui.Show(func() bool { return data.company.Get().ContentError != "" }, func() {
-					ui.Text(func() string { return data.company.Get().ContentError }).Style(shellErrorText)
+					StatusBanner("blocked", func() string { return data.company.Get().ContentError })
 				})
 				ui.Show(func() bool { return data.company.Get().Block == "" }, func() {
 					noteCard("点一个栏目查看公司资料。")

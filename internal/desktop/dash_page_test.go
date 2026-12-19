@@ -60,6 +60,9 @@ func fullyMountedShell(t *testing.T) (*shell.Shell, *ui.Tester) {
 	MountDashboardPages(sh, svc, &fakeSync{})
 	MountResearchPages(sh, svc)
 	MountHoldingsPages(sh, svc)
+	// The configuration page is editable, as cmd/tongstock-desktop
+	// registers it after the dashboard pages.
+	sh.Register(shell.RouteSettings, SettingsPage(&fakeSettings{view: sampleSettingsView()}))
 	tt := ui.NewTester(sh.View(), 1280, 800)
 	settle(tt)
 	return sh, tt

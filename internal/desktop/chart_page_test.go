@@ -49,7 +49,7 @@ func TestTheChartPageWithoutACodeAsksForOne(t *testing.T) {
 	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), ""), 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("输入代码查看 K 线。") {
+	if !tt.HasText("输入代码查看 K 线") {
 		t.Fatalf("the page does not ask for a code; texts %q", tt.Texts())
 	}
 }
@@ -80,8 +80,11 @@ func TestTheChartPageShowsTheErrorStateWhenTheBarsCannotBeRead(t *testing.T) {
 	tt := ui.NewTester(chartView(ChartPage(stock, &fakeOpener{}, nil), "600519"), 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("读取 K 线失败：无网络") {
+	if !tt.HasText("无网络") {
 		t.Fatalf("the page shows no error; texts %q", tt.Texts())
+	}
+	if !tt.HasText("重试") {
+		t.Fatalf("the page offers no retry; texts %q", tt.Texts())
 	}
 }
 

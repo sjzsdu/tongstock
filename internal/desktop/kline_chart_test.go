@@ -288,7 +288,7 @@ func TestTheChartKeepsItsBarsWhenAnotherPeriodCannotBeRead(t *testing.T) {
 	}
 	settle(tt)
 
-	if !tt.HasText("读取 K 线失败：无网络") {
+	if !tt.HasText("无网络") {
 		t.Errorf("失败没有说出来；texts %q", tt.Texts())
 	}
 	if !tt.HasText("重试") {

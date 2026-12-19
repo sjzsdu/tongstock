@@ -49,10 +49,9 @@ func stockFinanceSummary(data *stockTabData) {
 			ui.Text(func() string { return financeSourceLine(data.finance.Get()) }).Style(shellMutedText)
 		})
 		ui.Errored(func(err error, reset func()) {
-			ui.Text(err.Error()).Style(shellErrorText)
-			ui.Button("重试").OnClick(reset)
+			ErrorState(err, reset)
 		}, func() {
-			ui.Loading(func() { ui.Text("正在读取财务数据…").Style(shellMutedText) }, func() {
+			ui.Loading(func() { LoadingRows(2) }, func() {
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
 					ui.For(func() []financeStat { return keyFinanceStats(data.finance.Get()) },
 						func(stat financeStat) string { return stat.label },
@@ -67,10 +66,9 @@ func stockFinanceSummary(data *stockTabData) {
 func stockFinancePanel(data *stockTabData) {
 	tabColumn(func() {
 		ui.Errored(func(err error, reset func()) {
-			ui.Text(err.Error()).Style(shellErrorText)
-			ui.Button("重试").OnClick(reset)
+			ErrorState(err, reset)
 		}, func() {
-			ui.Loading(func() { ui.Text("正在读取财务数据…").Style(shellMutedText) }, func() {
+			ui.Loading(func() { LoadingRows(2) }, func() {
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Align(style.Center), style.Gap(8))).Children(func() {
 					ui.Text("财务摘要").Style(shellSectionTitle)
 					ui.Spacer()

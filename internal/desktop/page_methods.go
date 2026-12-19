@@ -55,7 +55,7 @@ func (f *Facade) methodsPage(ctx context.Context) (PageData, error) {
 	}
 	p.DataDate = dataDate
 	if len(p.Rows) == 0 {
-		p.Note = "还没有选股方法。方法由自动研究/挖掘生成后在列表中展示。"
+		p.Note = "还没有选股方法。在「我的选股方法」页载入内置方法，或由自动研究/挖掘生成后在这里展示。"
 	}
 	return p, nil
 }

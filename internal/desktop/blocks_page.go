@@ -111,6 +111,7 @@ func BlocksPage(svc BlockService) shell.Page {
 				})
 				ui.Button("刷新").OnClick(refresh)
 			})
+			OfflineBanner(svc)
 			SectionCard("板块文件与查询", "板块文件决定分类口径；成分查询支持模糊名称。", func() {
 				ui.Tabs(fileIndex, fileLabels...)
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
