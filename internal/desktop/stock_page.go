@@ -8,29 +8,47 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
+	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
 // StockDetailService is what the detail page of a stock reads: its quote
-// and the availability of its finance snapshot, and the daily bars of its
-// chart.
+// and the daily bars of its chart.
 type StockDetailService interface {
 	StockDetail(ctx context.Context, code string) (StockDetail, error)
 	DailyKlines(ctx context.Context, code string) (KlineSeries, error)
 }
 
-// StockDetailPage mounts the detail page of one stock in the shell: its
-// quote, the daily chart, what the finance snapshot holds and the note of
-// the decision (desktop-shell spec §3). A sub-read that fails is said in
-// its own line, in red: the page around it still shows.
-func StockDetailPage(svc StockDetailService, navigate func(string)) shell.Page {
+// stockQuoteService is the finance-free quote read the detail page prefers.
+// A Facade implements it; older fakes keep working through StockDetail.
+type stockQuoteService interface {
+	StockQuote(ctx context.Context, code string) (StockDetail, error)
+}
+
+type stockWatchlistAdder interface {
+	AddWatchlist(code, name, group, note string) (watchlist.WatchlistStock, error)
+}
+
+// StockDetailPage mounts the detail page of one stock in the shell. Every
+// data source is created once for the page: the tabs share them, a tab that
+// was never opened has not asked the service for anything, and the refresh
+// button only reloads the source of the tab that is showing.
+func StockDetailPage(svc StockDetailService, navigate func(string), openers ...ChartWindowOpener) shell.Page {
 	return func(code string) {
 		code = strings.TrimSpace(code)
+		detailFetch := svc.StockDetail
+		if quote, ok := svc.(stockQuoteService); ok {
+			detailFetch = quote.StockQuote
+		}
 		detail := ui.NewAsync(func() string { return code }, func(ctx context.Context, c string) (StockDetail, error) {
-			return svc.StockDetail(ctx, c)
+			return detailFetch(ctx, c)
 		})
 		bars := ui.NewAsync(func() string { return code }, func(ctx context.Context, c string) (KlineSeries, error) {
 			return svc.DailyKlines(ctx, c)
 		})
+		sources := newStockTabSources(code)
+		extra, _ := svc.(StockExtraService)
+		data := newStockTabData(extra, sources, detail, bars)
+		actions := newStockHeaderActions(svc, code, navigate, detail, openers...)
 
 		ui.Column().Style(shellPageStyle).Children(func() {
 			ui.Errored(func(err error, reset func()) {
@@ -40,17 +58,69 @@ func StockDetailPage(svc StockDetailService, navigate func(string)) shell.Page {
 				ui.Loading(func() {
 					ui.Text("正在读取个股数据…").Style(shellMutedText)
 				}, func() {
-					stockDetailTabs(svc, code, detail, bars, navigate)
+					stockDetailTabs(data, actions)
 				})
 			})
 		})
 	}
 }
 
+// stockHeaderActions are the four things the quote header can do. They are
+// built once with the page so that a narrow window moves the same buttons
+// under the quote instead of making a second set.
+type stockHeaderActions struct {
+	svc       StockDetailService
+	code      string
+	navigate  func(string)
+	detail    *ui.Async[StockDetail]
+	opener    ChartWindowOpener
+	watchlist stockWatchlistAdder
+	added     *ui.Signal[string]
+}
+
+func newStockHeaderActions(svc StockDetailService, code string, navigate func(string), detail *ui.Async[StockDetail], openers ...ChartWindowOpener) stockHeaderActions {
+	var opener ChartWindowOpener
+	if len(openers) > 0 {
+		opener = openers[0]
+	}
+	adder, _ := svc.(stockWatchlistAdder)
+	return stockHeaderActions{
+		svc: svc, code: code, navigate: navigate, detail: detail,
+		opener: opener, watchlist: adder, added: ui.NewSignal(""),
+	}
+}
+
+func (a stockHeaderActions) render() {
+	ui.Row().Style(style.Of(
+		style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center),
+	)).Children(func() {
+		if a.navigate != nil {
+			ui.Button("查看 K 线").OnClick(func() { a.navigate(shell.ChartPath(a.code)) })
+		}
+		if a.opener != nil {
+			ui.Button("独立窗口").OnClick(func() { a.opener.OpenChart(a.code) })
+		}
+		if a.watchlist != nil {
+			ui.Button("加自选").OnClick(func() {
+				name := a.detail.Peek().Name
+				if _, err := a.watchlist.AddWatchlist(a.code, name, "default", ""); err != nil {
+					a.added.Set("加自选失败：" + err.Error())
+					return
+				}
+				a.added.Set("已加入自选")
+			})
+		}
+		ui.Button("复制代码").OnClick(func() { ui.Current().Clipboard().SetText(a.code) })
+	})
+	ui.Show(func() bool { return a.added.Get() != "" }, func() {
+		ui.Text(func() string { return a.added.Get() }).Style(shellMutedText)
+	})
+}
+
 // stockQuoteHeader is the head of the detail page: the name and the code
 // of the stock, its price in large type and the change with its sign, in
 // the color of the market (涨红跌绿, the rule of ADR-0001).
-func stockQuoteHeader(detail *ui.Async[StockDetail], code string, navigate func(string)) {
+func stockQuoteHeader(detail *ui.Async[StockDetail], code string, actions stockHeaderActions) {
 	ui.Row().Style(style.Of(
 		style.Width(style.Fill),
 		style.Gap(14),
@@ -85,22 +155,14 @@ func stockQuoteHeader(detail *ui.Async[StockDetail], code string, navigate func(
 		))
 		ui.Spacer()
 		ui.Show(func() bool { return windowWidth() >= shell.NarrowWidth }, func() {
-			viewKLineButton(code, navigate)
+			actions.render()
 		})
 	})
-	// In a narrow window the head has no room for the button: it goes
-	// under the quote.
+	// In a narrow window the head has no room for the actions: they go
+	// under the quote, above the six cells.
 	ui.Show(func() bool { return windowWidth() < shell.NarrowWidth }, func() {
-		ui.Row().Children(func() { viewKLineButton(code, navigate) })
+		actions.render()
 	})
-}
-
-// viewKLineButton goes to the K-line page of the stock.
-func viewKLineButton(code string, navigate func(string)) {
-	if navigate == nil {
-		return
-	}
-	ui.Button("查看 K 线").OnClick(func() { navigate(shell.ChartPath(code)) })
 }
 
 // quoteColor is the color of a price: red when it rose, green when it
@@ -116,8 +178,8 @@ func quoteColor(d StockDetail) style.Color {
 	}
 }
 
-// stockSubDataError says which of the sub-reads of the quote failed, in
-// its own line: the page around it still shows (desktop-shell states.md).
+// stockSubDataError says which sub-read of the quote failed, in its own
+// line: the page around it still shows (desktop-shell states.md).
 func stockSubDataError(detail *ui.Async[StockDetail]) {
 	ui.Show(func() bool {
 		d := detail.Get()
@@ -193,9 +255,7 @@ func chunkQuoteCells(cells []quoteCell, columns int) [][]quoteCell {
 
 // quoteGridColumns is the number of columns the quote grid shows: six in a
 // window wide enough for them, three in a middle one and two in a narrow
-// one, where the sidebar folds into an icon column as well
-// (desktop-shell states.md: the grid goes from three columns to two when
-// the window narrows).
+// one (desktop-shell states.md).
 func quoteGridColumns(windowWidth float32) int {
 	switch {
 	case windowWidth >= 1280:
@@ -216,14 +276,14 @@ func formatVolume(volume float64) string {
 	return fmt.Sprintf("%.0f 手", volume)
 }
 
-// stockDailyChart is the daily chart of the stock, with the date of the
-// data and how fresh it is above it.
+// stockDailyChart is the small daily chart of the overview, with the date
+// of the data and how fresh it is above it.
 func stockDailyChart(detail *ui.Async[StockDetail], bars *ui.Async[KlineSeries]) {
 	span := ui.NewSignal(defaultSpan)
 	ui.Column().Style(shellCardStyle).Children(func() {
 		ui.Text(func() string {
 			d := detail.Get()
-			return "数据日期 " + orDash(d.DataDate) + " · 新鲜度 " + freshnessText(d.Freshness)
+			return "迷你日 K · 数据日期 " + orDash(d.DataDate) + " · 新鲜度 " + freshnessText(d.Freshness)
 		}).Style(shellMutedText)
 		ui.Errored(func(err error, reset func()) {
 			ui.Text("日K 读取失败：" + err.Error()).Style(shellErrorText)
@@ -232,7 +292,7 @@ func stockDailyChart(detail *ui.Async[StockDetail], bars *ui.Async[KlineSeries])
 			ui.Loading(func() {
 				ui.Text("正在读取日K…").Style(shellMutedText)
 			}, func() {
-				klinePlot(bars, span, 300, false)
+				klinePlot(bars, span, 180, false)
 			})
 		})
 	})

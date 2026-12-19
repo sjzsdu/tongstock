@@ -2,11 +2,15 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
+	"github.com/sjzsdu/tongstock/pkg/storage"
+	"github.com/sjzsdu/tongstock/pkg/tdx/protocol"
 )
 
 // stockView is the view of the detail page of a code: the page of the
@@ -61,6 +65,40 @@ func sampleStock() *fakeStock {
 	}
 }
 
+// quoteCountingStock records which quote read the detail page chose.
+type quoteCountingStock struct {
+	*fakeStock
+	quote, detail, bars int
+}
+
+func (f *quoteCountingStock) StockQuote(ctx context.Context, code string) (StockDetail, error) {
+	f.quote++
+	return f.fakeStock.StockDetail(ctx, code)
+}
+
+func (f *quoteCountingStock) StockDetail(ctx context.Context, code string) (StockDetail, error) {
+	f.detail++
+	return f.fakeStock.StockDetail(ctx, code)
+}
+
+func (f *quoteCountingStock) DailyKlines(ctx context.Context, code string) (KlineSeries, error) {
+	f.bars++
+	return f.fakeStock.DailyKlines(ctx, code)
+}
+
+func TestTheDetailPageUsesTheFinanceFreeQuoteRead(t *testing.T) {
+	stock := &quoteCountingStock{fakeStock: sampleStock()}
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+
+	if stock.quote != 1 || stock.detail != 0 || stock.bars != 1 {
+		t.Fatalf("reads quote=%d detail=%d bars=%d, want 1/0/1", stock.quote, stock.detail, stock.bars)
+	}
+	if !tt.HasText("贵州茅台") {
+		t.Fatalf("the page does not show the quote; texts %q", tt.Texts())
+	}
+}
+
 func TestTheStockDetailPageShowsTheQuoteTheChartAndTheFinance(t *testing.T) {
 	tt := ui.NewTester(stockView(StockDetailPage(sampleStock(), nil), "600519"), 1280, 800)
 	settle(tt)
@@ -69,7 +107,7 @@ func TestTheStockDetailPageShowsTheQuoteTheChartAndTheFinance(t *testing.T) {
 		"贵州茅台", "600519", "1452.00", "+1.86%", "+26.50",
 		"今开", "1436.00", "最高", "1458.80", "最低", "1430.20", "昨收", "1425.50",
 		"成交量", "2.84 万手", "数据日期", "2026-12-18",
-		"财务摘要", "财务数据：可用", "数据日期 2026-12-18 · 新鲜度 新鲜",
+		"财务摘要", "财务数据：可用", "迷你日 K", "数据日期 2026-12-18 · 新鲜度 新鲜",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the page does not show %q; texts %q", want, tt.Texts())
@@ -139,5 +177,65 @@ func TestTheQuoteGridHasThreeColumnsInANarrowWindow(t *testing.T) {
 		if got := quoteGridColumns(c.width); got != c.want {
 			t.Errorf("quoteGridColumns(%v) = %d, want %d", c.width, got, c.want)
 		}
+	}
+}
+
+func TestFinancePrefersTheLocalSnapshotAndLabelsItsSource(t *testing.T) {
+	payload, err := json.Marshal(protocol.FinanceInfo{JingZiChan: 1234, UpdatedDate: 20260930})
+	if err != nil {
+		t.Fatal(err)
+	}
+	facade := newCacheOnlyFacade(t, func(s *storage.Storage) {
+		if _, err := s.DB().Exec(`INSERT INTO finance_snapshot(code,payload,source_updated_at,updated_at) VALUES('000001',?,?,?)`,
+			string(payload), int64(1765800000), int64(1765800000)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	view, err := facade.Finance("000001")
+	if err != nil {
+		t.Fatalf("Finance from the local snapshot: %v", err)
+	}
+	if view.Source != financeSourceSnapshot {
+		t.Errorf("Source = %q, want %q", view.Source, financeSourceSnapshot)
+	}
+	if view.JingZiChan != 1234 || view.UpdatedDate != "2026-09-30" {
+		t.Errorf("view = %+v, want the seeded snapshot", view)
+	}
+	if view.DataDate == "" {
+		t.Error("DataDate is empty; the source must say when the snapshot is from")
+	}
+}
+
+func TestFinanceFallbackSaysWhyTheSnapshotAndTDXAreUnavailable(t *testing.T) {
+	facade := newCacheOnlyFacade(t, nil)
+	_, err := facade.Finance("000001")
+	if err == nil {
+		t.Fatal("Finance without a snapshot or TDX must fail")
+	}
+	for _, want := range []string{"离线模式", "本地快照", "通达信"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not explain %q", err, want)
+		}
+	}
+}
+
+func TestTheDataNoteOnlyShowsForDegradedReads(t *testing.T) {
+	cases := []struct {
+		name, freshness, reason string
+		want                    bool
+	}{
+		{"fresh reason", "fresh", "日K 已更新到 2026-12-18", false},
+		{"no reason", "fresh", "", false},
+		{"degraded fresh", "fresh", "降级读取本地快照", true},
+		{"rollback", "fresh", "回退到上一交易日", true},
+		{"cached", "stale", "使用缓存", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := stockNeedsDataNote(StockDetail{Freshness: c.freshness, Reason: c.reason})
+			if got != c.want {
+				t.Fatalf("stockNeedsDataNote(%q, %q) = %v, want %v", c.freshness, c.reason, got, c.want)
+			}
+		})
 	}
 }

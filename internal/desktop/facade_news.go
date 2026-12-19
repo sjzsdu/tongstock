@@ -78,6 +78,9 @@ func (f *Facade) StockNews(ctx context.Context, code string) (NewsView, error) {
 		Code: code, Mode: f.newsMode(), Limit: 30, IncludeMentions: false,
 	})
 	if err != nil {
+		if f.offline {
+			return NewsView{}, fmt.Errorf("离线模式资讯只可使用本地缓存：%w", err)
+		}
 		return NewsView{}, fmt.Errorf("读取个股资讯失败: %w", err)
 	}
 	out := NewsView{Code: code, Status: result.Status, Message: result.Message, WeakCount: result.WeakCount}

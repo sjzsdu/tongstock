@@ -2,69 +2,197 @@ package desktop
 
 import (
 	"context"
+	"errors"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
-// fakeStockExtra is the detail page's service with the extra tabs: each one
-// answers with one row, so the test can see that the tab rendered it.
-type fakeStockExtra struct{ *fakeStock }
-
-func (f *fakeStockExtra) Finance(string) (FinanceView, error) {
-	return FinanceView{Code: "600519", ZongGuBen: 125619.78, LiuTongGuBen: 125619.78,
-		ZongZiChan: 300000000, JingZiChan: 200000000, JingLiRun: 8000000,
-		MeiGuJingZiChan: 20.5, GuDongRenShu: 180000, UpdatedDate: "2026-09-30"}, nil
+// countingStockExtra is the extra service behind the tab tests. Every read
+// is counted, so a switch back to an opened tab must not ask again.
+type countingStockExtra struct {
+	*quoteCountingStock
+	mu       sync.Mutex
+	counts   map[string]int
+	errs     map[string]error
+	offline  bool
+	finance  FinanceView
+	xdxr     []XdxrRow
+	cats     []CompanyCategory
+	contents map[string]string
+	news     NewsView
+	indics   IndicatorView
+	auction  []AuctionRow
+	blocks   []BlockMemberRow
 }
 
-func (f *fakeStockExtra) Xdxr(string) ([]XdxrRow, error) {
-	return []XdxrRow{{Date: "2026-06-20", Category: "分红", FenHong: 2.5}}, nil
+func newCountingStockExtra(offline bool) *countingStockExtra {
+	return &countingStockExtra{
+		quoteCountingStock: &quoteCountingStock{fakeStock: sampleStock()},
+		counts:             map[string]int{},
+		errs:               map[string]error{},
+		offline:            offline,
+		finance: FinanceView{
+			Code: "600519", Source: financeSourceSnapshot, DataDate: "2026-09-30",
+			ZongGuBen: 125619.78, LiuTongGuBen: 125619.78,
+			ZongZiChan: 300000000, JingZiChan: 200000000, JingLiRun: 8000000,
+			MeiGuJingZiChan: 20.5, GuDongRenShu: 180000, UpdatedDate: "2026-09-30",
+		},
+		xdxr: []XdxrRow{
+			{Date: "2026-06-20", Category: "分红", FenHong: 2.5},
+			{Date: "2025-06-18", Category: "分红送转", FenHong: 1.5, SongZhuanGu: 2},
+		},
+		cats: []CompanyCategory{
+			{Name: "公司概况", Filename: "000001.txt"},
+			{Name: "股东研究", Filename: "000002.txt"},
+		},
+		contents: map[string]string{
+			"公司概况": "公司概况正文\n\n第二段说明。",
+			"股东研究": "股东研究正文\n\n户数下降。",
+		},
+		news: NewsView{Code: "600519", Status: "ok", Rows: []NewsRow{
+			{Time: "2026-12-18 09:00", Source: "eastmoney", Type: "news", Title: "龙头公告", Summary: "强关联摘要", URL: "https://example.com/a", Match: "原生"},
+			{Time: "2026-12-18 10:00", Source: "sina", Type: "news", Title: "正文提及", Summary: "弱关联摘要", URL: "https://example.com/b", Match: "名称命中"},
+			{Time: "2026-12-18 11:00", Source: "eastmoney", Type: "notice", Title: "代码命中公告", Summary: "另一个强关联摘要", URL: "https://example.com/c", Match: "代码命中"},
+		}},
+		indics: IndicatorView{Code: "600519", Period: "day", DataDate: "2026-12-18", Rows: []IndicatorRow{
+			{Date: "2026-12-17", Close: 1438, MA5: 1430, DIF: 0.2, K: 55},
+			{Date: "2026-12-18", Close: 1452, MA5: 1440, DIF: 0.5, MACD: 0.2, K: 60, J: 70, Signals: "MACD金叉"},
+		}},
+		auction: []AuctionRow{
+			{Time: "09:20:00", Price: 1430, Match: 200, Side: "买"},
+			{Time: "09:25:00", Price: 1440, Match: 100, Unmatched: 20, Side: "卖"},
+		},
+		blocks: []BlockMemberRow{
+			{Block: "白酒", Code: "600519", Name: "贵州茅台"},
+			{Block: "沪股通", Code: "600519", Name: "贵州茅台"},
+		},
+	}
 }
 
-func (f *fakeStockExtra) Company(string) ([]CompanyCategory, error) {
-	return []CompanyCategory{{Name: "公司概况", Filename: "000001.txt"}}, nil
+func (f *countingStockExtra) IsOffline() bool { return f.offline }
+
+func (f *countingStockExtra) inc(name string) {
+	f.mu.Lock()
+	f.counts[name]++
+	f.mu.Unlock()
 }
 
-func (f *fakeStockExtra) CompanyContent(string, string) (string, error) {
-	return "公司概况正文", nil
+func (f *countingStockExtra) count(name string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.counts[name]
 }
 
-func (f *fakeStockExtra) StockNews(context.Context, string) (NewsView, error) {
-	return NewsView{Code: "600519", Status: "ok", Rows: []NewsRow{{Time: "2026-12-18 09:00", Source: "eastmoney", Type: "news", Title: "贵州茅台发布公告", Summary: "新闻摘要正文", URL: "https://example.com/a", Match: "标题命中"}}}, nil
+func (f *countingStockExtra) setErr(name string, err error) {
+	f.mu.Lock()
+	f.errs[name] = err
+	f.mu.Unlock()
 }
 
-func (f *fakeStockExtra) Indicators(context.Context, string, string) (IndicatorView, error) {
-	return IndicatorView{Code: "600519", Period: "day", DataDate: "2026-12-18", Rows: []IndicatorRow{
-		{Date: "2026-12-18", Close: 1452, MA5: 1440, MA20: 1420, DIF: 0.5, MACD: 0.2, K: 60, J: 70, Signals: "MACD金叉"},
-	}}, nil
+func (f *countingStockExtra) readErr(name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.errs[name]
 }
 
-func (f *fakeStockExtra) Auction(string) ([]AuctionRow, error) {
-	return []AuctionRow{{Time: "09:25:00", Price: 1440, Match: 100, Unmatched: 20, Side: "买"}}, nil
+func (f *countingStockExtra) Finance(string) (FinanceView, error) {
+	f.inc("finance")
+	if err := f.readErr("finance"); err != nil {
+		return FinanceView{}, err
+	}
+	return f.finance, nil
 }
 
-func (f *fakeStockExtra) BlocksOfStock(string) ([]BlockMemberRow, error) {
-	return []BlockMemberRow{{Block: "白酒"}}, nil
+func (f *countingStockExtra) Xdxr(string) ([]XdxrRow, error) {
+	f.inc("xdxr")
+	if err := f.readErr("xdxr"); err != nil {
+		return nil, err
+	}
+	return f.xdxr, nil
 }
 
-// TestTheStockDetailTabsShowEachFunction walks the tabs of the detail page:
-// every tab renders the read model of the function it names.
+func (f *countingStockExtra) Company(string) ([]CompanyCategory, error) {
+	f.inc("company")
+	if err := f.readErr("company"); err != nil {
+		return nil, err
+	}
+	return f.cats, nil
+}
+
+func (f *countingStockExtra) CompanyContent(_ string, block string) (string, error) {
+	f.inc("company_content")
+	if err := f.readErr("company_content"); err != nil {
+		return "", err
+	}
+	return f.contents[block], nil
+}
+
+func (f *countingStockExtra) StockNews(ctx context.Context, _ string) (NewsView, error) {
+	f.inc("news")
+	if err := f.readErr("news"); err != nil {
+		return NewsView{}, err
+	}
+	return f.news, nil
+}
+
+func (f *countingStockExtra) Indicators(ctx context.Context, _, _ string) (IndicatorView, error) {
+	f.inc("indicators")
+	if err := f.readErr("indicators"); err != nil {
+		return IndicatorView{}, err
+	}
+	return f.indics, nil
+}
+
+func (f *countingStockExtra) Auction(string) ([]AuctionRow, error) {
+	f.inc("auction")
+	if err := f.readErr("auction"); err != nil {
+		return nil, err
+	}
+	return f.auction, nil
+}
+
+func (f *countingStockExtra) BlocksOfStock(string) ([]BlockMemberRow, error) {
+	f.inc("blocks")
+	if err := f.readErr("blocks"); err != nil {
+		return nil, err
+	}
+	return f.blocks, nil
+}
+
+func (f *countingStockExtra) AddWatchlist(code, name, group, note string) (watchlist.WatchlistStock, error) {
+	f.inc("watchlist")
+	return watchlist.WatchlistStock{Code: code, Name: name, Group: group, Note: note}, nil
+}
+
+type fakeChartOpener struct{ codes []string }
+
+func (f *fakeChartOpener) OpenChart(code string) { f.codes = append(f.codes, code) }
+
 func TestTheStockDetailTabsShowEachFunction(t *testing.T) {
-	stock := &fakeStockExtra{fakeStock: sampleStock()}
+	stock := newCountingStockExtra(false)
 	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
 	settle(tt)
 
+	for _, want := range []string{"贵州茅台", "迷你日 K", "财务摘要", "来源：本地快照"} {
+		if !tt.HasText(want) {
+			t.Errorf("overview does not show %q; texts %q", want, tt.Texts())
+		}
+	}
 	cases := []struct {
 		tab  string
 		want []string
 	}{
-		{"财务", []string{"财务摘要", "总股本", "125619.78 万股"}},
-		{"除权除息", []string{"2026-06-20", "分红"}},
-		{"F10 公司", []string{"点一个栏目查看公司资料。", "公司概况"}},
-		{"资讯", []string{"贵州茅台发布公告", "标题命中", "新闻摘要正文"}},
-		{"技术指标", []string{"1452.00", "MACD金叉"}},
-		{"集合竞价", []string{"09:25:00", "1440.000"}},
-		{"板块归属", []string{"白酒"}},
+		{"财务", []string{"财务摘要", "总股本", "125619.78 万股", "来源：本地快照"}},
+		{"除权除息", []string{"2026-06-20", "分红", "最近除权日", "4.0000 元/股"}},
+		{"F10 公司", []string{"点一个栏目查看公司资料。", "公司概况", "搜索栏目"}},
+		{"资讯", []string{"龙头公告", "名称命中", "强关联摘要", "仅强关联", "打开原文"}},
+		{"技术指标", []string{"1452.00", "MACD金叉", "参数来源：", "日K"}},
+		{"集合竞价", []string{"09:25:00", "1440.000", "开盘参考价", "偏买"}},
+		{"板块归属", []string{"白酒", "沪股通", "600519"}},
 	}
 	for _, c := range cases {
 		if err := tt.Click(c.tab); err != nil {
@@ -76,5 +204,214 @@ func TestTheStockDetailTabsShowEachFunction(t *testing.T) {
 				t.Errorf("tab %q does not show %q; texts %q", c.tab, want, tt.Texts())
 			}
 		}
+	}
+}
+
+func TestStockDetailTabsDoNotRefetchWhenSwitching(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+
+	if stock.quote != 1 || stock.detail != 0 || stock.bars != 1 || stock.count("finance") != 1 {
+		t.Fatalf("overview reads quote=%d detail=%d bars=%d finance=%d, want 1/0/1/1",
+			stock.quote, stock.detail, stock.bars, stock.count("finance"))
+	}
+	for _, name := range []string{"xdxr", "company", "company_content", "news", "indicators", "auction", "blocks"} {
+		if got := stock.count(name); got != 0 {
+			t.Errorf("unopened tab %s was read %d times", name, got)
+		}
+	}
+
+	for _, tab := range []string{"财务", "除权除息", "F10 公司", "资讯", "技术指标", "集合竞价", "板块归属"} {
+		if err := tt.Click(tab); err != nil {
+			t.Fatalf("click %q: %v", tab, err)
+		}
+		settle(tt)
+	}
+	for name, want := range map[string]int{
+		"finance": 1, "xdxr": 1, "company": 1, "company_content": 0,
+		"news": 1, "indicators": 1, "auction": 1, "blocks": 1,
+	} {
+		if got := stock.count(name); got != want {
+			t.Errorf("%s read %d times, want %d", name, got, want)
+		}
+	}
+
+	if err := tt.Click("概览"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if stock.count("finance") != 1 || stock.count("xdxr") != 1 || stock.count("news") != 1 {
+		t.Fatalf("switching back refetched: finance=%d xdxr=%d news=%d",
+			stock.count("finance"), stock.count("xdxr"), stock.count("news"))
+	}
+}
+
+func TestRefreshOnlyRebuildsTheCurrentTab(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("财务"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("刷新"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := stock.count("finance"); got != 2 {
+		t.Fatalf("finance read %d times after refresh, want 2", got)
+	}
+	if got := stock.count("news"); got != 0 {
+		t.Fatalf("refreshing 财务 also read news %d times", got)
+	}
+
+	if err := tt.Click("资讯"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("刷新"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := stock.count("news"); got != 2 {
+		t.Fatalf("news read %d times after refresh, want 2", got)
+	}
+	if got := stock.count("finance"); got != 2 {
+		t.Fatalf("refreshing 资讯 also read finance %d times", got)
+	}
+}
+
+func TestF10CatalogueSelectionAndCopy(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+	if err := tt.Click("F10 公司"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if err := tt.Focus("搜索栏目"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("股东")
+	settle(tt)
+	if !tt.HasText("股东研究") || tt.HasText("公司概况") {
+		t.Fatalf("catalogue search did not filter; texts %q", tt.Texts())
+	}
+
+	if err := tt.Click("股东研究"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	for _, want := range []string{"股东研究正文", "户数下降。", "复制全文"} {
+		if !tt.HasText(want) {
+			t.Errorf("F10 body does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+	if got := stock.count("company"); got != 1 {
+		t.Errorf("F10 catalogue read %d times, want 1", got)
+	}
+	if got := stock.count("company_content"); got != 1 {
+		t.Errorf("F10 body read %d times, want 1", got)
+	}
+
+	if err := tt.Click("复制全文"); err != nil {
+		t.Fatal(err)
+	}
+	if clipboard := tt.Clipboard(); !strings.Contains(clipboard, "股东研究正文") || !strings.Contains(clipboard, "户数下降。") {
+		t.Fatalf("clipboard = %q, want the whole F10 body", clipboard)
+	}
+}
+
+func TestNewsStrongFilterAndNarrowLayout(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+	if err := tt.Click("资讯"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("正文提及") {
+		t.Fatalf("all news must include the weak match; texts %q", tt.Texts())
+	}
+	if err := tt.Click("仅强关联"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.HasText("正文提及") {
+		t.Fatalf("strong-only filter kept a name-only match; texts %q", tt.Texts())
+	}
+	for _, want := range []string{"龙头公告", "代码命中公告"} {
+		if !tt.HasText(want) {
+			t.Errorf("strong-only filter dropped %q; texts %q", want, tt.Texts())
+		}
+	}
+
+	if newsUsesVerticalLayout(800) != true || newsUsesVerticalLayout(1280) != false {
+		t.Fatal("news layout must stack below the narrow width")
+	}
+	narrow := ui.NewTester(stockView(StockDetailPage(newCountingStockExtra(false), nil), "600519"), 800, 800)
+	settle(narrow)
+	if err := narrow.Click("资讯"); err != nil {
+		t.Fatal(err)
+	}
+	settle(narrow)
+	if !narrow.HasText("龙头公告") || !narrow.HasText("强关联摘要") {
+		t.Fatalf("narrow layout lost the list or detail; texts %q", narrow.Texts())
+	}
+}
+
+func TestTabsSayWhyAnOfflineReadFailed(t *testing.T) {
+	stock := newCountingStockExtra(true)
+	stock.setErr("xdxr", errors.New("无网络"))
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+	if err := tt.Click("除权除息"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	for _, want := range []string{"离线模式", "仅显示本地缓存", "无网络"} {
+		if !tt.HasText(want) {
+			t.Errorf("offline tab does not explain %q; texts %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("查询失败") {
+		t.Fatalf("one failed tab failed the whole page; texts %q", tt.Texts())
+	}
+}
+
+func TestQuoteHeaderActions(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	var routes []string
+	navigate := func(path string) { routes = append(routes, path) }
+	opener := &fakeChartOpener{}
+	tt := ui.NewTester(stockView(StockDetailPage(stock, navigate, opener), "600519"), 1280, 800)
+	settle(tt)
+
+	for _, want := range []string{"查看 K 线", "独立窗口", "加自选", "复制代码"} {
+		if !tt.HasText(want) {
+			t.Errorf("header does not show action %q; texts %q", want, tt.Texts())
+		}
+	}
+	for _, action := range []string{"查看 K 线", "独立窗口", "加自选", "复制代码"} {
+		if err := tt.Click(action); err != nil {
+			t.Fatalf("click %q: %v", action, err)
+		}
+		settle(tt)
+	}
+	if len(routes) != 1 || routes[0] != "/chart/600519" {
+		t.Fatalf("navigate routes = %v, want [/chart/600519]", routes)
+	}
+	if len(opener.codes) != 1 || opener.codes[0] != "600519" {
+		t.Fatalf("independent window codes = %v, want [600519]", opener.codes)
+	}
+	if stock.count("watchlist") != 1 || !tt.HasText("已加入自选") {
+		t.Fatalf("watchlist add did not happen; texts %q", tt.Texts())
+	}
+	if got := tt.Clipboard(); got != "600519" {
+		t.Fatalf("clipboard = %q, want 600519", got)
 	}
 }
