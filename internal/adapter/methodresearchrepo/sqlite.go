@@ -5,10 +5,21 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/sjzsdu/tongstock/internal/methodresearch"
 	"github.com/sjzsdu/tongstock/pkg/storage"
 )
+
+// Summary is one row of the research history. It carries only the columns the
+// history list shows, so a list read never loads the full result JSON.
+type Summary struct {
+	ID         string                `json:"id"`
+	FamilyID   string                `json:"family_id"`
+	Status     methodresearch.Status `json:"status"`
+	MethodName string                `json:"method_name"`
+	CreatedAt  time.Time             `json:"created_at"`
+}
 
 type SQLiteRepository struct{ db *sql.DB }
 
@@ -66,6 +77,41 @@ func (r *SQLiteRepository) Get(ctx context.Context, id string) (*methodresearch.
 		return nil, fmt.Errorf("method research integrity mismatch: stored=%s computed=%s", result.ResultHash, got)
 	}
 	return &result, nil
+}
+
+// List returns the newest research results first, at most limit of them. A
+// limit of zero or less returns every saved result. It reads the columns the
+// history list shows only; the full result stays in Get.
+func (r *SQLiteRepository) List(ctx context.Context, limit int) ([]Summary, error) {
+	query := `SELECT research_id,family_id,status,method_name,created_at_ns
+		FROM method_research_artifact
+		ORDER BY created_at_ns DESC, research_id DESC`
+	var args []any
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list method research artifacts: %w", err)
+	}
+	defer rows.Close()
+	var out []Summary
+	for rows.Next() {
+		var (
+			summary Summary
+			created int64
+		)
+		if err := rows.Scan(&summary.ID, &summary.FamilyID, &summary.Status, &summary.MethodName, &created); err != nil {
+			return nil, fmt.Errorf("read method research artifact: %w", err)
+		}
+		summary.CreatedAt = time.Unix(0, created).UTC()
+		out = append(out, summary)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read method research artifacts: %w", err)
+	}
+	return out, nil
 }
 
 var _ methodresearch.Repository = (*SQLiteRepository)(nil)
