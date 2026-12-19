@@ -77,6 +77,10 @@ func main() {
 	// 持仓卖出 and 配置. Every route of the sidebar is a real page now.
 	desktop.MountDashboardPages(desktopShell, facade, sync)
 
+	// The configuration page is editable now: it replaces the read-only
+	// list the dashboard pages mounted.
+	desktopShell.Register(shell.RouteSettings, desktop.SettingsPage(facade))
+
 	// The AI research workbench and the holdings and trading pages: stubs
 	// for now, filled in by the next batch.
 	desktop.MountResearchPages(desktopShell, facade)

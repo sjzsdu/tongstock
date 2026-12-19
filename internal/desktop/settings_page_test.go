@@ -1,0 +1,294 @@
+package desktop
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/pkg/config"
+)
+
+// fakeSettings is the settings service of the 配置 page: it holds the
+// configuration and says what the user typed.
+type fakeSettings struct {
+	view   SettingsView
+	issues []ConfigIssue
+	saved  []SettingsInput
+}
+
+func (f *fakeSettings) Settings() (SettingsView, error) { return f.view, nil }
+
+func (f *fakeSettings) CheckSettings(SettingsInput) (SettingsResult, error) {
+	return SettingsResult{View: f.view, Issues: f.issues}, nil
+}
+
+func (f *fakeSettings) SaveSettings(in SettingsInput) (SettingsResult, error) {
+	// The facade does not write a configuration that does not pass.
+	if len(f.issues) > 0 {
+		return SettingsResult{View: f.view, Issues: f.issues}, nil
+	}
+	f.saved = append(f.saved, in)
+	return SettingsResult{View: f.view, Saved: true}, nil
+}
+
+// sampleSettingsView is the configuration the page shows.
+func sampleSettingsView() SettingsView {
+	return SettingsView{
+		AgentEnabled:   true,
+		Provider:       "deepseek",
+		BaseURL:        "https://api.deepseek.com/v1",
+		Model:          "deepseek-chat",
+		APIKeyEnv:      "DEEPSEEK_API_KEY",
+		APIKeySet:      true,
+		Timeout:        "60s",
+		MaxTokens:      "4096",
+		Streaming:      true,
+		Session:        "research",
+		TDXHosts:       "124.71.187.122:7709, 122.51.120.217:7709",
+		DatabaseDriver: "sqlite3",
+		DatabaseDSN:    "/tmp/tongstock/tongstock.db",
+		CacheBackend:   "sqlite",
+		CacheDir:       "/tmp/tongstock/cache",
+		ConfigPath:     "/tmp/tongstock/config.yaml",
+	}
+}
+
+// TestTheSettingsPageShowsTheSecretOnlyAsItsName checks that the page says
+// the name of the environment variable that holds the key, and whether it is
+// set — and never the key itself.
+func TestTheSettingsPageShowsTheSecretOnlyAsItsName(t *testing.T) {
+	t.Setenv("DEEPSEEK_API_KEY", "super-secret-value")
+	svc := &fakeSettings{view: sampleSettingsView()}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("DEEPSEEK_API_KEY") {
+		t.Fatalf("the page does not name the environment variable; texts %q", tt.Texts())
+	}
+	if !tt.HasText("已设置") {
+		t.Fatalf("the page does not say the variable is set; texts %q", tt.Texts())
+	}
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "super-secret-value") {
+			t.Fatalf("the secret is on the page: %q", text)
+		}
+	}
+	if !tt.HasText("修改需重启") {
+		t.Fatalf("the read-only rows are not marked; texts %q", tt.Texts())
+	}
+	for _, label := range []string{"Provider", "模型", "Base URL", "请求超时", "最大 Token", "会话", "主机"} {
+		if !tt.HasText(label) {
+			t.Fatalf("the page has no %q field; texts %q", label, tt.Texts())
+		}
+	}
+}
+
+// TestTheSettingsPageSaysWhatIsWrongWithTheConfiguration checks that the
+// check tells the user what is wrong, in Chinese.
+func TestTheSettingsPageSaysWhatIsWrongWithTheConfiguration(t *testing.T) {
+	svc := &fakeSettings{
+		view:   sampleSettingsView(),
+		issues: []ConfigIssue{{Field: "base_url", Message: "Agent Base URL 不是合法的 http(s) 地址：ftp://x"}},
+	}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("检查配置"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("不是合法的 http(s) 地址") {
+		t.Fatalf("the page does not say what is wrong; texts %q", tt.Texts())
+	}
+}
+
+// TestTheSettingsPageDoesNotSaveWhatDoesNotPass checks that a configuration
+// with a problem is not written.
+func TestTheSettingsPageDoesNotSaveWhatDoesNotPass(t *testing.T) {
+	svc := &fakeSettings{
+		view:   sampleSettingsView(),
+		issues: []ConfigIssue{{Field: "timeout", Message: "请求超时不是合法时长：60"}},
+	}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("保存配置"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if len(svc.saved) != 0 {
+		t.Fatalf("the page saved %v, want nothing", svc.saved)
+	}
+	if !tt.HasText("未保存") {
+		t.Fatalf("the page does not say it did not save; texts %q", tt.Texts())
+	}
+}
+
+// TestTheSettingsPageSavesTheConfiguration checks that the page saves what
+// the user typed, and says so.
+func TestTheSettingsPageSavesTheConfiguration(t *testing.T) {
+	svc := &fakeSettings{view: sampleSettingsView()}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("保存配置"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if len(svc.saved) != 1 {
+		t.Fatalf("the page saved %v, want one save", svc.saved)
+	}
+	saved := svc.saved[0]
+	if saved.BaseURL != "https://api.deepseek.com/v1" || saved.Model != "deepseek-chat" {
+		t.Fatalf("the page saved %+v, want the values of the page", saved)
+	}
+	if saved.APIKeyEnv != "DEEPSEEK_API_KEY" {
+		t.Fatalf("the page saved the key environment %q, want the name only", saved.APIKeyEnv)
+	}
+	if !tt.HasText("配置已保存") {
+		t.Fatalf("the page does not report the save; texts %q", tt.Texts())
+	}
+}
+
+// TestTheSavedSettingsCanBeReadBack checks the round trip through the real
+// facade: what the page saves is what the configuration file holds.
+func TestTheSavedSettingsCanBeReadBack(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	facade := newCacheOnlyFacade(t, nil)
+
+	result, err := facade.SaveSettings(SettingsInput{
+		AgentEnabled: true,
+		Provider:     "deepseek",
+		BaseURL:      "https://api.deepseek.com/v1",
+		Model:        "deepseek-chat",
+		APIKeyEnv:    "DEEPSEEK_API_KEY",
+		Timeout:      "60s",
+		MaxTokens:    "4096",
+		Session:      "research",
+		TDXHosts:     "124.71.187.122:7709, 122.51.120.217:7709",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Saved {
+		t.Fatalf("the save did not happen: %+v", result.Issues)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Agent.Enabled || cfg.Agent.Provider != "deepseek" || cfg.Agent.Model != "deepseek-chat" {
+		t.Fatalf("agent = %+v, want what the page saved", cfg.Agent)
+	}
+	if cfg.Agent.BaseURL != "https://api.deepseek.com/v1" || cfg.Agent.APIKeyEnv != "DEEPSEEK_API_KEY" {
+		t.Fatalf("agent = %+v, want what the page saved", cfg.Agent)
+	}
+	if cfg.Agent.Timeout != "60s" || cfg.Agent.MaxTokens != 4096 || cfg.Agent.Session != "research" {
+		t.Fatalf("agent = %+v, want what the page saved", cfg.Agent)
+	}
+	if len(cfg.TDX.Hosts) != 2 || cfg.TDX.Hosts[0] != "124.71.187.122:7709" {
+		t.Fatalf("hosts = %v, want the two the page saved", cfg.TDX.Hosts)
+	}
+}
+
+// TestTheSettingsSaveRefusesWhatDoesNotPass checks that the facade does not
+// write a configuration that does not pass the validation.
+func TestTheSettingsSaveRefusesWhatDoesNotPass(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	facade := newCacheOnlyFacade(t, nil)
+
+	result, err := facade.SaveSettings(SettingsInput{
+		AgentEnabled: true,
+		BaseURL:      "ftp://not-a-provider",
+		Model:        "deepseek-chat",
+		APIKeyEnv:    "DEEPSEEK_API_KEY",
+		Timeout:      "60",
+		MaxTokens:    "0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Saved {
+		t.Fatal("the page saved a configuration that does not pass")
+	}
+	if len(result.Issues) < 3 {
+		t.Fatalf("the save found %d problems, want one for the url, the timeout and the tokens", len(result.Issues))
+	}
+	for _, issue := range result.Issues {
+		if issue.Message == "" {
+			t.Fatalf("a problem has no words: %+v", issue)
+		}
+	}
+	if _, err := config.Load(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestTheSettingsCheckOpensTheAgentServiceLocally checks that the check
+// says, in Chinese, that the environment variable of the key is not set.
+func TestTheSettingsCheckOpensTheAgentServiceLocally(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	facade := newCacheOnlyFacade(t, nil)
+
+	result, err := facade.CheckSettings(SettingsInput{
+		AgentEnabled: true,
+		Provider:     "deepseek",
+		BaseURL:      "https://api.deepseek.com/v1",
+		Model:        "deepseek-chat",
+		APIKeyEnv:    "DEEPSEEK_API_KEY",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, issue := range result.Issues {
+		if strings.Contains(issue.Message, "环境变量未设置") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the check did not say the environment variable is missing: %+v", result.Issues)
+	}
+}
+
+// TestTheSettingsOfAConfigurationThatIsNotTouchedCanBeSaved checks that a
+// configuration that is the way it is — with the defaults left empty —
+// passes the validation and is written.
+func TestTheSettingsOfAConfigurationThatIsNotTouchedCanBeSaved(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	facade := newCacheOnlyFacade(t, nil)
+
+	view, err := facade.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.MaxTokens != "" {
+		t.Fatalf("the page shows the token limit %q, want it empty when the default applies", view.MaxTokens)
+	}
+	result, err := facade.SaveSettings(SettingsInput{
+		AgentEnabled: false,
+		Provider:     view.Provider,
+		BaseURL:      view.BaseURL,
+		Model:        view.Model,
+		APIKeyEnv:    view.APIKeyEnv,
+		Timeout:      view.Timeout,
+		MaxTokens:    view.MaxTokens,
+		Session:      view.Session,
+		TDXHosts:     view.TDXHosts,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Saved {
+		t.Fatalf("the untouched configuration was not saved: %+v", result.Issues)
+	}
+}

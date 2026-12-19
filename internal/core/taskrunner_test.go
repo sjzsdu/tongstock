@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -83,5 +85,80 @@ func TestTaskRunnerRunAfterWaitIsNoop(t *testing.T) {
 	r.Wait()
 	if got := ran.Load(); got != 1 {
 		t.Fatalf("task started after Wait: %d, want 1", got)
+	}
+}
+
+// TestTaskRunnerStatusSaysWhatTheTaskIsDoing checks the read-only state of
+// a task: it runs, it ends, and the times of both are said.
+func TestTaskRunnerStatusSaysWhatTheTaskIsDoing(t *testing.T) {
+	r := NewTaskRunner(context.Background())
+	release := make(chan struct{})
+	started := make(chan struct{})
+	r.Run("worker", func(ctx context.Context) {
+		close(started)
+		<-release
+	})
+	<-started
+
+	status := r.Status()
+	if len(status) != 1 || status[0].Name != "worker" || !status[0].Running {
+		t.Fatalf("Status = %+v, want the worker running", status)
+	}
+	if status[0].StartedAt.IsZero() {
+		t.Fatalf("Status = %+v, want the time it started", status)
+	}
+
+	close(release)
+	r.Wait()
+	status = r.Status()
+	if status[0].Running {
+		t.Fatalf("Status = %+v, want the worker stopped", status)
+	}
+	if status[0].LastEndedAt.IsZero() {
+		t.Fatalf("Status = %+v, want the time it ended", status)
+	}
+}
+
+// TestTaskRunnerStatusKeepsTheLastError checks that a task says why it
+// failed, so that the page can show it.
+func TestTaskRunnerStatusKeepsTheLastError(t *testing.T) {
+	r := NewTaskRunner(context.Background())
+	r.RunE("failing", func(ctx context.Context) error { return errors.New("boom") })
+	r.Wait()
+
+	status := r.Status()
+	if len(status) != 1 || status[0].LastError != "boom" {
+		t.Fatalf("Status = %+v, want the error of the task", status)
+	}
+}
+
+// TestTaskRunnerStatusIsSafeWhileTasksRun checks that reading the status
+// while tasks start and finish does not race.
+func TestTaskRunnerStatusIsSafeWhileTasksRun(t *testing.T) {
+	r := NewTaskRunner(context.Background())
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				r.Run("worker", func(ctx context.Context) {})
+				_ = r.Status()
+			}
+		}()
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(stop)
+	wg.Wait()
+	r.Wait()
+
+	if len(r.Status()) == 0 {
+		t.Fatal("Status reports no task")
 	}
 }

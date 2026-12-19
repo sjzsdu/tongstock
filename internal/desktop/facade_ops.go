@@ -3,12 +3,17 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/sjzsdu/tongstock/internal/adapter/automationrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/marketsnapshotrepo"
+	"github.com/sjzsdu/tongstock/internal/core"
 	"github.com/sjzsdu/tongstock/internal/marketsnapshot"
+	"github.com/sjzsdu/tongstock/internal/methodregistry"
+	"github.com/sjzsdu/tongstock/internal/paradigmalert"
 	"github.com/sjzsdu/tongstock/internal/quality"
 	"github.com/sjzsdu/tongstock/internal/reconcile"
 )
@@ -227,4 +232,181 @@ type SnapshotResult struct {
 	Frozen   bool   `json:"frozen"`
 	Coverage string `json:"coverage"`
 	Note     string `json:"note"`
+}
+
+// DiagnosticsView is what the 运维 page's diagnosis section shows: the
+// watermarks of the data, the counts of what the user keeps, the paradigm
+// alerts and the state of the background tasks.
+type DiagnosticsView struct {
+	LatestKlineDate  string     `json:"latest_kline_date"`
+	SnapshotID       string     `json:"snapshot_id"`
+	SnapshotStatus   string     `json:"snapshot_status"`
+	SnapshotCoverage string     `json:"snapshot_coverage"`
+	MethodCount      int        `json:"method_count"`
+	WatchlistCount   int        `json:"watchlist_count"`
+	PoolCount        int        `json:"pool_count"`
+	Alerts           []AlertRow `json:"alerts"`
+	Tasks            []TaskRow  `json:"tasks"`
+}
+
+// AlertRow is one paradigm alert: when it was seen, what it is about and
+// what it says.
+type AlertRow struct {
+	Time      string `json:"time"`
+	Title     string `json:"title"`
+	Detail    string `json:"detail"`
+	Severity  string `json:"severity"`
+	StockCode string `json:"stock_code"`
+}
+
+// TaskRow is one background task: the scheduler or the task the user starts
+// by hand, with what it is doing now and what it did the last time.
+type TaskRow struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	Running   bool   `json:"running"`
+	StartedAt string `json:"started_at"`
+	LastEnded string `json:"last_ended"`
+	LastError string `json:"last_error"`
+}
+
+// backgroundSchedulers are the four schedulers the desktop starts on boot.
+// The diagnosis always lists them, so that one that did not start shows.
+var backgroundSchedulers = []string{"observation", "automation", "method-health", "paradigm-alert"}
+
+// Diagnostics collects what the 运维 page says about the state of the
+// system: the data watermarks, the counts of what the user keeps, the
+// paradigm alerts and the background tasks. A part that cannot be read
+// leaves its field empty instead of failing the whole diagnosis.
+func (f *Facade) Diagnostics(ctx context.Context) (DiagnosticsView, error) {
+	view := DiagnosticsView{}
+	if f == nil || f.engine == nil {
+		return view, fmt.Errorf("内核不可用")
+	}
+	// The watermarks: the newest day of bars and the newest snapshot.
+	if f.today != nil {
+		if today, err := f.today.Today(ctx); err == nil && today != nil {
+			view.LatestKlineDate = today.Data.LatestKlineDate
+			view.SnapshotID = today.Data.LatestSnapshotID
+			view.SnapshotStatus = today.Data.SnapshotStatus
+			view.MethodCount = today.Methods.Total
+		}
+	}
+	// The coverage of the newest snapshot.
+	if rows, err := f.MarketSnapshots(ctx, ""); err == nil && len(rows) > 0 {
+		view.SnapshotCoverage = fmt.Sprintf("%.2f%%", rows[0].Coverage)
+		if view.SnapshotID == "" {
+			view.SnapshotID = rows[0].ID
+		}
+		if view.SnapshotStatus == "" {
+			view.SnapshotStatus = rows[0].Status
+		}
+	}
+	// What the user keeps.
+	if items, err := f.watchlist.GetAll(); err == nil {
+		view.WatchlistCount = len(items)
+	}
+	if items, err := f.pools.GetAll(); err == nil {
+		view.PoolCount = len(items)
+	}
+	if f.methodRepo != nil && view.MethodCount == 0 {
+		if methods, err := f.methodRepo.Query(ctx, methodregistry.Query{Limit: 500}); err == nil {
+			view.MethodCount = len(methods)
+		}
+	}
+	// The paradigm alerts.
+	alerts, scanned := f.ParadigmAlerts()
+	view.Alerts = paradigmAlertRows(alerts, scanned)
+	// The background tasks.
+	view.Tasks = f.backgroundTaskRows()
+	return view, nil
+}
+
+// paradigmAlertRows are the paradigm alerts as the page shows them: the
+// time of the scan, a title that says what the alert is about, and the
+// condition it fired on.
+func paradigmAlertRows(alerts []paradigmalert.Alert, scanned time.Time) []AlertRow {
+	rows := make([]AlertRow, 0, len(alerts))
+	for _, alert := range alerts {
+		rows = append(rows, AlertRow{
+			Time:      paradigmAlertTime(scanned),
+			Title:     paradigmAlertTitle(alert),
+			Detail:    alert.Condition,
+			Severity:  alert.Severity,
+			StockCode: alert.StockCode,
+		})
+	}
+	return rows
+}
+
+// paradigmAlertTime is when the scan that found the alerts ran.
+func paradigmAlertTime(scanned time.Time) string {
+	if scanned.IsZero() {
+		return ""
+	}
+	return scanned.Format(dateTimeLayout)
+}
+
+// paradigmAlertTitle says what the alert is about: the paradigm, the stock
+// and the side it fires on.
+func paradigmAlertTitle(alert paradigmalert.Alert) string {
+	name := strings.TrimSpace(alert.StockName)
+	if name == "" {
+		name = alert.StockCode
+	}
+	parts := make([]string, 0, 3)
+	if id := strings.TrimSpace(alert.ParadigmID); id != "" {
+		parts = append(parts, "范式 "+id)
+	}
+	if name != "" {
+		parts = append(parts, name)
+	}
+	if side := strings.TrimSpace(alert.Side); side != "" {
+		parts = append(parts, side)
+	}
+	if len(parts) == 0 {
+		return "范式告警"
+	}
+	return strings.Join(parts, " ")
+}
+
+// backgroundTaskRows are the background tasks the kernel knows: the four
+// schedulers the desktop starts, and the tasks the user starts by hand.
+func (f *Facade) backgroundTaskRows() []TaskRow {
+	statuses := map[string]core.TaskStatus{}
+	if f.engine != nil && f.engine.Tasks != nil {
+		for _, status := range f.engine.Tasks.Status() {
+			statuses[status.Name] = status
+		}
+	}
+	rows := make([]TaskRow, 0, len(statuses)+len(backgroundSchedulers))
+	for _, name := range backgroundSchedulers {
+		rows = append(rows, taskRow(statuses[name], name, "调度器"))
+	}
+	others := make([]string, 0, len(statuses))
+	for name := range statuses {
+		if !slices.Contains(backgroundSchedulers, name) {
+			others = append(others, name)
+		}
+	}
+	sort.Strings(others)
+	for _, name := range others {
+		rows = append(rows, taskRow(statuses[name], name, "手动任务"))
+	}
+	return rows
+}
+
+// taskRow is one background task as the page shows it.
+func taskRow(status core.TaskStatus, name, kind string) TaskRow {
+	row := TaskRow{
+		Name: name, Kind: kind, Running: status.Running,
+		LastError: status.LastError,
+	}
+	if !status.StartedAt.IsZero() {
+		row.StartedAt = status.StartedAt.Format(dateTimeLayout)
+	}
+	if !status.LastEndedAt.IsZero() {
+		row.LastEnded = status.LastEndedAt.Format(dateTimeLayout)
+	}
+	return row
 }

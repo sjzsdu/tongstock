@@ -156,3 +156,66 @@ func TestDefaultConfigTemplateIsValidYAML(t *testing.T) {
 		t.Fatalf("default config template is invalid: %v", err)
 	}
 }
+
+// TestSaveWritesTheConfigurationAndLoadReadsItBack checks that the
+// configuration the desktop saves is the configuration it reads again, that
+// the secret never reaches the file, and that the write leaves nothing
+// behind: the file is written whole, through a temporary file that is
+// renamed over it.
+func TestSaveWritesTheConfigurationAndLoadReadsItBack(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("DEEPSEEK_API_KEY", "super-secret-value")
+
+	cfg := DefaultConfig()
+	cfg.Agent.Enabled = true
+	cfg.Agent.Provider = "deepseek"
+	cfg.Agent.BaseURL = "https://api.deepseek.com/v1"
+	cfg.Agent.APIKeyEnv = "DEEPSEEK_API_KEY"
+	cfg.Agent.Model = "deepseek-chat"
+	cfg.Agent.Timeout = "60s"
+	cfg.Agent.MaxTokens = 4096
+	cfg.Agent.Session = "research"
+	cfg.TDX.Hosts = []string{"124.71.187.122:7709", "122.51.120.217:7709"}
+
+	if err := Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Agent.Enabled || got.Agent.Provider != "deepseek" || got.Agent.Model != "deepseek-chat" {
+		t.Fatalf("agent = %+v, want what was saved", got.Agent)
+	}
+	if got.Agent.BaseURL != "https://api.deepseek.com/v1" || got.Agent.APIKeyEnv != "DEEPSEEK_API_KEY" {
+		t.Fatalf("agent = %+v, want what was saved", got.Agent)
+	}
+	if got.Agent.Timeout != "60s" || got.Agent.MaxTokens != 4096 || got.Agent.Session != "research" {
+		t.Fatalf("agent = %+v, want what was saved", got.Agent)
+	}
+	if len(got.TDX.Hosts) != 2 || got.TDX.Hosts[0] != "124.71.187.122:7709" {
+		t.Fatalf("hosts = %v, want the two that were saved", got.TDX.Hosts)
+	}
+
+	data, err := os.ReadFile(ConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "base_url: https://api.deepseek.com/v1") {
+		t.Fatalf("the file does not hold the configuration: %s", data)
+	}
+	if strings.Contains(string(data), "super-secret-value") {
+		t.Fatal("the secret reached the configuration file")
+	}
+	entries, err := os.ReadDir(filepath.Dir(ConfigPath()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".tmp") {
+			t.Fatalf("the save left a temporary file behind: %s", entry.Name())
+		}
+	}
+}

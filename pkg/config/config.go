@@ -322,7 +322,9 @@ func parseConfig(data []byte) (*Config, error) {
 	return merged, nil
 }
 
-// Save 将 Config 写入配置文件
+// Save 将 Config 写入配置文件。写入是原子的：先写同目录下的临时文件，
+// 落盘后再改名覆盖配置文件。进程在任意时刻退出，配置文件要么是旧的完整
+// 内容，要么是新的完整内容，不会留下半个文件。
 func Save(cfg *Config) error {
 	if err := EnsureHomeDir(); err != nil {
 		return err
@@ -332,10 +334,34 @@ func Save(cfg *Config) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, data, 0644); err != nil {
+	return writeFileAtomic(path, data, 0644)
+}
+
+// writeFileAtomic 把 data 原子地写到 path：同目录的临时文件写好并落盘后，
+// 改名覆盖目标文件。同一文件系统内的改名是原子的，读者要么看到旧内容，
+// 要么看到新内容。
+func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return nil
+	name := tmp.Name()
+	defer os.Remove(name)
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(name, mode); err != nil {
+		return err
+	}
+	return os.Rename(name, path)
 }
 
 func writeDefaultConfig(path string) error {
