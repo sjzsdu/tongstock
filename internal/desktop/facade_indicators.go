@@ -144,7 +144,7 @@ func SignalKinds() []string {
 }
 
 // Screen computes the indicators of the given codes and keeps those whose
-// latest bar carries the requested signal (all when signal is empty).
+// bars carry the requested signal (all when signal is empty).
 func (f *Facade) Screen(ctx context.Context, codes []string, period, kind string) ([]ScreenRow, error) {
 	period = strings.ToLower(strings.TrimSpace(period))
 	if period == "" {
@@ -196,4 +196,113 @@ func (f *Facade) Screen(ctx context.Context, codes []string, period, kind string
 		out = append(out, row)
 	}
 	return out, nil
+}
+
+// ScreenMulti computes the indicators of the given codes for several
+// signals at once and keeps the stocks that satisfy every one of them: the
+// intersection of the hits of each signal. No signal keeps every stock, one
+// signal keeps the hits of that signal.
+//
+// The rows come in the order of the codes, and the signals a row carries
+// are the ones that matched it. A signal that cannot be read fails the
+// whole screen, and the error names it.
+func (f *Facade) ScreenMulti(ctx context.Context, codes []string, period string, kinds []string) ([]ScreenRow, error) {
+	unique := uniqueSignalKinds(kinds)
+	switch len(unique) {
+	case 0:
+		return f.Screen(ctx, codes, period, "")
+	case 1:
+		return f.Screen(ctx, codes, period, unique[0])
+	}
+	return screenMulti(codes, unique, func(kind string) ([]ScreenRow, error) {
+		return f.Screen(ctx, codes, period, kind)
+	})
+}
+
+// screenMulti keeps the stocks that every signal hit: the hits of each
+// signal, in the order of the codes. A signal that cannot be read fails
+// the whole screen, and the error names it.
+func screenMulti(codes []string, kinds []string, screen func(kind string) ([]ScreenRow, error)) ([]ScreenRow, error) {
+	sets := make([][]ScreenRow, 0, len(kinds))
+	for _, kind := range kinds {
+		rows, err := screen(kind)
+		if err != nil {
+			return nil, fmt.Errorf("信号 %q 筛选失败: %w", kind, err)
+		}
+		sets = append(sets, rows)
+	}
+	return intersectScreenRows(codes, sets), nil
+}
+
+// uniqueSignalKinds are the signals of a multi-signal screen: the ones the
+// user picked, in that order and without repeats.
+func uniqueSignalKinds(kinds []string) []string {
+	out := make([]string, 0, len(kinds))
+	seen := make(map[string]bool, len(kinds))
+	for _, kind := range kinds {
+		k := strings.ToLower(strings.TrimSpace(kind))
+		if k == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, k)
+	}
+	return out
+}
+
+// intersectScreenRows keeps the codes that every set of rows has, in the
+// order of the codes the user gave.
+func intersectScreenRows(codes []string, sets [][]ScreenRow) []ScreenRow {
+	if len(sets) == 0 {
+		return nil
+	}
+	byCode := make([]map[string]ScreenRow, len(sets))
+	for i, set := range sets {
+		rows := make(map[string]ScreenRow, len(set))
+		for _, row := range set {
+			rows[row.Code] = row
+		}
+		byCode[i] = rows
+	}
+	out := make([]ScreenRow, 0, len(codes))
+	for _, code := range codes {
+		code = strings.TrimSpace(code)
+		if code == "" {
+			continue
+		}
+		matched := make([]ScreenRow, 0, len(sets))
+		for i := range sets {
+			row, ok := byCode[i][code]
+			if !ok {
+				matched = nil
+				break
+			}
+			matched = append(matched, row)
+		}
+		if len(matched) != len(sets) {
+			continue
+		}
+		row := matched[0]
+		row.Signals = strings.Join(screenSignalLabels(matched), ", ")
+		out = append(out, row)
+	}
+	return out
+}
+
+// screenSignalLabels are the signals of the rows of one stock, without
+// repeats: the labels the sets of rows carry for it.
+func screenSignalLabels(rows []ScreenRow) []string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, row := range rows {
+		for _, label := range strings.Split(row.Signals, ",") {
+			label = strings.TrimSpace(label)
+			if label == "" || seen[label] {
+				continue
+			}
+			seen[label] = true
+			out = append(out, label)
+		}
+	}
+	return out
 }

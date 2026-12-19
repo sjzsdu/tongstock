@@ -54,6 +54,9 @@ func actionCard(title, hint, button string, running *ui.Signal[bool], result *ui
 // service supports it.
 type ScreenService interface {
 	Screen(ctx context.Context, codes []string, period, kind string) ([]ScreenRow, error)
+	// ScreenMulti screens the codes by several signals at once: the
+	// stocks that satisfy every one of them.
+	ScreenMulti(ctx context.Context, codes []string, period string, kinds []string) ([]ScreenRow, error)
 }
 
 // SelectionPage is 信号筛选: run the selection on the newest frozen snapshot,
@@ -142,21 +145,21 @@ func screenCard(svc ScreenService) {
 	}
 
 	run := func() {
+		// The window's thread reads the inputs and hands the goroutine
+		// a snapshot of them: MyGo's signals are not safe to read from
+		// another goroutine.
 		list := splitCodes(codes.Peek())
 		if len(list) == 0 {
 			message.Set("请先输入股票代码")
 			return
 		}
+		periodSnapshot := period.Peek()
+		signals := selectedSignals()
 		running.Set(true)
 		message.Set("正在筛选…")
-		sigs := selectedSignals()
-		kind := ""
-		if len(sigs) == 1 {
-			kind = sigs[0]
-		}
 		c := ui.Current()
 		go func() {
-			rows, err := svc.Screen(context.Background(), list, period.Peek(), kind)
+			rows, err := svc.ScreenMulti(context.Background(), list, periodSnapshot, signals)
 			c.Post(func() {
 				running.Set(false)
 				if err != nil {
@@ -172,7 +175,7 @@ func screenCard(svc ScreenService) {
 
 	ui.Column().Style(shellCardStyle).Children(func() {
 		ui.Text("批量信号筛选").Style(shellSectionTitle)
-		ui.Text("代码用逗号或空格分隔；可多选信号。").Style(shellMutedText)
+		ui.Text("代码用逗号或空格分隔；多选表示同时满足（交集）。").Style(shellMutedText)
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
 			ui.TextInput(codes).Placeholder("600519,000001").Label("股票代码")
 			ui.Select(period, []string{"day", "week", "month"})
@@ -180,6 +183,7 @@ func screenCard(svc ScreenService) {
 			ui.Checkbox(death, "死叉")
 			ui.Checkbox(overbought, "超买")
 			ui.Checkbox(oversold, "超卖")
+			ui.Text("多选表示同时满足").Style(shellMutedText)
 			ui.PrimaryButton("筛选").Disabled(func() bool { return running.Get() }).OnClick(run)
 			ui.Button("复制命中代码").OnClick(func() {
 				_ = revision.Get()
