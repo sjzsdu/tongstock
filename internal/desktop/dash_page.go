@@ -493,6 +493,57 @@ func sellDecisionCard(d SellDecision, refresh func(), svc any) {
 			qtySig := ui.NewSignal(strconv.Itoa(d.Quantity))
 			priceSig := ui.NewSignal(fmt.Sprintf("%.2f", d.CurrentPrice))
 			message := ui.NewSignal("")
+			failure := ui.NewSignal("")
+			recording := ui.NewSignal(false)
+
+			// record takes the values the user typed on the window thread,
+			// then writes in the background: the confirmation never waits on
+			// the write lock.
+			record := func() {
+				if recording.Peek() {
+					return
+				}
+				qty, err := strconv.Atoi(strings.TrimSpace(qtySig.Peek()))
+				if err != nil || qty <= 0 {
+					failure.Set("数量必须是正整数")
+					return
+				}
+				price, err := strconv.ParseFloat(strings.TrimSpace(priceSig.Peek()), 64)
+				if err != nil || price <= 0 {
+					failure.Set("价格必须是正数")
+					return
+				}
+				hs, ok := svc.(HoldingsService)
+				if !ok {
+					failure.Set("内核不可用，无法记录成交")
+					return
+				}
+				in := TradeInput{
+					Code: d.Code, Name: d.Name, Action: "sell",
+					Price: price, Quantity: qty, Reason: "持仓卖出决策",
+				}
+				recording.Set(true)
+				message.Set("正在写入成交…")
+				failure.Set("")
+				c := ui.Current()
+				go func() {
+					writeErr := hs.RecordTrade(context.Background(), in)
+					c.Post(func() {
+						recording.Set(false)
+						message.Set("")
+						if writeErr != nil {
+							failure.Set("记录卖出成交失败：" + writeErr.Error())
+							return
+						}
+						failure.Set("")
+						open.Set(false)
+						if refresh != nil {
+							refresh()
+						}
+					})
+				}()
+			}
+
 			ui.Button("记录卖出成交").OnClick(func() { open.Set(true) })
 			ui.Dialog(open, func(panel ui.Element) {
 				ui.Text("记录卖出成交").Style(shellSectionTitle)
@@ -501,29 +552,12 @@ func sellDecisionCard(d SellDecision, refresh func(), svc any) {
 				ui.Show(func() bool { return message.Get() != "" }, func() {
 					ui.Text(func() string { return message.Get() }).Style(shellMutedText)
 				})
+				ui.Show(func() bool { return failure.Get() != "" }, func() {
+					ui.Text(func() string { return failure.Get() }).Style(shellErrorText)
+				})
 				ui.Row().Style(style.Of(style.Gap(8), style.Justify(style.End))).Children(func() {
 					ui.Button("取消").OnClick(func() { open.Set(false) })
-					ui.Button("确认").OnClick(func() {
-						qty, _ := strconv.Atoi(strings.TrimSpace(qtySig.Peek()))
-						price, _ := strconv.ParseFloat(strings.TrimSpace(priceSig.Peek()), 64)
-						if hs, ok := svc.(HoldingsService); ok {
-							err := hs.RecordTrade(context.Background(), TradeInput{
-								Code: d.Code, Name: d.Name, Action: "sell",
-								Price: price, Quantity: qty, Reason: "持仓卖出决策",
-							})
-							if err != nil {
-								message.Set(err.Error())
-								return
-							}
-							message.Set("")
-							open.Set(false)
-							if refresh != nil {
-								refresh()
-							}
-							return
-						}
-						message.Set("内核不可用")
-					})
+					ui.Button("确认").Disabled(func() bool { return recording.Get() }).OnClick(record)
 				})
 			})
 		})

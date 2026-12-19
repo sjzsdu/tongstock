@@ -2,14 +2,18 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/pkg/stockpool"
+	"github.com/sjzsdu/tongstock/pkg/trading"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
@@ -265,5 +269,177 @@ func TestTheSellQueuePageShowsTheEmptyNote(t *testing.T) {
 
 	if !tt.HasText("还没有持仓决策运行") {
 		t.Fatalf("the empty note is missing; texts %q", tt.Texts())
+	}
+}
+
+// fakeSellWrite is the 持仓卖出 page's service with the write side: it holds
+// the decisions, records what the confirmation wrote, and can fail or hold
+// that write open.
+type fakeSellWrite struct {
+	*fakePages
+	mu         sync.Mutex
+	queue      SellQueue
+	queueCalls int
+	recorded   []TradeInput
+	recordErr  error
+	started    chan TradeInput
+	release    chan struct{}
+}
+
+func (f *fakeSellWrite) Today(context.Context) (*dashboard.Today, error) { return nil, nil }
+
+func (f *fakeSellWrite) SellQueue(context.Context) (SellQueue, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queueCalls++
+	return f.queue, nil
+}
+
+func (f *fakeSellWrite) Holdings(context.Context) ([]Holding, error) { return nil, nil }
+
+func (f *fakeSellWrite) Trades(context.Context) ([]trading.Trade, error) { return nil, nil }
+
+func (f *fakeSellWrite) RecordTrade(_ context.Context, in TradeInput) error {
+	f.mu.Lock()
+	f.recorded = append(f.recorded, in)
+	f.mu.Unlock()
+	if f.started != nil {
+		f.started <- in
+	}
+	if f.release != nil {
+		<-f.release
+	}
+	return f.recordErr
+}
+
+func (f *fakeSellWrite) DeleteTrade(context.Context, int64) error { return nil }
+
+func (f *fakeSellWrite) trades() []TradeInput {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]TradeInput(nil), f.recorded...)
+}
+
+func (f *fakeSellWrite) reads() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.queueCalls
+}
+
+func newFakeSellWrite(err error) *fakeSellWrite {
+	return &fakeSellWrite{fakePages: &fakePages{page: samplePage()}, queue: sampleQueue(), recordErr: err}
+}
+
+// TestTheSellQueuePageRecordsTheTradeAndCloses checks the happy path of the
+// confirmation: the trade is written, the dialog closes and the queue is read
+// again.
+func TestTheSellQueuePageRecordsTheTradeAndCloses(t *testing.T) {
+	svc := newFakeSellWrite(nil)
+	tt := ui.NewTester(func() { SellQueuePage(svc)("") }, 1280, 900)
+	settle(tt)
+
+	if err := tt.Click("记录卖出成交"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	before := svc.reads()
+	if err := tt.Click("确认"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	trades := svc.trades()
+	if len(trades) != 1 {
+		t.Fatalf("the page wrote %+v, want one trade", trades)
+	}
+	got := trades[0]
+	if got.Code != "600519" || got.Action != "sell" || got.Quantity != 100 || got.Price != 1500 {
+		t.Fatalf("the page wrote %+v, want the decision's code, quantity and price", got)
+	}
+	if tt.HasText("确认") {
+		t.Fatalf("the dialog stays after a written trade; texts %q", tt.Texts())
+	}
+	if svc.reads() <= before {
+		t.Fatalf("the queue was not refreshed: %d reads before, %d after", before, svc.reads())
+	}
+}
+
+// TestTheSellQueuePageKeepsTheDialogOnAFailedWrite checks the failure path:
+// the dialog stays, with the error of the write, and the queue is not read
+// again.
+func TestTheSellQueuePageKeepsTheDialogOnAFailedWrite(t *testing.T) {
+	svc := newFakeSellWrite(errors.New("dblock: 等待写锁超时"))
+	tt := ui.NewTester(func() { SellQueuePage(svc)("") }, 1280, 900)
+	settle(tt)
+
+	if err := tt.Click("记录卖出成交"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	before := svc.reads()
+	if err := tt.Click("确认"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if !tt.HasText("记录卖出成交失败：dblock: 等待写锁超时") {
+		t.Fatalf("the dialog does not show the error; texts %q", tt.Texts())
+	}
+	if !tt.HasText("确认") {
+		t.Fatalf("the dialog closed on a failed write; texts %q", tt.Texts())
+	}
+	if svc.reads() != before {
+		t.Fatalf("the queue was refreshed after a failed write: %d reads, want %d", svc.reads(), before)
+	}
+}
+
+// TestTheSellQueuePageSnapshotsTheConfirmationAndDisablesIt types nothing,
+// holds the write open, edits the price and checks that the write keeps the
+// values of the confirmation while its button is off.
+func TestTheSellQueuePageSnapshotsTheConfirmationAndDisablesIt(t *testing.T) {
+	svc := newFakeSellWrite(nil)
+	svc.started = make(chan TradeInput, 1)
+	svc.release = make(chan struct{})
+	tt := ui.NewTester(func() { SellQueuePage(svc)("") }, 1280, 900)
+	settle(tt)
+
+	if err := tt.Click("记录卖出成交"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("确认"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case in := <-svc.started:
+		if in.Quantity != 100 || in.Price != 1500 {
+			t.Fatalf("the write got %+v, want the decision's quantity and price", in)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the write never reached the service")
+	}
+
+	if err := tt.Focus("价格"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("9")
+	tt.Frame()
+	if info, ok := tt.AccessNamed("确认"); !ok || !info.Disabled {
+		t.Fatalf("the confirm button is not off while the write runs (found=%v disabled=%v)", ok, info.Disabled)
+	}
+
+	before := svc.reads()
+	close(svc.release)
+	settle(tt)
+
+	got := svc.trades()
+	if len(got) != 1 || got[0].Price != 1500 {
+		t.Fatalf("the write got %+v, want the price the confirmation held", got)
+	}
+	if tt.HasText("确认") {
+		t.Fatalf("the dialog stays after the write; texts %q", tt.Texts())
+	}
+	if svc.reads() <= before {
+		t.Fatalf("the queue was not refreshed after the write: %d reads", svc.reads())
 	}
 }

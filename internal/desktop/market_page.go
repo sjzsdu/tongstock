@@ -94,35 +94,40 @@ func MarketPage(svc MarketService) shell.Page {
 			refresh()
 		}
 		build := func() {
+			// The goroutine must not read signals: take what the run needs
+			// on the window thread, and let it use the copy alone.
+			requestedDate := date.Peek()
 			running.Set(true)
 			progress.Set("正在构建并冻结快照…")
 			errText.Set("")
 			message.Set("")
 			c := ui.Current()
 			go func() {
-				result, err := svc.BuildSnapshot(context.Background(), date.Peek())
+				result, err := svc.BuildSnapshot(context.Background(), requestedDate)
 				c.Post(func() { follow(result, err) })
 			}()
 		}
 		freeze := func() {
+			requestedID := snapID.Peek()
 			running.Set(true)
 			progress.Set("正在冻结快照…")
 			errText.Set("")
 			message.Set("")
 			c := ui.Current()
 			go func() {
-				result, err := svc.FreezeSnapshot(context.Background(), snapID.Peek())
+				result, err := svc.FreezeSnapshot(context.Background(), requestedID)
 				c.Post(func() { follow(result, err) })
 			}()
 		}
 		features := func() {
+			requestedID := snapID.Peek()
 			running.Set(true)
 			progress.Set("正在构建特征…")
 			errText.Set("")
 			message.Set("")
 			c := ui.Current()
 			go func() {
-				result, err := svc.BuildFeatures(context.Background(), snapID.Peek())
+				result, err := svc.BuildFeatures(context.Background(), requestedID)
 				c.Post(func() {
 					running.Set(false)
 					progress.Set("")
