@@ -803,7 +803,9 @@ func klineScale(s KlineSeries, buf *[]float64, start, end int) chart.Linear {
 	}
 	for _, ma := range [3][]float64{s.MA5, s.MA10, s.MA20} {
 		for i := start; i < end && i < len(ma); i++ {
-			v = append(v, ma[i])
+			if ma[i] > 0 {
+				v = append(v, ma[i])
+			}
 		}
 	}
 	*buf = v

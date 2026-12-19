@@ -11,6 +11,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/pkg/storage"
 	"github.com/sjzsdu/tongstock/pkg/tdx/protocol"
+	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
 // stockView is the view of the detail page of a code: the page of the
@@ -216,6 +217,87 @@ func TestFinanceFallbackSaysWhyTheSnapshotAndTDXAreUnavailable(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not explain %q", err, want)
 		}
+	}
+}
+
+// asyncWatchlistStock is a detail service that is also a watchlist writer:
+// it blocks the add until the test releases it, so that the running state
+// and the finished state can be checked.
+type asyncWatchlistStock struct {
+	*fakeStock
+	entered chan struct{}
+	release chan struct{}
+	added   []string
+	addErr  error
+}
+
+func (f *asyncWatchlistStock) AddWatchlist(code, name, group, note string) (watchlist.WatchlistStock, error) {
+	close(f.entered)
+	<-f.release
+	f.added = append(f.added, code)
+	if f.addErr != nil {
+		return watchlist.WatchlistStock{}, f.addErr
+	}
+	return watchlist.WatchlistStock{Code: code, Name: name, Group: group, Note: note}, nil
+}
+
+func TestTheAddToWatchlistButtonRunsInTheBackground(t *testing.T) {
+	stock := &asyncWatchlistStock{
+		fakeStock: sampleStock(),
+		entered:   make(chan struct{}),
+		release:   make(chan struct{}),
+	}
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("加自选"); err != nil {
+		t.Fatal(err)
+	}
+	<-stock.entered
+	tt.Frame()
+	info, ok := tt.AccessNamed("加自选")
+	if !ok || !info.Disabled {
+		t.Fatalf("加自选在加入期间没有禁用（found=%v disabled=%v）", ok, info.Disabled)
+	}
+	if !tt.HasText("正在加入自选…") {
+		t.Fatalf("页面没有显示进行中的提示；texts %q", tt.Texts())
+	}
+
+	close(stock.release)
+	settle(tt)
+	if len(stock.added) != 1 || stock.added[0] != "600519" {
+		t.Fatalf("后台加入了 %v，期望 600519", stock.added)
+	}
+	if !tt.HasText("已加入自选") {
+		t.Fatalf("页面没有显示成功提示；texts %q", tt.Texts())
+	}
+	info, ok = tt.AccessNamed("加自选")
+	if !ok || info.Disabled {
+		t.Fatalf("加自选在完成后没有恢复（found=%v disabled=%v）", ok, info.Disabled)
+	}
+}
+
+func TestTheAddToWatchlistFailureShowsAChineseError(t *testing.T) {
+	stock := &asyncWatchlistStock{
+		fakeStock: sampleStock(),
+		entered:   make(chan struct{}),
+		release:   make(chan struct{}),
+		addErr:    errors.New("数据文件被占用"),
+	}
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+	if err := tt.Click("加自选"); err != nil {
+		t.Fatal(err)
+	}
+	<-stock.entered
+	close(stock.release)
+	settle(tt)
+	if !tt.HasText("加自选失败：数据文件被占用") {
+		t.Fatalf("页面没有显示失败提示；texts %q", tt.Texts())
+	}
+	info, ok := tt.AccessNamed("加自选")
+	if !ok || info.Disabled {
+		t.Fatalf("失败后加自选没有恢复（found=%v disabled=%v）", ok, info.Disabled)
 	}
 }
 

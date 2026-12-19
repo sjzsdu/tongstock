@@ -83,6 +83,7 @@ type stockHeaderActions struct {
 	opener    ChartWindowOpener
 	watchlist stockWatchlistAdder
 	added     *ui.Signal[string]
+	adding    *ui.Signal[bool]
 }
 
 func newStockHeaderActions(svc StockDetailService, code string, navigate func(string), detail *ui.Async[StockDetail], openers ...ChartWindowOpener) stockHeaderActions {
@@ -94,6 +95,7 @@ func newStockHeaderActions(svc StockDetailService, code string, navigate func(st
 	return stockHeaderActions{
 		svc: svc, code: code, navigate: navigate, detail: detail,
 		opener: opener, watchlist: adder, added: ui.NewSignal(""),
+		adding: ui.NewSignal(false),
 	}
 }
 
@@ -108,13 +110,27 @@ func (a stockHeaderActions) render() {
 			ui.Button("独立窗口").OnClick(func() { a.opener.OpenChart(a.code) })
 		}
 		if a.watchlist != nil {
-			ui.Button("加自选").OnClick(func() {
-				name := a.detail.Peek().Name
-				if _, err := a.watchlist.AddWatchlist(a.code, name, "default", ""); err != nil {
-					a.added.Set("加自选失败：" + err.Error())
+			ui.Button("加自选").Disabled(func() bool { return a.adding.Get() }).OnClick(func() {
+				if a.adding.Peek() {
 					return
 				}
-				a.added.Set("已加入自选")
+				code := a.code
+				name := a.detail.Peek().Name
+				adder := a.watchlist
+				a.adding.Set(true)
+				a.added.Set("正在加入自选…")
+				c := ui.Current()
+				go func() {
+					_, err := adder.AddWatchlist(code, name, "default", "")
+					c.Post(func() {
+						a.adding.Set(false)
+						if err != nil {
+							a.added.Set("加自选失败：" + err.Error())
+							return
+						}
+						a.added.Set("已加入自选")
+					})
+				}()
 			})
 		}
 		ui.Button("复制代码").OnClick(func() { ui.Current().Clipboard().SetText(a.code) })

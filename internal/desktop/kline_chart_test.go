@@ -559,6 +559,52 @@ func TestTheCrosshairSaysWhatTheBarIs(t *testing.T) {
 	}
 }
 
+// The price scale ignores the zero moving averages of the first bars:
+// the axis of a new stock starts at its lowest price, not at 0.
+func TestThePriceScaleIgnoresTheZeroMovingAverages(t *testing.T) {
+	bars := chartBars(5)
+	for i := 0; i < 4; i++ {
+		if bars.MA5[i] != 0 {
+			t.Fatalf("MA5[%d] = %v, want the zero of a bar without MA5", i, bars.MA5[i])
+		}
+	}
+	var buf []float64
+	scale := klineScale(bars, &buf, 0, len(bars.Points))
+	if scale.Lo <= 0 {
+		t.Fatalf("价格轴从 %v 开始，应忽略未成形的零均线", scale.Lo)
+	}
+	wantLo := math.Inf(1)
+	for _, p := range bars.Points {
+		wantLo = min(wantLo, p.Low)
+	}
+	if scale.Lo > wantLo {
+		t.Fatalf("价格轴下界 %v 高于有效最低价 %v", scale.Lo, wantLo)
+	}
+	for _, tick := range scale.Ticks(chartTickCount) {
+		if tick.Value <= 0 {
+			t.Fatalf("价格轴出现了零刻度：%+v", tick)
+		}
+	}
+}
+
+// With enough bars all three moving averages still widen the price range.
+func TestThePriceScaleUsesAllThreeMovingAverages(t *testing.T) {
+	bars := chartBars(25)
+	for i := range bars.MA5 {
+		bars.MA5[i] = 130
+		bars.MA10[i] = 150
+		bars.MA20[i] = 170
+	}
+	var buf []float64
+	scale := klineScale(bars, &buf, 0, len(bars.Points))
+	if scale.Hi < 170 {
+		t.Fatalf("价格轴上界 %v 没有包含 MA20=170", scale.Hi)
+	}
+	if scale.Lo > 130 {
+		t.Fatalf("价格轴下界 %v 没有包含 MA5=130", scale.Lo)
+	}
+}
+
 // The scales are measured into the buffer they are given, so that a
 // frame does not make a new one.
 func TestTheChartScalesReuseTheBufferTheyAreGiven(t *testing.T) {
