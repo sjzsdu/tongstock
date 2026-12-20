@@ -8,6 +8,7 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/marketsnapshot"
 	"github.com/sjzsdu/tongstock/internal/methodregistry"
 	"github.com/sjzsdu/tongstock/internal/methodseed"
+	"github.com/sjzsdu/tongstock/internal/methods"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/internal/selection"
 )
@@ -213,11 +215,64 @@ func (f *Facade) buildFeatures(ms *marketsnapshot.MarketSnapshot) (*marketsnapsh
 // real live tables, register. It is the CLI's `method library seed` and runs
 // as a long task because the backtest is expensive.
 func (f *Facade) SeedMethods() (<-chan SyncProgress, error) {
+	return f.seedMethodsTask("desktop-seed", methodseed.Options{})
+}
+
+// AddMethod validates one custom method definition, given as the candidate
+// JSON of `tongstock method library seed --candidate`, and registers it with
+// the verdict of the same real backtest. It returns the progress channel of
+// the long task; a definition that cannot compile is refused before the task
+// starts, with the diagnostics of the compiler.
+func (f *Facade) AddMethod(candidateJSON string) (<-chan SyncProgress, error) {
+	raw := strings.TrimSpace(candidateJSON)
+	if raw == "" {
+		return nil, fmt.Errorf("方法定义 JSON 为空")
+	}
+	var candidate methods.Candidate
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&candidate); err != nil {
+		return nil, fmt.Errorf("解析方法定义 JSON 失败: %w", err)
+	}
+	if strings.TrimSpace(candidate.Name) == "" {
+		return nil, fmt.Errorf("方法定义缺少 name（名称）")
+	}
+	compiled, diags, err := methods.Compile(&candidate)
+	if err != nil {
+		return nil, fmt.Errorf("编译方法失败: %w", err)
+	}
+	if compiled == nil || !compiled.IsExecutable() {
+		return nil, fmt.Errorf("方法定义不可执行: %s", methodDiagSummary(diags))
+	}
+	return f.seedMethodsTask("desktop-add-method", methodseed.Options{Candidates: []*methods.Candidate{&candidate}})
+}
+
+// DeleteMethod removes one method from the library. The audit trail keeps
+// the deletion event, in the same transaction as the removal.
+func (f *Facade) DeleteMethod(ctx context.Context, id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("缺少方法 ID")
+	}
+	registry, err := methodregistry.New(f.methodRepo)
+	if err != nil {
+		return err
+	}
+	return f.withWriteLock(ctx, func() error {
+		return registry.Delete(ctx, id, "用户在桌面端主动删除", "desktop")
+	})
+}
+
+// seedMethodsTask runs the compile → backtest → register pipeline of the
+// seed service as a long task, for the built-in seeds and for one custom
+// method alike.
+func (f *Facade) seedMethodsTask(taskName string, opts methodseed.Options) (<-chan SyncProgress, error) {
 	if f.engine.Tasks == nil {
 		return nil, fmt.Errorf("任务调度不可用")
 	}
 	progress := make(chan SyncProgress, 8)
-	f.engine.Tasks.Run("desktop-seed", func(taskCtx context.Context) {
+	f.engine.Tasks.Run(taskName, func(taskCtx context.Context) {
 		defer close(progress)
 		send := func(p SyncProgress) {
 			select {
@@ -225,7 +280,7 @@ func (f *Facade) SeedMethods() (<-chan SyncProgress, error) {
 			case <-taskCtx.Done():
 			}
 		}
-		send(SyncProgress{Message: "载入内置示例方法…"})
+		send(SyncProgress{Message: "正在编译并在真实数据上回测验证…"})
 		err := f.withWriteLock(taskCtx, func() error {
 			registry, err := methodregistry.New(f.methodRepo)
 			if err != nil {
@@ -243,15 +298,26 @@ func (f *Facade) SeedMethods() (<-chan SyncProgress, error) {
 			if err != nil {
 				return err
 			}
-			result, err := svc.Run(taskCtx, methodseed.Options{})
+			result, err := svc.Run(taskCtx, opts)
 			if err != nil {
 				return err
 			}
-			send(SyncProgress{
-				Done: 1, Total: 1, Message: fmt.Sprintf(
-					"方法载入完成：注册 %d，验证通过 %d（股票池 %d 只）",
-					result.Registered, result.Verified, result.UniverseSize),
-			})
+			msg := fmt.Sprintf(
+				"方法载入完成：注册 %d，验证通过 %d（股票池 %d 只）",
+				result.Registered, result.Verified, result.UniverseSize)
+			if len(opts.Candidates) > 0 && len(result.Outcomes) > 0 {
+				out := result.Outcomes[len(result.Outcomes)-1]
+				switch {
+				case out.Status == "skipped_registered":
+					msg = "同内容方法已登记过，未重复验证"
+				case out.MethodID == "":
+					msg = "未加入方法库：" + out.Error
+				default:
+					label, _ := deskMethodStatus(out.Status)
+					msg = fmt.Sprintf("「%s」验证完成，状态：%s；原因见表格「验证结论」列", out.Name, label)
+				}
+			}
+			send(SyncProgress{Done: 1, Total: 1, Message: msg})
 			return nil
 		})
 		if err != nil {
@@ -261,6 +327,25 @@ func (f *Facade) SeedMethods() (<-chan SyncProgress, error) {
 		send(SyncProgress{Done: 1, Total: 1, Message: "方法载入完成", Ended: true})
 	})
 	return progress, nil
+}
+
+// methodDiagSummary joins the error and ambiguity diagnostics of the
+// compiler into one line for the form.
+func methodDiagSummary(diags []methods.Diagnostic) string {
+	parts := make([]string, 0, len(diags))
+	for _, d := range diags {
+		if d.Level == "error" || d.Level == "ambiguous" {
+			if d.Detail != "" {
+				parts = append(parts, d.Code+": "+d.Detail)
+			} else {
+				parts = append(parts, d.Code)
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return "编译没有产出可执行规则"
+	}
+	return strings.Join(parts, "；")
 }
 
 // marketSnapshotSummary turns a snapshot into the action's result.

@@ -83,12 +83,120 @@ func TestTheSettingsPageShowsTheSecretOnlyAsItsName(t *testing.T) {
 			t.Fatalf("the secret is on the page: %q", text)
 		}
 	}
+	for _, label := range []string{"Provider", "模型", "Base URL", "请求超时", "最大 Token", "会话"} {
+		if !tt.HasText(label) {
+			t.Fatalf("the page has no %q field; texts %q", label, tt.Texts())
+		}
+	}
+	// The other themes hold their own fields: the hosts with the
+	// market data, the read-only rows with the storage.
+	if err := tt.Click("行情数据"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("主机") {
+		t.Fatalf("the market data theme has no host field; texts %q", tt.Texts())
+	}
+	if err := tt.Click("数据与存储"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if !tt.HasText("修改需重启") {
 		t.Fatalf("the read-only rows are not marked; texts %q", tt.Texts())
 	}
-	for _, label := range []string{"Provider", "模型", "Base URL", "请求超时", "最大 Token", "会话", "主机"} {
-		if !tt.HasText(label) {
-			t.Fatalf("the page has no %q field; texts %q", label, tt.Texts())
+}
+
+// TestTheSettingsPageGroupsTheConfigurationByTheme checks that the
+// configuration is grouped by theme: the page opens on the Agent, and
+// each theme shows the fields of its own theme and not the ones of
+// another.
+func TestTheSettingsPageGroupsTheConfigurationByTheme(t *testing.T) {
+	svc := &fakeSettings{view: sampleSettingsView()}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	for _, theme := range []string{"Agent", "行情数据", "数据与存储"} {
+		if !tt.HasText(theme) {
+			t.Fatalf("the page has no %q theme; texts %q", theme, tt.Texts())
+		}
+	}
+	if !tt.HasText("Provider") {
+		t.Fatalf("the agent theme does not show the provider; texts %q", tt.Texts())
+	}
+	if tt.HasText("主机") {
+		t.Fatalf("the agent theme shows the market data; texts %q", tt.Texts())
+	}
+	if err := tt.Click("行情数据"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("主机") {
+		t.Fatalf("the market data theme does not show the hosts; texts %q", tt.Texts())
+	}
+	if tt.HasText("Provider") {
+		t.Fatalf("the market data theme shows the agent fields; texts %q", tt.Texts())
+	}
+	if err := tt.Click("数据与存储"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("缓存目录") {
+		t.Fatalf("the storage theme does not show the cache; texts %q", tt.Texts())
+	}
+	// A value typed in one theme is still there in the next: the
+	// themes are windows on the same configuration.
+	if err := tt.Click("Agent"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("会话"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("kept")
+	settle(tt)
+	if !tt.HasText("有未保存修改") {
+		t.Fatalf("the page does not mark the typed value as unsaved; texts %q", tt.Texts())
+	}
+	if err := tt.Click("行情数据"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Agent"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("保存配置"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if len(svc.saved) != 1 {
+		t.Fatalf("the page saved %d times, want one", len(svc.saved))
+	}
+	if !strings.Contains(svc.saved[0].Session, "kept") {
+		t.Fatalf("the typed value did not survive the theme switch: %q", svc.saved[0].Session)
+	}
+}
+
+// TestTheSettingsPageSaysWhatEveryFieldIsFor checks that every field of
+// the agent says what it is for, under the input it belongs to.
+func TestTheSettingsPageSaysWhatEveryFieldIsFor(t *testing.T) {
+	svc := &fakeSettings{view: sampleSettingsView()}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	for _, hint := range []string{
+		"关闭时桌面端不调用任何 Agent",
+		"模型服务商：选一个就把端点、密钥环境变量和常用模型一起填好",
+		"OpenAI 兼容接口地址",
+		"要调用的模型名",
+		"只填环境变量的名字",
+		"边生成边返回",
+		"一次请求最多等待多久",
+		"一次回答的 token 上限",
+		"用来延续上一次的上下文",
+	} {
+		if !tt.HasText(hint) {
+			t.Fatalf("the page does not say %q; texts %q", hint, tt.Texts())
 		}
 	}
 }
@@ -105,16 +213,18 @@ func TestTheSettingsPageFollowsTheKeyEnvironmentItIsTyped(t *testing.T) {
 	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("API Key 环境变量：未填写") {
+	if !tt.HasText("当前未填写环境变量名") {
 		t.Fatalf("the page does not say the variable is unnamed; texts %q", tt.Texts())
 	}
-	if err := tt.Focus("API Key 环境变量"); err != nil {
+	// The field's label is on the page, so the test clicks the field
+	// by that label to write into it.
+	if err := tt.Click("API Key 环境变量"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("TONGSTOCK_TYPED_KEY")
 	settle(tt)
 
-	if !tt.HasText("API Key 环境变量 TONGSTOCK_TYPED_KEY：已设置") {
+	if !tt.HasText("当前 TONGSTOCK_TYPED_KEY：已设置") {
 		t.Fatalf("the key line does not follow the input; texts %q", tt.Texts())
 	}
 	for _, text := range tt.Texts() {
@@ -142,9 +252,13 @@ func TestTheSettingsPageShowsTheViewTheSaveReturned(t *testing.T) {
 	}
 	settle(tt)
 
-	if !tt.HasText("API Key 环境变量 TONGSTOCK_SAVED_KEY：已设置") {
+	if !tt.HasText("当前 TONGSTOCK_SAVED_KEY：已设置") {
 		t.Fatalf("the key line keeps the view of the first build; texts %q", tt.Texts())
 	}
+	if err := tt.Click("数据与存储"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if !tt.HasText("/tmp/tongstock/after-save") {
 		t.Fatalf("the read-only rows keep the view of the first build; texts %q", tt.Texts())
 	}
@@ -170,6 +284,103 @@ func TestTheFacadeSaysWhetherTheKeyIsSetWithoutReadingIt(t *testing.T) {
 	}
 	if facade.KeyPresent("") || facade.KeyPresent("   ") {
 		t.Fatal("KeyPresent says the unnamed variable is set")
+	}
+}
+
+// TestTheSettingsPageOffersTheChoicesOfTheFields checks that a field
+// that has choices offers them: the model field offers the models of
+// the provider chosen.
+func TestTheSettingsPageOffersTheChoicesOfTheFields(t *testing.T) {
+	svc := &fakeSettings{view: sampleSettingsView()}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("模型"); err != nil {
+		t.Fatalf("the page has no model field: %v", err)
+	}
+	settle(tt)
+	tt.Key(0, ui.KeyDown)
+	settle(tt)
+	if !tt.HasText("deepseek-reasoner") {
+		t.Fatalf("the model field does not offer the models of the provider; texts %q", tt.Texts())
+	}
+}
+
+// TestChoosingAProviderFillsTheModelAccess checks that choosing a
+// provider brings its endpoint, the variable that holds its key and
+// its model with it.
+func TestChoosingAProviderFillsTheModelAccess(t *testing.T) {
+	svc := &fakeSettings{view: sampleSettingsView()}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	// The provider is a choice: the test opens it by the name it
+	// shows and picks another of the choices.
+	if err := tt.Click("DeepSeek"); err != nil {
+		t.Fatalf("the page has no provider to choose: %v", err)
+	}
+	settle(tt)
+	if err := tt.Click("OpenAI"); err != nil {
+		t.Fatalf("the provider has no OpenAI among its choices: %v", err)
+	}
+	settle(tt)
+	if err := tt.Click("保存配置"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if len(svc.saved) != 1 {
+		t.Fatalf("the page saved %d times, want one", len(svc.saved))
+	}
+	saved := svc.saved[0]
+	if saved.Provider != "openai" {
+		t.Fatalf("the provider is %q, want openai", saved.Provider)
+	}
+	if saved.BaseURL != "https://api.openai.com/v1" {
+		t.Fatalf("the endpoint is %q, want the one of OpenAI", saved.BaseURL)
+	}
+	if saved.APIKeyEnv != "OPENAI_API_KEY" {
+		t.Fatalf("the key variable is %q, want the one of OpenAI", saved.APIKeyEnv)
+	}
+	if saved.Model != "gpt-4o-mini" {
+		t.Fatalf("the model is %q, want the one of OpenAI", saved.Model)
+	}
+}
+
+// TestChoosingAProviderKeepsWhatTheUserWrote checks that choosing
+// another provider replaces what the service filled and not what the
+// user wrote themselves.
+func TestChoosingAProviderKeepsWhatTheUserWrote(t *testing.T) {
+	view := sampleSettingsView()
+	view.BaseURL = "https://my-proxy.example.com/v1"
+	svc := &fakeSettings{view: view}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	// The provider is a choice: the test opens it by the name it
+	// shows and picks another of the choices.
+	if err := tt.Click("DeepSeek"); err != nil {
+		t.Fatalf("the page has no provider to choose: %v", err)
+	}
+	settle(tt)
+	if err := tt.Click("OpenAI"); err != nil {
+		t.Fatalf("the provider has no OpenAI among its choices: %v", err)
+	}
+	settle(tt)
+	if err := tt.Click("保存配置"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if len(svc.saved) != 1 {
+		t.Fatalf("the page saved %d times, want one", len(svc.saved))
+	}
+	saved := svc.saved[0]
+	if saved.BaseURL != "https://my-proxy.example.com/v1" {
+		t.Fatalf("the endpoint is %q, want the one the user wrote", saved.BaseURL)
+	}
+	if saved.APIKeyEnv != "OPENAI_API_KEY" {
+		t.Fatalf("the key variable is %q, want the one of OpenAI", saved.APIKeyEnv)
 	}
 }
 
@@ -417,7 +628,10 @@ func TestTheSettingsPageSaysWhetherThereAreUnsavedChanges(t *testing.T) {
 	if tt.HasText("有未保存修改") {
 		t.Fatalf("the page opens with an unsaved mark; texts %q", tt.Texts())
 	}
-	if err := tt.Focus("Provider"); err != nil {
+	// The field's label is on the page, so the test clicks the field
+	// by that label to write into it. The provider is a choice, not a
+	// text, so the session is the field the test writes in.
+	if err := tt.Click("会话"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("-edited")

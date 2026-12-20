@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -90,7 +91,9 @@ func (w *AuxChartWindow) chartTitle() string {
 // front of the user.
 func openMyGoChartWindow(title string, content mygo.Content, parent *mygo.Window) ChartWindow {
 	opts := mygo.WindowOptions{
-		Title: title, Width: 960, Height: 640,
+		// The window holds the toolbar, the chart and the sub chart: 640
+		// DIPs left the sub chart cut off at the bottom, so it is 800.
+		Title: title, Width: 960, Height: 800,
 		Hidden:  true,
 		Content: content,
 	}
@@ -103,17 +106,14 @@ func openMyGoChartWindow(title string, content mygo.Content, parent *mygo.Window
 	return w
 }
 
-// chartWindowHeight is how tall the chart of the window is: the window
-// is 640 DIPs and holds the toolbar, the chart and the sub chart.
-const chartWindowHeight = 320
-
 // chartWindowContent is what the auxiliary window shows: the chart of the
 // code, with the same toolbar and the same window of bars the page has.
 // Before a code was picked, it says where the code comes from instead of
-// asking the service for an empty one.
+// asking the service for an empty one. The chart is as tall as the window
+// leaves it, so that the sub chart under it stays in view.
 func chartWindowContent(svc ChartService, code *ui.Signal[string]) {
 	empty := func() bool { return strings.TrimSpace(code.Get()) == "" }
-	ui.Column().Style(shellPageStyle).Children(func() {
+	ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 		ui.Text(func() string {
 			return "K 线 · " + strings.TrimSpace(code.Get())
 		}).Style(shellSectionTitle)
@@ -137,13 +137,13 @@ func chartWindowContent(svc ChartService, code *ui.Signal[string]) {
 			ui.Errored(func(err error, reset func()) {
 				ErrorState(err, reset)
 				klineInfoBar(bars.Peek, zoom, period)
-				klineChart(func() KlineSeries { return bars.Peek() }, zoomNow, chartWindowHeight, true)
+				klineChart(func() KlineSeries { return bars.Peek() }, zoomNow, 0, true)
 			}, func() {
 				ui.Loading(func() {
 					LoadingRows(3)
 				}, func() {
 					klineInfoBar(bars.Get, zoom, period)
-					klineSeriesChart(bars, zoomNow, chartWindowHeight, true)
+					klineSeriesChart(bars, zoomNow, 0, true)
 				})
 			})
 		})

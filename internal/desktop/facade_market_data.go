@@ -261,17 +261,30 @@ type UniverseRow struct {
 
 // UniverseView is the securities master page's read model.
 type UniverseView struct {
-	Total     int            `json:"total"`
+	// Total is how many securities the master holds.
+	Total int `json:"total"`
+	// Exchanges is how many securities of the master each exchange has.
 	Exchanges map[string]int `json:"exchanges"`
-	Rows      []UniverseRow  `json:"rows"`
-	Note      string         `json:"note"`
+	// Matched is how many securities the filter matched, before the cap.
+	Matched int `json:"matched"`
+	// Rows are the securities the page shows.
+	Rows []UniverseRow `json:"rows"`
+	// Note is what the page tells about what it shows.
+	Note string `json:"note"`
 }
 
-// universeRows caps what the page renders; the search filters before this.
-const universeRows = 500
+// universeRows caps what one read returns. The filter runs before the
+// cap, so a list the user narrowed is never cut short by it, and the
+// whole market still fits in one read.
+const universeRows = 20000
 
-// Universe lists the securities master, filtered by a code/name query.
-func (f *Facade) Universe(query string) (UniverseView, error) {
+// Universe lists the securities master, filtered by the exchange and by
+// a code or name query.
+//
+// The exchange and the query are applied while the master is read: the
+// master holds every market, and a filter that came after the rows were
+// cut would leave every market but the first one empty.
+func (f *Facade) Universe(query, exchange string) (UniverseView, error) {
 	if f.stockinfo == nil {
 		return UniverseView{}, fmt.Errorf("证券主数据不可用")
 	}
@@ -280,12 +293,17 @@ func (f *Facade) Universe(query string) (UniverseView, error) {
 		return UniverseView{}, fmt.Errorf("读取证券主数据失败: %w", err)
 	}
 	query = strings.TrimSpace(query)
+	exchange = strings.TrimSpace(exchange)
 	out := UniverseView{Total: len(infos), Exchanges: map[string]int{}}
 	for _, info := range infos {
 		out.Exchanges[info.Exchange]++
+		if exchange != "" && info.Exchange != exchange {
+			continue
+		}
 		if query != "" && !strings.Contains(info.Code, query) && !strings.Contains(info.Name, query) {
 			continue
 		}
+		out.Matched++
 		if len(out.Rows) >= universeRows {
 			continue
 		}
@@ -298,10 +316,25 @@ func (f *Facade) Universe(query string) (UniverseView, error) {
 		}
 		out.Rows = append(out.Rows, row)
 	}
-	if out.Total == 0 {
-		out.Note = "证券主数据为空。回 今日决策 点「一键初始化」，或在同步卡片里执行证券主数据同步。"
-	} else if len(out.Rows) == 0 {
-		out.Note = fmt.Sprintf("没有匹配 %q 的证券。", query)
-	}
+	out.Note = universeNote(out, query, exchange)
 	return out, nil
+}
+
+// universeNote is what the page tells about what it shows: that the
+// master is empty, that the filter matched nothing — and why — or that
+// the cap cut the list short.
+func universeNote(v UniverseView, query, exchange string) string {
+	switch {
+	case v.Total == 0:
+		return "证券主数据为空。回 今日决策 点「一键初始化」，或在同步卡片里执行证券主数据同步。"
+	case v.Matched == 0 && exchange != "" && v.Exchanges[exchange] == 0:
+		return fmt.Sprintf("本地主数据里还没有%s的证券：同步时没有取到该交易所的代码。", universeExchangeName(exchange))
+	case v.Matched == 0 && query != "":
+		return fmt.Sprintf("没有匹配 %q 的证券。", query)
+	case v.Matched == 0:
+		return "没有匹配的证券。"
+	case v.Matched > len(v.Rows):
+		return fmt.Sprintf("共匹配 %d 只，已显示前 %d 行；用代码或名称缩小范围。", v.Matched, len(v.Rows))
+	}
+	return ""
 }

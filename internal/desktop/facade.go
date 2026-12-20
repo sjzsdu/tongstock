@@ -7,6 +7,8 @@ package desktop
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -616,10 +618,23 @@ func (c *SyncController) buildAndFreezeSnapshot() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// 同一天重复执行一键初始化时，快照 ID 完全相同；已冻结的 ready 快照
+	// 不可覆盖，这里按幂等处理，直接复用它而不是把整次初始化标记为失败。
+	if existing, loadErr := repo.LoadMarketSnapshot(snapshot.ID, false); loadErr == nil && existing.Frozen {
+		if !existing.IsReady() {
+			return "", fmt.Errorf("快照 %s 已冻结但覆盖不足（%s），请人工确认是否解冻重建", existing.ID, existing.ReadinessReason)
+		}
+		return fmt.Sprintf("快照 %s 已于 %s 冻结（覆盖 %.1f%%，%d/%d 只就绪），无需重建",
+			existing.ID, existing.FrozenAt.Format(dateLayout), existing.CoveragePct*100,
+			existing.ReadyKlineCodes, existing.ExpectedKlineCodes), nil
+	} else if loadErr != nil && !errors.Is(loadErr, sql.ErrNoRows) {
+		return "", loadErr
+	}
 	if err := repo.SaveMarketSnapshot(snapshot); err != nil {
 		return "", err
 	}
-	if !snapshot.IsReady() {
+	// 刚构建出来的快照还没冻结，不能用 IsReady（它要求 Frozen=true）。
+	if snapshot.Status != marketsnapshot.StatusReady {
 		return "", fmt.Errorf("覆盖不足（%s）", snapshot.ReadinessReason)
 	}
 	if err := repo.FreezeMarketSnapshot(snapshot.ID); err != nil {

@@ -3,18 +3,22 @@ package desktop
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/sjzsdu/tongstock/pkg/stockinfo"
 )
 
 // watchlistColumns are the columns of the 自选股 table: the ones the user
-// keeps, and the figures of the local securities master.
+// keeps, and the figures of the local securities master. The unit of a
+// figure lives in its header, so the cell holds the number alone and
+// never wraps. The master keeps the industry of a stock as a bare code
+// with no name behind it, so the table shows no industry column at all:
+// a code like "33" tells a reader nothing.
 var watchlistColumns = []PageColumn{
 	{"code", "代码"}, {"name", "名称"}, {"group", "分组"}, {"note", "备注"},
-	{"price", "现价"}, {"change", "涨跌幅"}, {"amount", "成交额"},
-	{"cap", "流通市值"}, {"industry", "行业"}, {"added", "加入时间"},
+	{"price", "现价"}, {"change", "涨跌幅"},
+	{"amount", "成交额（万元）"}, {"cap", "流通市值（亿元）"},
+	{"added", "加入时间"},
 }
 
 // watchlistPage is the 自选股 read model: the stocks the user keeps, with
@@ -48,7 +52,7 @@ func (f *Facade) watchlistPage(context.Context) (PageData, error) {
 			"code": s.Code, "name": s.Name, "group": s.Group,
 			"note": s.Note, "added": pageDate(s.AddedAt),
 			"price": "—", "change": "—", "amount": "—",
-			"cap": "—", "industry": "—",
+			"cap": "—",
 		}
 		if !ok {
 			missing++
@@ -62,9 +66,8 @@ func (f *Facade) watchlistPage(context.Context) (PageData, error) {
 			} else {
 				missing++
 			}
-			cells["amount"] = fmt.Sprintf("%.2f 万元", info.Amount)
-			cells["cap"] = fmt.Sprintf("%.2f 亿元", info.MarketCap)
-			cells["industry"] = industryText(info.Industry)
+			cells["amount"] = fmt.Sprintf("%.2f", info.Amount)
+			cells["cap"] = fmt.Sprintf("%.2f", info.MarketCap)
 		}
 		p.Rows = append(p.Rows, pageRow(cells))
 	}
@@ -104,13 +107,4 @@ func (f *Facade) stockMaster() (map[string]stockinfo.StockInfo, error) {
 		out[info.Code] = info
 	}
 	return out, nil
-}
-
-// industryText is the industry of a stock as the master has it: its code,
-// or a dash when the master has none.
-func industryText(code uint16) string {
-	if code == 0 {
-		return "—"
-	}
-	return strconv.Itoa(int(code))
 }

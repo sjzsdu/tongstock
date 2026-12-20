@@ -25,8 +25,8 @@ func TestTheWatchlistPageAddsTheFiguresOfTheMaster(t *testing.T) {
 	}
 	row := watchlistRowOf(t, page, "600519")
 	want := map[string]string{
-		"price": "1688.50", "change": "+1.25%", "amount": "12345.60 万元",
-		"cap": "21000.50 亿元", "industry": "33",
+		"price": "1688.50", "change": "+1.25%", "amount": "12345.60",
+		"cap": "21000.50",
 	}
 	for key, value := range want {
 		if row.Cells[key] != value {
@@ -51,7 +51,7 @@ func TestTheWatchlistPageShowsADashForWhatTheMasterDoesNotHave(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := watchlistRowOf(t, page, "000001")
-	for _, key := range []string{"price", "change", "amount", "cap", "industry"} {
+	for _, key := range []string{"price", "change", "amount", "cap"} {
 		if row.Cells[key] != "—" {
 			t.Errorf("the %s cell is %q, want a dash", key, row.Cells[key])
 		}
@@ -81,7 +81,7 @@ func TestTheWatchlistPageShowsADashForAZeroPrice(t *testing.T) {
 	if row.Cells["price"] != "—" || row.Cells["change"] != "—" {
 		t.Errorf("a zero quote shows %q / %q, want — / —", row.Cells["price"], row.Cells["change"])
 	}
-	if row.Cells["amount"] != "100.00 万元" {
+	if row.Cells["amount"] != "100.00" {
 		t.Errorf("the other figures of the master were lost: amount %q", row.Cells["amount"])
 	}
 	if !strings.Contains(page.Note, "1 只缺少行情") {
@@ -105,6 +105,37 @@ func TestTheWatchlistPageSaysWhenThereIsNoMaster(t *testing.T) {
 	}
 	if !strings.Contains(page.Note, "1 只自选股不在本地证券主数据中") {
 		t.Errorf("the page does not say what is missing; note %q", page.Note)
+	}
+}
+
+// TestTheWatchlistTableKeepsTheUnitsInItsHeaders checks that the unit of
+// a figure lives in the header of its column, so the cell holds the
+// number alone and has no reason to wrap, and that the table has no
+// industry column: the master keeps the industry of a stock as a bare
+// code, which tells a reader nothing.
+func TestTheWatchlistTableKeepsTheUnitsInItsHeaders(t *testing.T) {
+	facade := newCacheOnlyFacade(t, nil)
+	seedStockMaster(t, facade)
+	seedWatchlistRow(t, facade, "600519")
+
+	page, err := facade.Page(context.Background(), PageWatchlist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]string{}
+	for _, col := range page.Columns {
+		labels[col.Key] = col.Label
+	}
+	for key, want := range map[string]string{
+		"amount": "成交额（万元）",
+		"cap":    "流通市值（亿元）",
+	} {
+		if labels[key] != want {
+			t.Errorf("the %s header is %q, want %q", key, labels[key], want)
+		}
+	}
+	if _, ok := labels["industry"]; ok {
+		t.Errorf("the table shows the industry column %q, which no reader can make sense of", labels["industry"])
 	}
 }
 

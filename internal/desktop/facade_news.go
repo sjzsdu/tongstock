@@ -108,14 +108,27 @@ func (f *Facade) StockNews(ctx context.Context, code string) (NewsView, error) {
 	return out, nil
 }
 
-// TopicRow is one stock of the hot list of a day.
+// TopicHeadline is one representative news item that put a stock on the
+// hot list: why the stock is hot, with the original article to read.
+type TopicHeadline struct {
+	Time    string `json:"time"`
+	Source  string `json:"source"`
+	Title   string `json:"title"`
+	Summary string `json:"summary"`
+	URL     string `json:"url"`
+	Match   string `json:"match"`
+}
+
+// TopicRow is one stock of the hot list of a day. Headlines carry the
+// evidence behind the rank, so the desktop can show why the stock is hot.
 type TopicRow struct {
-	Rank     int    `json:"rank"`
-	Code     string `json:"code"`
-	Name     string `json:"name"`
-	Mentions int    `json:"mentions"`
-	HotScore int    `json:"hot_score"`
-	Sources  string `json:"sources"`
+	Rank      int             `json:"rank"`
+	Code      string          `json:"code"`
+	Name      string          `json:"name"`
+	Mentions  int             `json:"mentions"`
+	HotScore  int             `json:"hot_score"`
+	Sources   string          `json:"sources"`
+	Headlines []TopicHeadline `json:"headlines"`
 }
 
 // TopicView is the result of `tongstock topic [date]`.
@@ -152,11 +165,22 @@ func (f *Facade) HotTopics(ctx context.Context, date string) (TopicView, error) 
 		Status: result.Status, Message: result.Message, SyncedCount: result.SyncedCount,
 	}
 	for i, item := range result.Items {
-		out.Rows = append(out.Rows, TopicRow{
+		row := TopicRow{
 			Rank: i + 1, Code: item.Code, Name: item.Name,
 			Mentions: item.Mentions, HotScore: item.HotScore,
 			Sources: strings.Join(item.Sources, "、"),
-		})
+		}
+		for _, h := range item.Headlines {
+			row.Headlines = append(row.Headlines, TopicHeadline{
+				Time:    h.PublishTime.Format(dateTimeLayout),
+				Source:  string(h.Source),
+				Title:   h.Title,
+				Summary: h.Summary,
+				URL:     h.URL,
+				Match:   h.MatchReason,
+			})
+		}
+		out.Rows = append(out.Rows, row)
 	}
 	if len(out.Rows) == 0 && out.Message == "" {
 		out.Message = "该日期没有可用的资讯。"

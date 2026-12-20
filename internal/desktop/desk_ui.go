@@ -59,6 +59,32 @@ func SectionCard(title, hint string, body func()) {
 	})
 }
 
+// SectionCardTip is a card whose explanation is a tooltip: the page
+// says what it does on hover, and the card keeps the room for the data.
+func SectionCardTip(title, tip string, body func()) {
+	ui.Column().Style(shellCardStyle).Children(func() {
+		if title != "" {
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(6), style.Align(style.Center))).Children(func() {
+				ui.Text(title).Style(style.Of(
+					style.FontSize(shell.FontSizeSection),
+					style.FontWeight(style.Bold),
+					style.TextColor(shell.Text),
+				))
+				if tip != "" {
+					ui.Text("说明").Style(style.Of(
+						style.FontSize(shell.FontSizeMuted),
+						style.TextColor(shell.TextMuted),
+						style.Cursor(style.CursorPointer),
+					)).Tooltip(tip)
+				}
+			})
+		}
+		if body != nil {
+			body()
+		}
+	})
+}
+
 // StatTile is a small tile that shows one number: its label, its value and
 // the tone of the value.
 func StatTile(label, value string, tone func() string) {

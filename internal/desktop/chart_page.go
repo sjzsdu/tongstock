@@ -108,7 +108,7 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 			}
 		}
 
-		ui.Column().Style(shellPageStyle).Children(func() {
+		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			PageHeader("K 线与指标", func() string {
 				if code == "" {
 					return "输入一个六位代码查看 K 线"
@@ -150,7 +150,10 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 				})
 				return
 			}
-			ui.Column().Style(shellCardStyle).Children(func() {
+			// The card and the chart in it share what the page has left:
+			// the chart is as tall as the window leaves it, so that the
+			// sub chart under it stays in view rather than below the edge.
+			ui.Column().Style(style.Of(shellCardStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 				klineToolbar(zoom)
 				ui.Errored(func(err error, reset func()) {
 					ErrorState(err, reset)
@@ -158,14 +161,14 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 					// read failed, so the chart draws them with Peek.
 					klineFactsBar(bars.Peek, period)
 					klineSummaryRow(bars.Peek, zoom)
-					klineChart(func() KlineSeries { return bars.Peek() }, zoomNow, 360, true)
+					klineChart(func() KlineSeries { return bars.Peek() }, zoomNow, 0, true)
 				}, func() {
 					ui.Loading(func() {
 						LoadingRows(3)
 					}, func() {
 						klineFactsBar(bars.Get, period)
 						klineSummaryRow(bars.Get, zoom)
-						klineSeriesChart(bars, zoomNow, 360, true)
+						klineSeriesChart(bars, zoomNow, 0, true)
 					})
 				})
 			})
@@ -241,90 +244,80 @@ func periodLabel(period string) string {
 	return period
 }
 
-// klineToolbar is the row of the periods, the sub chart and the window
-// of bars to show, with what the lines of the sub chart are. The page
-// and the window of a code share it, and with it the period, the sub
-// chart and the bars they show.
-func klineToolbar(zoom func() *chartZoom) {
-	chip := func(label string, active func() bool, on func()) ui.Element {
-		return ui.Button(label).Style(style.Of(
-			style.FontSize(shell.FontMuted),
-			style.TextColor(func() style.Color {
-				if active() {
-					return shell.Primary
-				}
-				return shell.TextMuted
-			}),
-			style.BorderColor(func() style.Color {
-				if active() {
-					return shell.Primary
-				}
-				return shell.Border
-			}),
-			style.BorderWidth(1),
-			style.Radius(999),
-			style.Padding(3, 10),
-		)).OnClick(on)
+// chartSubLabel is the name of the sub chart of a kind.
+func chartSubLabel(kind string) string {
+	for _, item := range chartSubs {
+		if item.value == kind {
+			return item.label
+		}
 	}
-	ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(func() {
-		// The hint says what the chart does with the mouse and the keys:
-		// without it, none of it is to be guessed.
-		ui.Text(chartHintText).Style(shellMutedText)
-		// The three rows of chips wrap onto another line instead of
-		// sliding sideways, so that the last of them is to be found in a
-		// narrow window.
-		ui.Row().Style(style.Of(
-			style.Width(style.Fill),
-			style.Gap(8),
-			style.Align(style.Center),
-			style.Wrap(true),
-		)).Children(func() {
+	return kind
+}
+
+// chartSpanLabel is the name of a window of bars.
+func chartSpanLabel(span int) string {
+	for _, item := range spanChoices {
+		if item.value == span {
+			return item.label
+		}
+	}
+	return strconv.Itoa(span) + "根"
+}
+
+// klineToolbar is the row above the chart: one button opening the
+// settings — the period, the sub chart and the window of bars —, the
+// settings it now holds, the button that goes back to the newest bars,
+// and the tip for the mouse and the keys, which shows as its tooltip so
+// that it takes no line of its own. The page and the window of a code
+// share it, and with it the period, the sub chart and the bars they
+// show.
+func klineToolbar(zoom func() *chartZoom) {
+	ui.Row().Style(style.Of(
+		style.Width(style.Fill),
+		style.Gap(8),
+		style.Align(style.Center),
+		style.Wrap(true),
+	)).Children(func() {
+		ui.PopoverMenuButton("图表设置", func(m *ui.Menu) {
+			// Each group names itself, then its choices with a mark on
+			// the one in use: choosing one sets it and closes the menu.
+			m.Item("周期").Disabled(true)
 			for _, item := range chartPeriods {
 				period := item
-				chip(period.label,
-					func() bool { return chartPeriodSignal.Get() == period.value },
-					func() { chartPeriodSignal.Set(period.value) })
+				m.Item(period.label).
+					Radio(chartPeriodSignal.Get() == period.value).
+					OnClick(func() { chartPeriodSignal.Set(period.value) })
 			}
-		})
-		ui.Row().Style(style.Of(
-			style.Width(style.Fill),
-			style.Gap(8),
-			style.Align(style.Center),
-			style.Wrap(true),
-		)).Children(func() {
-			ui.Text("副图").Style(shellMutedText)
+			m.Separator()
+			m.Item("副图").Disabled(true)
 			for _, item := range chartSubs {
 				sub := item
-				chip(sub.label,
-					func() bool { return chartSubSignal.Get() == sub.value },
-					func() { chartSubSignal.Set(sub.value) })
+				m.Item(sub.label).
+					Radio(chartSubSignal.Get() == sub.value).
+					OnClick(func() { chartSubSignal.Set(sub.value) })
 			}
-		})
-		// What the lines of the sub chart are stands on a line of its
-		// own, so that it does not squeeze the buttons beside it; the
-		// whole of it is in the tip for a window too narrow to show it.
-		ui.Text(func() string { return chartSubHint(chartSubKind()) }).
-			Style(style.Of(shellMutedText, style.SingleLine(true))).
-			Tooltip(func() string { return chartSubHint(chartSubKind()) })
-		ui.Row().Style(style.Of(
-			style.Width(style.Fill),
-			style.Gap(8),
-			style.Align(style.Center),
-			style.Wrap(true),
-		)).Children(func() {
-			ui.Text("显示").Style(shellMutedText)
+			m.Separator()
+			m.Item("显示").Disabled(true)
 			for _, item := range spanChoices {
 				choice := item
-				chip(choice.label,
-					func() bool { return zoom().span.Get() == choice.value },
-					func() {
+				m.Item(choice.label).
+					Radio(zoom().span.Get() == choice.value).
+					OnClick(func() {
 						// A window of bars is the newest of them.
 						zoom().span.Set(choice.value)
 						zoom().offset.Set(0)
 					})
 			}
-			ui.Button("回到最新").OnClick(func() { resetChartZoom(zoom()) })
 		})
+		// What the settings now are, to be read without opening them.
+		ui.Text(func() string {
+			return periodLabel(chartPeriodSignal.Get()) + " · " +
+				chartSubLabel(chartSubSignal.Get()) + " · " +
+				chartSpanLabel(zoom().span.Get())
+		}).Style(shellMutedText).
+			Tooltip(func() string { return chartSubHint(chartSubKind()) })
+		ui.Button("回到最新").OnClick(func() { resetChartZoom(zoom()) })
+		ui.Text("操作提示").Style(shellMutedText).Tooltip(chartHintText)
 	})
 }
 

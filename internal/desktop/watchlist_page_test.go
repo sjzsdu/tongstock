@@ -159,7 +159,7 @@ func TestFilteredWatchlistRowsAreStillRemoved(t *testing.T) {
 	if !tt.HasText("移除选中 (2)") {
 		t.Fatalf("the two rows were not chosen; texts %q", tt.Texts())
 	}
-	if !tt.HasText("已选中 2 只（其中 0 只被当前筛选隐藏）") {
+	if !tt.HasText("已选中 2 只") {
 		t.Fatalf("the page does not count the selection without a filter; texts %q", tt.Texts())
 	}
 
@@ -226,7 +226,7 @@ func TestWatchlistWritesReleaseTheirButtons(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if err := tt.Focus("代码"); err != nil {
+	if err := tt.Focus("股票代码"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("600519")
@@ -260,7 +260,7 @@ func TestWatchlistWritesReleaseTheirButtons(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if err := tt.Focus("代码"); err != nil {
+	if err := tt.Focus("股票代码"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("000001")
@@ -367,7 +367,7 @@ func TestWatchlistEditAreaNeedsExactlyOneRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if !tt.HasText("已选中 0 只（其中 0 只被当前筛选隐藏）") {
+	if !tt.HasText("未选中行") {
 		t.Fatalf("the clear button did not clear the selection; texts %q", tt.Texts())
 	}
 
@@ -391,10 +391,6 @@ func TestWatchlistPageScrollsToTheEditorAtNarrowHeight(t *testing.T) {
 	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 960, 640)
 	settle(tt)
 
-	if err := tt.Click("添加自选股"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
 	if err := tt.Click("600519"); err != nil {
 		t.Fatal(err)
 	}
@@ -424,5 +420,67 @@ func TestWatchlistPageScrollsToTheEditorAtNarrowHeight(t *testing.T) {
 	save, ok := tt.Find("保存")
 	if !ok || save.Y+save.H <= 0 || save.Y >= 640 {
 		t.Fatalf("the editor save button is not reachable in the window: %v (found=%v)", save, ok)
+	}
+}
+
+// TestTheWatchlistAddsInADialog checks that adding a stock happens in a
+// dialog over the page: the words that say what the fields take are in
+// the dialog and nowhere else, the list behind it takes no click, and a
+// cancel adds nothing.
+func TestTheWatchlistAddsInADialog(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsForFilter())
+	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if tt.HasText(watchlistAddHint) {
+		t.Fatalf("the page states what the add form takes before it opens; texts %q", tt.Texts())
+	}
+	if err := tt.Click("添加自选股"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText(watchlistAddHint) {
+		t.Fatalf("the add dialog does not say what its fields take; texts %q", tt.Texts())
+	}
+
+	// The dialog is modal: a row of the list under its backdrop takes
+	// no click, so the choice of a row stays where it was.
+	if err := tt.Click("600519"); err == nil {
+		settle(tt)
+	}
+	if !tt.HasText("未选中行") {
+		t.Fatalf("the list took a click while the add dialog showed; texts %q", tt.Texts())
+	}
+
+	if err := tt.Click("取消"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.HasText(watchlistAddHint) {
+		t.Fatalf("cancel left the add dialog open; texts %q", tt.Texts())
+	}
+	if added, _, _ := svc.counts(); added != 0 {
+		t.Fatalf("the page added %d stocks without the user adding one", added)
+	}
+}
+
+// TestTheSelectionHintShowsOnTheHelpMark checks that the words which only
+// explain how the table is used are not written on the page: they show
+// when the pointer rests on the "?" of the filter card.
+func TestTheSelectionHintShowsOnTheHelpMark(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsForFilter())
+	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if tt.HasText(watchlistSelectHint) {
+		t.Fatalf("the page states its selection hint outright; texts %q", tt.Texts())
+	}
+	if err := tt.Hover("?"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(2 * time.Second)
+	settle(tt)
+	if !tt.HasText(watchlistSelectHint) {
+		t.Fatalf("the help mark does not show the hint; texts %q", tt.Texts())
 	}
 }

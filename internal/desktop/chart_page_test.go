@@ -3,6 +3,7 @@ package desktop
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
@@ -29,9 +30,18 @@ func TestTheChartPageShowsTheChartAndOpensItsWindow(t *testing.T) {
 	tt := ui.NewTester(chartView(ChartPage(stock, opener, nil), "600519"), 1280, 800)
 	settle(tt)
 
-	for _, want := range []string{"600519", "日K", "周K", "在独立窗口打开", "成交量"} {
+	for _, want := range []string{"600519", "图表设置", "日K · 成交量 · 120根", "在独立窗口打开"} {
 		if !tt.HasText(want) {
 			t.Errorf("the page does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+
+	// The period, the sub chart and the window of bars are the menu of
+	// the settings button rather than rows of chips of their own.
+	openChartSettings(t, tt)
+	for _, want := range []string{"周期", "周K", "副图", "MACD", "显示", "60根", "全部"} {
+		if !tt.HasText(want) {
+			t.Errorf("the settings menu does not show %q; texts %q", want, tt.Texts())
 		}
 	}
 
@@ -107,26 +117,36 @@ func TestTheAuxiliaryWindowIsOpenedOnlyOnce(t *testing.T) {
 }
 
 // TestTheChartPageTellsHowToUseIt checks that the page says what the
-// mouse and the keys do: a chart that says nothing leaves the user
-// guessing what it is.
+// mouse and the keys do, as the tooltip of the tip above the chart: a
+// chart that says nothing leaves the user guessing what it is, and the
+// tip takes no line of its own.
 func TestTheChartPageTellsHowToUseIt(t *testing.T) {
 	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), 1280, 800)
 	settle(tt)
 
+	if !tt.HasText("操作提示") {
+		t.Fatalf("the page does not offer the tip; texts %q", tt.Texts())
+	}
+	if err := tt.Hover("操作提示"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(2 * time.Second)
+	settle(tt)
 	for _, want := range []string{"滚轮缩放", "拖动平移", "悬停查看十字光标", "←/→ 移动", "Esc 取消", "按钮回到最新"} {
 		if !tt.HasText(want) {
-			t.Errorf("the page does not say %q; texts %q", want, tt.Texts())
+			t.Errorf("the tip does not say %q; texts %q", want, tt.Texts())
 		}
 	}
 }
 
 // TestTheChartPageShowsEveryPeriodAtTheWidthOfASmallWindow checks that
-// every period is inside a window of 960: the chips wrap onto a second
-// line instead of sliding out of sight.
+// every period is inside a window of 960: the settings menu opens over
+// the page with room to spare instead of sliding out of sight.
 func TestTheChartPageShowsEveryPeriodAtTheWidthOfASmallWindow(t *testing.T) {
 	const width = 960
 	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), width, 800)
 	settle(tt)
+	openChartSettings(t, tt)
 
 	for _, item := range chartPeriods {
 		label := item.label
@@ -141,13 +161,14 @@ func TestTheChartPageShowsEveryPeriodAtTheWidthOfASmallWindow(t *testing.T) {
 	}
 }
 
-// TestTheChartPageKeepsEveryPeriodInReachInANarrowWindow checks the
-// wrap itself: in a window too narrow for one line of chips, the last
-// of the periods is still on the page.
+// TestTheChartPageKeepsEveryPeriodInReachInANarrowWindow checks the menu
+// itself: in a window too narrow for the chips of old, the settings
+// still open and the last of the periods is still to be chosen.
 func TestTheChartPageKeepsEveryPeriodInReachInANarrowWindow(t *testing.T) {
 	const width = 420
 	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), width, 800)
 	settle(tt)
+	openChartSettings(t, tt)
 
 	for _, item := range chartPeriods {
 		label := item.label
@@ -161,27 +182,26 @@ func TestTheChartPageKeepsEveryPeriodInReachInANarrowWindow(t *testing.T) {
 	}
 }
 
-// TestTheChartPageSaysWhatTheSubChartDrawsOnALineOfItsOwn checks that
-// the note of the sub chart stands below the buttons, not beside them,
-// where it would squeeze them.
-func TestTheChartPageSaysWhatTheSubChartDrawsOnALineOfItsOwn(t *testing.T) {
+// TestTheChartPageSaysWhatTheSubChartDrawsInATip checks that the note of
+// the sub chart is the tooltip of the settings it holds, where it says
+// what the lines drawn are without squeezing the row.
+func TestTheChartPageSaysWhatTheSubChartDrawsInATip(t *testing.T) {
 	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), 1280, 800)
 	settle(tt)
 
-	note := "柱 成交量 · 线 5日 / 10日 均量"
+	const settings = "日K · 成交量 · 120根"
+	if !tt.HasText(settings) {
+		t.Fatalf("the page does not say its settings; texts %q", tt.Texts())
+	}
+	if err := tt.Hover(settings); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(2 * time.Second)
+	settle(tt)
+
+	const note = "柱 成交量 · 线 5日 / 10日 均量"
 	if !tt.HasText(note) {
 		t.Fatalf("the page does not say what the sub chart draws; texts %q", tt.Texts())
-	}
-	noteRect, ok := tt.Find(note)
-	if !ok {
-		t.Fatalf("the page does not show the note of the sub chart; texts %q", tt.Texts())
-	}
-	chipRect, ok := tt.Find("MACD")
-	if !ok {
-		t.Fatalf("the page does not show the sub charts; texts %q", tt.Texts())
-	}
-	if noteRect.Y <= chipRect.Y {
-		t.Errorf("the note of the sub chart is at y=%v, not below the chips at y=%v", noteRect.Y, chipRect.Y)
 	}
 }
 

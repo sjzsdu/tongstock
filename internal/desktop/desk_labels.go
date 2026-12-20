@@ -1,6 +1,8 @@
 package desktop
 
-import "strings"
+import (
+	"strings"
+)
 
 // The desktop pages speak the enums the kernel stores (hold, watch,
 // ready, verified, ...) while the user reads Chinese. The functions in
@@ -234,6 +236,74 @@ func deskMethodStatus(status string) (string, string) {
 		return state.label, state.tone
 	}
 	return status, deskToneMuted
+}
+
+// deskMethodConfidenceReason turns the reason code the validation factory
+// wrote into one sentence the user can read. An unknown code is shown as
+// it came, never hidden.
+func deskMethodConfidenceReason(code string) string {
+	reason := strings.TrimSpace(code)
+	if reason == "" {
+		return ""
+	}
+	switch {
+	case strings.HasPrefix(reason, "hard_blocker:"):
+		return "硬门槛未通过：" + deskBlockerText(strings.TrimPrefix(reason, "hard_blocker:"))
+	case strings.HasPrefix(reason, "soft_blocker:"):
+		return "软门槛未通过：" + deskBlockerText(strings.TrimPrefix(reason, "soft_blocker:"))
+	}
+	switch reason {
+	case "strong_evidence":
+		return "证据充分"
+	case "insufficient_oos_trades":
+		return "样本外交易少于 8 笔，数据不足"
+	case "no_trades":
+		return "回测没有产生交易"
+	case "multiple_testing_not_significant":
+		return "多重检验不显著"
+	case "oos_sharpe_below_threshold":
+		return "样本外夏普低于 0.5"
+	case "oos_max_drawdown_above_threshold":
+		return "样本外最大回撤超过 40%"
+	}
+	return reason
+}
+
+// deskBlockerText is the Chinese name of the critic issue that blocked a
+// method. The issue codes carry the hash of the method after a dash, so
+// they are matched by prefix.
+func deskBlockerText(code string) string {
+	switch {
+	case strings.HasPrefix(code, "ss-trades"):
+		return "交易次数过少"
+	case strings.HasPrefix(code, "ss-sample"):
+		return "样本量不足"
+	case strings.HasPrefix(code, "bl-excess"):
+		return "超额收益不足"
+	case strings.HasPrefix(code, "bl-sharpe"):
+		return "超额夏普不足"
+	case strings.HasPrefix(code, "bl-return"):
+		return "收益过低"
+	case strings.HasPrefix(code, "bl-underperform"):
+		return "跑输基准"
+	case strings.HasPrefix(code, "dl-embargo"):
+		return "隔离期过短"
+	case strings.HasPrefix(code, "dl-purge"):
+		return "清洗期过短"
+	case strings.HasPrefix(code, "dl-overlap"):
+		return "训练与验证集重叠"
+	case strings.HasPrefix(code, "cs-ratio"):
+		return "成本占比过高"
+	case strings.HasPrefix(code, "cs-impact"):
+		return "成本对收益影响过大"
+	case strings.HasPrefix(code, "conc-weight"):
+		return "单票权重过高"
+	case strings.HasPrefix(code, "conc-index"):
+		return "集中度指数过高"
+	case strings.HasPrefix(code, "nar-"):
+		return "叙事偏差"
+	}
+	return code
 }
 
 // deskBoolLabel is the Chinese name of a flag.

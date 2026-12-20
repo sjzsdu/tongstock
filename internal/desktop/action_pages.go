@@ -298,8 +298,44 @@ func splitCodes(raw string) []string {
 	return out
 }
 
-// MethodsPage is 我的选股方法: the method library and the seed action that
-// compiles, backtests and registers the built-in examples.
+// MethodAdminService is the write path of 我的选股方法 when the service
+// supports it: add one custom method and delete the chosen methods.
+// *Facade implements it.
+type MethodAdminService interface {
+	AddMethod(candidateJSON string) (<-chan SyncProgress, error)
+	DeleteMethod(ctx context.Context, id string) error
+}
+
+// methodCandidateTemplate is a valid definition of the method compiler, so
+// that a new method can be made by changing the rules of a working example.
+const methodCandidateTemplate = `{
+  "name": "我的新高放量策略",
+  "description": "收盘价创 20 日新高、成交量高于 20 日均量且站上 10 日线时入场；跌破 10 日线离场。",
+  "source_kind": "structured",
+  "universe": "universe_usable",
+  "feature_deps": ["close", "ma10", "prevhigh20", "volume", "volma20"],
+  "position_mode": "pct_equity",
+  "position_pct": 0.1,
+  "holding_min_days": 3,
+  "holding_max_days": 20,
+  "stop_loss_pct": -0.07,
+  "take_profit_pct": 0.2,
+  "entry_rule": {
+    "type": "and",
+    "children": [
+      {"type": "compare", "op": "gt", "left": {"type": "indicator", "indicator": "close"}, "right": {"type": "indicator", "indicator": "prevhigh20"}},
+      {"type": "compare", "op": "gt", "left": {"type": "indicator", "indicator": "volume"}, "right": {"type": "indicator", "indicator": "volma20"}},
+      {"type": "compare", "op": "gt", "left": {"type": "indicator", "indicator": "close"}, "right": {"type": "indicator", "indicator": "ma10"}}
+    ]
+  },
+  "exit_rule": {"type": "compare", "op": "lt", "left": {"type": "indicator", "indicator": "close"}, "right": {"type": "indicator", "indicator": "ma10"}}
+}`
+
+// MethodsPage is 我的选股方法: the method library, the action that loads the
+// built-in examples, the form that adds a custom method, the detail of the
+// chosen row and its removal. The page scrolls as a whole and the table
+// hides its rows inside the card, so a long library never pushes the page
+// past the window.
 func MethodsPage(svc ActionService) shell.Page {
 	return func(string) {
 		revision := ui.NewSignal(0)
@@ -310,7 +346,15 @@ func MethodsPage(svc ActionService) shell.Page {
 		result := ui.NewSignal("")
 		statusFilter := ui.NewSignal("")
 		healthMin := ui.NewSignal("")
+		chosen := ui.NewSet[string]()
+		addOpen := ui.NewSignal(false)
+		addRunning := ui.NewSignal(false)
+		addResult := ui.NewSignal("")
+		candidateJSON := ui.NewSignal("")
+		confirmDelete := ui.NewSignal(false)
+		busy := ui.NewSignal(false)
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
+		admin, _ := svc.(MethodAdminService)
 
 		run := func() {
 			ch, err := svc.SeedMethods()
@@ -341,40 +385,203 @@ func MethodsPage(svc ActionService) shell.Page {
 			}()
 		}
 
-		ui.Column().Style(shellPageStyle).Children(func() {
-			PageHeader("我的选股方法", nil, func() {
-				ui.Button("刷新").OnClick(refresh)
-			})
-			OfflineBanner(svc)
-			actionCard("载入内置示例方法",
-				"逐个编译并在真实数据上回测，按验证工厂的结论注册；未过门槛的方法会如实标注为已拒绝。",
-				"载入内置方法", running, result, run)
-			ui.Errored(func(err error, reset func()) {
-				ErrorState(err, reset)
-			}, func() {
-				ui.Loading(func() {
-					LoadingRows(3)
-				}, func() {
-					listMetaRow(data)
-					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
-						ui.SelectNamed(statusFilter, methodStatusChoices, methodStatusFilterLabel).Label("状态过滤")
-						ui.TextInput(healthMin).Placeholder("最低健康分").Label("健康分")
+		runAdd := func() {
+			if admin == nil {
+				addResult.Set("当前服务不支持新增方法")
+				return
+			}
+			raw := strings.TrimSpace(candidateJSON.Peek())
+			if raw == "" {
+				addResult.Set("请先粘贴方法定义 JSON，或点「填入示例模板」后再修改")
+				return
+			}
+			ch, err := admin.AddMethod(raw)
+			if err != nil {
+				addResult.Set("新增失败：" + err.Error())
+				return
+			}
+			addRunning.Set(true)
+			addResult.Set("正在编译并在真实数据上回测验证…")
+			c := ui.Current()
+			go func() {
+				for p := range ch {
+					update := p
+					c.Post(func() {
+						if update.Message != "" {
+							addResult.Set(update.Message)
+						}
+						if update.Ended {
+							addRunning.Set(false)
+							if update.Err != "" {
+								addResult.Set("新增失败：" + update.Err)
+								return
+							}
+							refresh()
+						}
 					})
-					DeskTable(DeskTableOptions{
-						PageID: PageMethods,
-						Columns: []PageColumn{
-							{"id", "ID"}, {"name", "名称"}, {"status", "状态"}, {"version", "版本"},
-							{"health", "健康分"}, {"updated", "更新时间"},
-						},
-						Rows:       func() []PageRow { return methodRows(data, statusFilter, healthMin) },
-						Cell:       methodCell,
-						EmptyTitle: "没有数据",
-						EmptyHint:  func() string { return methodsEmptyHint(data) },
+				}
+			}()
+		}
+
+		deleteSelected := func() {
+			if admin == nil || busy.Peek() {
+				return
+			}
+			ids := make([]string, 0, chosen.PeekLen())
+			for _, key := range chosen.PeekKeys() {
+				if id := strings.TrimSpace(key); id != "" {
+					ids = append(ids, id)
+				}
+			}
+			if len(ids) == 0 {
+				return
+			}
+			busy.Set(true)
+			result.Set("正在删除方法…")
+			c := ui.Current()
+			go func() {
+				failed := 0
+				var firstErr error
+				for _, id := range ids {
+					if err := admin.DeleteMethod(context.Background(), id); err != nil {
+						failed++
+						if firstErr == nil {
+							firstErr = err
+						}
+					}
+				}
+				c.Post(func() {
+					busy.Set(false)
+					if failed > 0 {
+						result.Set(fmt.Sprintf("删除失败 %d 个：%s", failed, firstErr.Error()))
+					} else {
+						result.Set(fmt.Sprintf("已删除 %d 个方法", len(ids)))
+					}
+					chosen.Clear()
+					refresh()
+				})
+			}()
+		}
+
+		// selectedRow is the row of the one method the user chose, when
+		// there is exactly one.
+		selectedRow := func() (PageRow, bool) {
+			keys := chosen.PeekKeys()
+			if len(keys) != 1 {
+				return PageRow{}, false
+			}
+			id := strings.TrimSpace(keys[0])
+			for _, r := range data.Get().Rows {
+				if r.Cells["id"] == id {
+					return r, true
+				}
+			}
+			return PageRow{}, false
+		}
+
+		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
+			PageHeader("我的选股方法", nil, func() {
+				ui.Button("刷新").Disabled(func() bool { return busy.Get() }).OnClick(refresh)
+				ui.Button(func() string {
+					if addOpen.Get() {
+						return "收起新增"
+					}
+					return "新增方法"
+				}).OnClick(func() { addOpen.Set(!addOpen.Get()) })
+			})
+			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
+				ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(16))).Children(func() {
+					OfflineBanner(svc)
+					actionCard("载入内置示例方法",
+						"逐个编译并在真实数据上回测，按验证工厂的结论注册。已拒绝的方法不参与选股，原因与指标见表格。",
+						"载入内置方法", running, result, run)
+					ui.Show(func() bool { return addOpen.Get() }, func() {
+						SectionCard("新增方法", "粘贴方法定义 JSON（与 `tongstock method library seed --candidate 文件.json` 相同格式）。系统会在真实全量日线上编译并回测验证，未过门槛会如实标注为已拒绝并保留，可随时删除。", func() {
+							ui.TextArea(candidateJSON).Placeholder("粘贴方法定义 JSON…").Lines(6, 14).Label("方法定义 JSON")
+							ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
+								ui.PrimaryButton(func() string {
+									if addRunning.Get() {
+										return "验证中…"
+									}
+									return "验证并加入方法库"
+								}).Disabled(func() bool { return addRunning.Get() || admin == nil }).OnClick(runAdd)
+								ui.Button("填入示例模板").OnClick(func() { candidateJSON.Set(methodCandidateTemplate) })
+								ui.Text("示例模板可直接验证，也可改成自己的规则。").Style(shellMutedText)
+							})
+							ui.Show(func() bool { return addResult.Get() != "" }, func() {
+								ui.Text(func() string { return addResult.Get() }).Style(shellMutedText)
+							})
+						})
+					})
+					ui.Errored(func(err error, reset func()) {
+						ErrorState(err, reset)
+					}, func() {
+						ui.Loading(func() {
+							LoadingRows(3)
+						}, func() {
+							listMetaRow(data)
+							ui.Show(func() bool { return data.Get().Note != "" && len(data.Get().Rows) > 0 }, func() {
+								ui.Text(func() string { return data.Get().Note }).Style(shellMutedText)
+							})
+							SectionCard("筛选与操作", "点一行查看验证详情；按住 Cmd 可多选后删除。", func() {
+								ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
+									ui.SelectNamed(statusFilter, methodStatusChoices, methodStatusFilterLabel).Label("状态过滤")
+									ui.TextInput(healthMin).Placeholder("最低健康分").Label("健康分")
+									ui.Text(func() string { return fmt.Sprintf("已选中 %d 个方法", chosen.Len()) }).Style(shellMutedText)
+									ui.Button(func() string { return fmt.Sprintf("删除选中 (%d)", chosen.Len()) }).
+										Disabled(func() bool { return admin == nil || busy.Get() || chosen.Len() == 0 }).
+										OnClick(func() { confirmDelete.Set(true) })
+									ui.Button("清除选择").
+										Disabled(func() bool { return chosen.Len() == 0 }).
+										OnClick(func() { chosen.Clear() })
+								})
+							})
+							ui.Show(func() bool { return chosen.Len() == 1 }, func() {
+								row, _ := selectedRow()
+								label, _ := deskMethodStatus(row.Cells["status"])
+								SectionCard("方法详情", "验证结论与样本外指标来自本机方法库保存的验证证据。", func() {
+									methodDetailLine("名称", row.Cells["name"]+"（"+label+"）")
+									methodDetailLine("验证结论", row.Cells["reason"])
+									methodDetailLine("方法说明", orDash(row.Cells["desc"]))
+									methodDetailLine("退出规则", orDash(row.Cells["exit"]))
+									methodDetailLine("样本外回测", fmt.Sprintf("交易 %s 笔 · 胜率 %s · 收益 %s · 最大回撤 %s · 夏普 %s",
+										row.Cells["trades"], row.Cells["winrate"], row.Cells["return"], row.Cells["drawdown"], row.Cells["sharpe"]))
+									methodDetailLine("验证范围", fmt.Sprintf("股票池 %s · 验证区间 %s", row.Cells["universe"], row.Cells["window"]))
+									methodDetailLine("方法 ID", row.Cells["id"])
+									ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+										ui.Button("删除此方法").Disabled(func() bool { return admin == nil || busy.Get() }).OnClick(func() { confirmDelete.Set(true) })
+										ui.Button("关闭").OnClick(func() { chosen.Clear() })
+									})
+								})
+							})
+							ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(320))).Children(func() {
+								DeskTable(DeskTableOptions{
+									PageID: PageMethods,
+									Columns: methodColumns,
+									Rows:    func() []PageRow { return methodRows(data, statusFilter, healthMin) },
+									Cell:    methodCell,
+									Chosen:  chosen,
+									RowKey:  func(r PageRow) string { return r.Cells["id"] },
+									EmptyTitle: "没有数据",
+									EmptyHint:  func() string { return methodsEmptyHint(data) },
+								})
+							})
+						})
 					})
 				})
 			})
+			ConfirmDialog(confirmDelete, "删除选中的方法", "将删除选中的方法，删除后不可恢复；删除记录仍保留审计。", deleteSelected)
 		})
 	}
+}
+
+// methodDetailLine is one line of the detail card: the label in the muted
+// colour and the value beside it.
+func methodDetailLine(label, value string) {
+	ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Align(style.Center))).Children(func() {
+		ui.Text(label).Style(style.Of(style.Width(96), style.FontSize(shell.FontBody), style.TextColor(shell.TextMuted)))
+		ui.Text(value).Style(style.Of(style.FontSize(shell.FontBody), style.TextColor(shell.Text)))
+	})
 }
 
 // methodStatusChoices are the states a method may be filtered by, as

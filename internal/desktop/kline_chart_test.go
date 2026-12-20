@@ -72,6 +72,16 @@ func newChartPage(t *testing.T, stock *chartStock, code string) *ui.Tester {
 	return tt
 }
 
+// openChartSettings opens the settings menu of the chart toolbar, as a
+// click on its button does.
+func openChartSettings(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click("图表设置"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+}
+
 // plotPoint is a point of the chart away from the block the crosshair
 // floats, so that what the test does there reaches the chart.
 func plotPoint(t *testing.T, tt *ui.Tester) ui.Point {
@@ -180,6 +190,7 @@ func TestTheChartRemembersItsWindowOfBarsForEachPeriod(t *testing.T) {
 
 	tt.Scroll(at, 0, -40) // 日K down to 109 bars
 	settle(tt)
+	openChartSettings(t, tt)
 	if err := tt.Click("周K"); err != nil {
 		t.Fatal(err)
 	}
@@ -194,6 +205,7 @@ func TestTheChartRemembersItsWindowOfBarsForEachPeriod(t *testing.T) {
 		t.Errorf("周 K 应从自己的 %d 根开始，实际 %d", defaultSpan, got)
 	}
 
+	openChartSettings(t, tt)
 	if err := tt.Click("日K"); err != nil {
 		t.Fatal(err)
 	}
@@ -249,26 +261,38 @@ func TestTheChartCrosshairFollowsThePointerAndTheKeys(t *testing.T) {
 }
 
 // The sub chart under the candles is switched without touching the
-// candles, and says which lines it draws.
+// candles, and says which lines it draws, as the tooltip of the settings
+// the toolbar sums up.
 func TestTheChartSwitchesItsSubChart(t *testing.T) {
 	tt := newChartPage(t, &chartStock{series: chartBars(60)}, "600519")
 
+	if !tt.HasText("日K · 成交量 · 120根") {
+		t.Fatalf("工具栏没有说现在的设置；texts %q", tt.Texts())
+	}
+	if err := tt.Hover("日K · 成交量 · 120根"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(2 * time.Second)
+	settle(tt)
 	if !tt.HasText("柱 成交量 · 线 5日 / 10日 均量") {
 		t.Fatalf("副图没有说它画的是什么；texts %q", tt.Texts())
 	}
+
+	openChartSettings(t, tt)
 	if err := tt.Click("MACD"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if !tt.HasText("柱 MACD · 线 DIF / DEA") {
-		t.Errorf("切到 MACD 后没有说明；texts %q", tt.Texts())
+	if !tt.HasText("日K · MACD · 120根") {
+		t.Errorf("切到 MACD 后工具栏没有说；texts %q", tt.Texts())
 	}
+	openChartSettings(t, tt)
 	if err := tt.Click("KDJ"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if !tt.HasText("线 K / D / J") {
-		t.Errorf("切到 KDJ 后没有说明；texts %q", tt.Texts())
+	if !tt.HasText("日K · KDJ · 120根") {
+		t.Errorf("切到 KDJ 后工具栏没有说；texts %q", tt.Texts())
 	}
 }
 
@@ -283,6 +307,7 @@ func TestTheChartKeepsItsBarsWhenAnotherPeriodCannotBeRead(t *testing.T) {
 	}
 
 	stock.fail(errors.New("无网络"))
+	openChartSettings(t, tt)
 	if err := tt.Click("周K"); err != nil {
 		t.Fatal(err)
 	}
@@ -311,9 +336,15 @@ func TestTheChartWindowSharesThePageItsToolbarAndItsBars(t *testing.T) {
 	wt := ui.NewTester(func() { chartWindowContent(stock, code) }, 960, 700)
 	settle(wt)
 
-	for _, want := range []string{"日K", "周K", "成交量", "MACD", "KDJ", "回到最新", "显示 109/300 根"} {
+	for _, want := range []string{"图表设置", "日K · 成交量 · 109根", "回到最新", "显示 109/300 根"} {
 		if !wt.HasText(want) {
 			t.Errorf("独立窗口没有显示 %q；texts %q", want, wt.Texts())
+		}
+	}
+	openChartSettings(t, wt)
+	for _, want := range []string{"周K", "MACD", "KDJ", "全部"} {
+		if !wt.HasText(want) {
+			t.Errorf("独立窗口的设置菜单没有显示 %q；texts %q", want, wt.Texts())
 		}
 	}
 }

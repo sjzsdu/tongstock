@@ -112,7 +112,7 @@ func (f *fakeExtra) BlockMembers(string, string) ([]BlockMemberRow, error) {
 }
 func (f *fakeExtra) BlocksOfStock(string) ([]BlockMemberRow, error) { return nil, nil }
 
-func (f *fakeExtra) Universe(string) (UniverseView, error) { return UniverseView{}, nil }
+func (f *fakeExtra) Universe(string, string) (UniverseView, error) { return UniverseView{}, nil }
 
 func (f *fakeExtra) HotTopics(context.Context, string) (TopicView, error) { return TopicView{}, nil }
 

@@ -19,16 +19,17 @@ const monoFont = "monospace"
 // cut on the right rather than squeezed (desktop-shell states.md).
 const chartMinWidth = 880
 
-// How much the chart shows and labels: a window holds at least
-// chartMinBars bars (a narrower one is widened to it), the bottom labels
-// at most chartTickMax times, the right axis has chartTickCount marks,
-// and the block the crosshair floats is chartInfoWidth DIPs wide, away
-// from its line by chartInfoGap.
+// chartMinBars is how many bars a window shows at least (a narrower one
+// is widened to it), the bottom labels at most chartTickMax times, the
+// right axis has chartTickCount marks, the block the crosshair floats is
+// chartInfoWidth DIPs wide, away from its line by chartInfoGap, and a
+// chart that fills the page keeps chartMinHeight DIPs of its own.
 const (
 	chartMinBars   = 20
 	chartTickMax   = 7
 	chartTickCount = 5
 	chartSubHeight = 96
+	chartMinHeight = 200
 	chartInfoWidth = 210
 	chartInfoGap   = 12
 )
@@ -249,14 +250,20 @@ func chartSeriesKey(s KlineSeries) string {
 // chart under them when volume says so, and the crosshair the two share.
 // read gives the series as it is now — the page reads the async with
 // Peek, so that a read that failed leaves the bars drawn — and zoom
-// gives which of its bars to show.
+// gives which of its bars to show. A height over 0 pins the chart; 0
+// makes the chart as tall as the page leaves it, with the sub chart
+// still under it.
 func klineChart(read func() KlineSeries, zoom func() *chartZoom, height int, volume bool) {
 	cross := newChartCrosshair()
-	ui.Column().Style(style.Of(
+	col := ui.Column().Style(style.Of(
 		style.Width(style.Fill),
 		style.Overflow(style.ClipX),
 		style.Gap(8),
-	)).Children(func() {
+	))
+	if height <= 0 {
+		col.Style(style.Of(style.Grow(1), style.MinHeight(0)))
+	}
+	col.Children(func() {
 		klinePriceChart(read, zoom, cross, height, volume)
 		if !volume {
 			return
@@ -271,7 +278,7 @@ func klineChart(read func() KlineSeries, zoom func() *chartZoom, height int, vol
 func klinePriceChart(read func() KlineSeries, zoom func() *chartZoom, cross *chartCrosshair, height int, sub bool) {
 	var scale []float64
 	var line [][2]float32
-	chart.Plot(chart.Axes{
+	plot := chart.Plot(chart.Axes{
 		Ticks: func(side chart.Side) []chart.Tick {
 			s := read()
 			start, end := zoomRange(len(s.Points), zoom().span.Get(), zoom().offset.Get())
@@ -290,7 +297,10 @@ func klinePriceChart(read func() KlineSeries, zoom func() *chartZoom, cross *cha
 			return nil
 		},
 	}, func(area ui.Element) {
-		area.Style(style.Height(height)).Label("K线图").Focusable()
+		if height > 0 {
+			area.Style(style.Height(height))
+		}
+		area.Label("K线图").Focusable()
 		// The crosshair is drawn rather than laid out: repaint when what
 		// moves it moves.
 		ui.Effect(func() {
@@ -310,7 +320,19 @@ func klinePriceChart(read func() KlineSeries, zoom func() *chartZoom, cross *cha
 		ui.Show(func() bool { return cross.index.Get() >= 0 }, func() {
 			klineInfoBlock(area, read, zoom, cross)
 		})
-	}).Style(style.MinWidth(chartMinWidth))
+	})
+	if height > 0 {
+		plot.Style(style.MinWidth(chartMinWidth))
+		return
+	}
+	// The page gives the chart what it leaves: the plot fills that, with
+	// room enough for the bars and the crosshair's block, so that the sub
+	// chart under it stays in view.
+	plot.Style(style.Of(
+		style.MinWidth(chartMinWidth),
+		style.Grow(1),
+		style.MinHeight(chartMinHeight),
+	))
 }
 
 // klineSubChart is what the chart shows under the candles: the volume,

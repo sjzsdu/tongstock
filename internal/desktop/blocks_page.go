@@ -25,9 +25,12 @@ const (
 	blockModeOwnership
 )
 
-// blockColumns are the columns of the 板块 table.
+// blockColumns are the columns of the 板块 table. The TDX block record's
+// type field is a uniform internal code (2 for nearly every block), so it
+// says nothing the file tab does not already say; showing it as a bare "2"
+// only confuses. It is left out and example takes the freed width.
 var blockColumns = []PageColumn{
-	{"name", "板块"}, {"type", "类型"}, {"count", "成分股数"}, {"example", "示例代码"},
+	{"name", "板块"}, {"count", "成分股数"}, {"example", "示例代码"},
 }
 
 // blockMemberColumns are the columns of the 成分股 table.
@@ -104,71 +107,101 @@ func BlocksPage(svc BlockService) shell.Page {
 			refresh()
 		}
 
-		ui.Column().Style(shellPageStyle).Children(func() {
+		// The header stays put while the body scrolls: the member list
+		// of a big block is far taller than a short window.
+		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			PageHeader("板块", func() string { return meta.Get() }, func() {
 				ui.Show(func() bool { return mode.Get() != blockModeList }, func() {
 					ui.Button("返回板块列表").OnClick(back)
 				})
 				ui.Button("刷新").OnClick(refresh)
 			})
-			OfflineBanner(svc)
-			SectionCard("板块文件与查询", "板块文件决定分类口径；成分查询支持模糊名称。", func() {
-				ui.Tabs(fileIndex, fileLabels...)
-				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
-					ui.TextInput(queryInput).Placeholder("银行 / 半导体").Label("板块名称")
-					ui.TextInput(codeInput).Placeholder("600519").Label("股票代码")
-				})
-				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
-					ui.PrimaryButton("列出板块").OnClick(func() {
-						mode.Set(blockModeList)
-						refresh()
+			ui.ScrollView().Style(style.Of(
+				style.Width(style.Fill),
+				style.Grow(1),
+				style.MinHeight(0),
+				style.Gap(16),
+			)).Children(func() {
+				OfflineBanner(svc)
+				SectionCard("板块文件与查询", "板块文件决定分类口径；成分查询支持模糊名称。", func() {
+					ui.Tabs(fileIndex, fileLabels...)
+					// Input labels are visible text, not Element.Label: mygo's
+					// Label is for assistive technology only, so a field that
+					// calls Label alone looks unlabelled on screen. Each field
+					// grows to share the row, so the hints are readable.
+					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12))).Children(func() {
+						blockField("板块名称", "输入板块名，如 银行 / 半导体", queryInput)
+						blockField("股票代码", "输入 6 位代码，如 600519", codeInput)
 					})
-					ui.Button("查询成分股").OnClick(func() {
-						query.Set(queryInput.Peek())
-						mode.Set(blockModeMembers)
-						refresh()
-					})
-					ui.Button("查股票归属").OnClick(func() {
-						code.Set(codeInput.Peek())
-						mode.Set(blockModeOwnership)
-						refresh()
-					})
-				})
-			})
-			ui.Errored(func(err error, reset func()) {
-				ErrorState(err, reset)
-			}, func() {
-				ui.Watch(func() string {
-					return blockMetaText(mode.Get(), file(), blocks.Get(), members.Get())
-				}, func(v, _ string) { meta.Set(v) })
-				ui.Loading(func() {
-					LoadingRows(3)
-				}, func() {
-					ui.Show(func() bool { return mode.Get() == blockModeList }, func() {
-						DeskTable(DeskTableOptions{
-							PageID:     PageBlocks,
-							Columns:    blockColumns,
-							Rows:       func() []PageRow { return blockPageRows(blocks.Get()) },
-							DrillKey:   "name",
-							OnActivate: func(row PageRow) { openBlock(row.Cells["name"]) },
-							EmptyTitle: "没有板块",
-							EmptyHint:  func() string { return "这个板块文件里没有板块；换一个文件看看。" },
+					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
+						ui.PrimaryButton("列出板块").OnClick(func() {
+							mode.Set(blockModeList)
+							refresh()
+						})
+						ui.Button("查询成分股").OnClick(func() {
+							query.Set(queryInput.Peek())
+							mode.Set(blockModeMembers)
+							refresh()
+						})
+						ui.Button("查股票归属").OnClick(func() {
+							code.Set(codeInput.Peek())
+							mode.Set(blockModeOwnership)
+							refresh()
 						})
 					})
-					ui.Show(func() bool { return mode.Get() != blockModeList }, func() {
-						DeskTable(DeskTableOptions{
-							PageID:     PageBlocksMembers,
-							Columns:    blockMemberColumns,
-							Rows:       func() []PageRow { return blockMemberPageRows(members.Get()) },
-							Cell:       blockMemberCell,
-							EmptyTitle: "没有成分股",
-							EmptyHint:  func() string { return "没有匹配的板块或股票。" },
+				})
+				ui.Errored(func(err error, reset func()) {
+					ErrorState(err, reset)
+				}, func() {
+					ui.Watch(func() string {
+						return blockMetaText(mode.Get(), file(), blocks.Get(), members.Get())
+					}, func(v, _ string) { meta.Set(v) })
+					ui.Loading(func() {
+						LoadingRows(3)
+					}, func() {
+						ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(260))).Children(func() {
+							ui.Show(func() bool { return mode.Get() == blockModeList }, func() {
+								DeskTable(DeskTableOptions{
+									PageID:     PageBlocks,
+									Columns:    blockColumns,
+									Rows:       func() []PageRow { return blockPageRows(blocks.Get()) },
+									DrillKey:   "name",
+									OnActivate: func(row PageRow) { openBlock(row.Cells["name"]) },
+									FillHeight: true,
+									EmptyTitle: "没有板块",
+									EmptyHint:  func() string { return "这个板块文件里没有板块；换一个文件看看。" },
+								})
+							})
+							ui.Show(func() bool { return mode.Get() != blockModeList }, func() {
+								DeskTable(DeskTableOptions{
+									PageID:     PageBlocksMembers,
+									Columns:    blockMemberColumns,
+									Rows:       func() []PageRow { return blockMemberPageRows(members.Get()) },
+									Cell:       blockMemberCell,
+									FillHeight: true,
+									EmptyTitle: "没有成分股",
+									EmptyHint:  func() string { return "没有匹配的板块或股票。" },
+								})
+							})
 						})
 					})
 				})
 			})
 		})
 	}
+}
+
+// blockField is one labelled input of the query card. The label is drawn as
+// text so the user can see it, and Placeholder spells out an example value.
+// A signal label is kept for assistive technology and for the UI tester.
+func blockField(label, hint string, value *ui.Signal[string]) {
+	ui.Column().Style(style.Of(style.Grow(1), style.MinWidth(0), style.Gap(4))).Children(func() {
+		ui.Text(label).Style(style.Of(
+			style.FontSize(shell.FontSizeMuted),
+			style.TextColor(shell.TextMuted),
+		))
+		ui.TextInput(value).Placeholder(hint).Label(label).Style(style.Width(style.Fill))
+	})
 }
 
 // blockMetaText is what the head of the page says: what it shows now.
@@ -188,7 +221,7 @@ func blockPageRows(rows []BlockRow) []PageRow {
 	out := make([]PageRow, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, pageRow(map[string]string{
-			"name": row.Name, "type": fmt.Sprintf("%d", row.Type),
+			"name":  row.Name,
 			"count": fmt.Sprintf("%d", row.Count), "example": row.Example,
 		}))
 	}
