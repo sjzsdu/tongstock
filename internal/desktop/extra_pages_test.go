@@ -239,11 +239,11 @@ func TestTheMarketPageAsksBeforeItBuilds(t *testing.T) {
 	tt := ui.NewTester(func() { MarketPage(svc)("") }, 1280, 800)
 	settle(tt)
 
-	if err := tt.Click("构建并冻结"); err != nil {
+	if err := tt.Click("构建新快照并封存"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if !tt.HasText("构建并冻结市场快照") {
+	if !tt.HasText("将按所填日期") {
 		t.Fatalf("the confirmation is missing; texts %q", tt.Texts())
 	}
 	if len(svc.built) != 0 {
@@ -273,7 +273,7 @@ func TestTheMarketPageFillsTheSnapshotIDOfTheChosenRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if err := tt.Click("冻结"); err != nil {
+	if err := tt.Click("封存"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -450,7 +450,9 @@ func TestTheMarketPageFiltersByStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if err := tt.Click("ready"); err != nil {
+	// The options read Chinese now: the state the kernel stores is what
+	// the filter sends.
+	if err := tt.Click("可用"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
