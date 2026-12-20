@@ -203,6 +203,40 @@ func TestThePoolPageDeletesAfterTheConfirmation(t *testing.T) {
 	}
 }
 
+// TestThePoolPageScrollsAtNarrowHeight checks that the header stays put and
+// the body scrolls at 960x640, so the form and the table are reachable.
+func TestThePoolPageScrollsAtNarrowHeight(t *testing.T) {
+	page := samplePage()
+	for len(page.Rows) < 24 {
+		page.Rows = append(page.Rows, page.Rows[len(page.Rows)%2])
+	}
+	svc := &fakePoolWrite{page: page}
+	tt := ui.NewTester(func() { PoolPage(svc)("") }, 960, 640)
+	settle(tt)
+
+	headerBefore, ok := tt.Find("股票池")
+	if !ok {
+		t.Fatal("the header is not on the page")
+	}
+	tableBefore, ok := tt.Find("共 24 行")
+	if !ok {
+		t.Fatal("the table count is not on the page")
+	}
+	tt.Scroll(ui.Point{X: 480, Y: 320}, 0, 800)
+	settle(tt)
+	headerAfter, ok := tt.Find("股票池")
+	if !ok || headerAfter != headerBefore {
+		t.Fatalf("the header scrolled with the body: before %v after %v (found=%v)", headerBefore, headerAfter, ok)
+	}
+	tableAfter, ok := tt.Find("共 24 行")
+	if !ok || tableAfter.Y >= tableBefore.Y {
+		t.Fatalf("the body did not scroll: table before %v after %v (found=%v)", tableBefore, tableAfter, ok)
+	}
+	if tableAfter.Y+tableAfter.H <= 0 || tableAfter.Y >= 640 {
+		t.Fatalf("the table is not reachable in the window: %v", tableAfter)
+	}
+}
+
 // TestThePoolPageSaysItNeedsAnIDToDelete is the guard of the delete: the
 // confirmation does not open for an empty ID.
 func TestThePoolPageSaysItNeedsAnIDToDelete(t *testing.T) {

@@ -159,6 +159,9 @@ func TestFilteredWatchlistRowsAreStillRemoved(t *testing.T) {
 	if !tt.HasText("移除选中 (2)") {
 		t.Fatalf("the two rows were not chosen; texts %q", tt.Texts())
 	}
+	if !tt.HasText("已选中 2 只（其中 0 只被当前筛选隐藏）") {
+		t.Fatalf("the page does not count the selection without a filter; texts %q", tt.Texts())
+	}
 
 	// The group chip hides the chosen rows; the selection stays intact.
 	if err := tt.Click("成长"); err != nil {
@@ -167,6 +170,9 @@ func TestFilteredWatchlistRowsAreStillRemoved(t *testing.T) {
 	settle(tt)
 	if tt.HasText("贵州茅台") || !tt.HasText("移除选中 (2)") {
 		t.Fatalf("the group filter lost the chosen rows; texts %q", tt.Texts())
+	}
+	if !tt.HasText("已选中 2 只（其中 2 只被当前筛选隐藏）") {
+		t.Fatalf("the page does not count the hidden selection; texts %q", tt.Texts())
 	}
 
 	if err := tt.Focus("搜索"); err != nil {
@@ -185,6 +191,9 @@ func TestFilteredWatchlistRowsAreStillRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
+	if !tt.HasText("其中 2 只被当前筛选隐藏") {
+		t.Fatalf("the confirmation does not count the hidden rows; texts %q", tt.Texts())
+	}
 	if err := tt.Click("确认"); err != nil {
 		t.Fatal(err)
 	}
@@ -278,10 +287,9 @@ func TestWatchlistEditSnapshotsItsInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if err := tt.Click("编辑选中行"); err != nil {
-		t.Fatal(err)
+	if !tt.HasText("编辑选中行") {
+		t.Fatalf("the editor does not show for one chosen row; texts %q", tt.Texts())
 	}
-	settle(tt)
 	if err := tt.Focus("编辑备注"); err != nil {
 		t.Fatal(err)
 	}
@@ -297,6 +305,10 @@ func TestWatchlistEditSnapshotsItsInputs(t *testing.T) {
 	case <-svc.started:
 	case <-time.After(2 * time.Second):
 		t.Fatal("the note write never reached the service")
+	}
+	settle(tt)
+	if info, ok := tt.AccessNamed("保存"); !ok || !info.Disabled {
+		t.Fatalf("the save button is not disabled while the write runs (found=%v disabled=%v)", ok, info.Disabled)
 	}
 
 	if err := tt.Focus("编辑备注"); err != nil {
@@ -317,5 +329,100 @@ func TestWatchlistEditSnapshotsItsInputs(t *testing.T) {
 	}
 	if !tt.HasText("已更新 600519") {
 		t.Fatalf("the page did not report the edit; texts %q", tt.Texts())
+	}
+}
+
+// TestWatchlistEditAreaNeedsExactlyOneRow checks that the editor shows for
+// exactly one chosen row and goes away when the selection is cleared or
+// holds another count.
+func TestWatchlistEditAreaNeedsExactlyOneRow(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsForFilter())
+	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if tt.HasText("编辑选中行") {
+		t.Fatalf("the editor shows without a selection; texts %q", tt.Texts())
+	}
+	if err := tt.Click("600519"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("编辑选中行") {
+		t.Fatalf("the editor does not show for one chosen row; texts %q", tt.Texts())
+	}
+	if err := tt.Focus("编辑备注"); err != nil {
+		t.Fatal(err)
+	}
+
+	tt.HoldModifiers(ui.Cmd)
+	if err := tt.Click("000001"); err != nil {
+		t.Fatal(err)
+	}
+	tt.HoldModifiers(0)
+	settle(tt)
+	if tt.HasText("编辑选中行") {
+		t.Fatalf("the editor stays for two chosen rows; texts %q", tt.Texts())
+	}
+	if err := tt.Click("清除选择"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("已选中 0 只（其中 0 只被当前筛选隐藏）") {
+		t.Fatalf("the clear button did not clear the selection; texts %q", tt.Texts())
+	}
+
+	if err := tt.Click("600519"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("取消"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.HasText("编辑选中行") {
+		t.Fatalf("cancel did not close the editor; texts %q", tt.Texts())
+	}
+}
+
+// TestWatchlistPageScrollsToTheEditorAtNarrowHeight checks that the header
+// stays put and the body scrolls at 960x640, so the editor is reachable.
+func TestWatchlistPageScrollsToTheEditorAtNarrowHeight(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsForFilter())
+	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 960, 640)
+	settle(tt)
+
+	if err := tt.Click("添加自选股"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("600519"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	headerBefore, ok := tt.Find("自选股")
+	if !ok {
+		t.Fatal("the header is not on the page")
+	}
+	editorBefore, ok := tt.Find("编辑选中行")
+	if !ok {
+		t.Fatal("the editor is not on the page")
+	}
+	tt.Scroll(ui.Point{X: 480, Y: 320}, 0, 800)
+	settle(tt)
+	headerAfter, ok := tt.Find("自选股")
+	if !ok || headerAfter != headerBefore {
+		t.Fatalf("the header scrolled with the body: before %v after %v (found=%v)", headerBefore, headerAfter, ok)
+	}
+	editorAfter, ok := tt.Find("编辑选中行")
+	if !ok || editorAfter.Y >= editorBefore.Y {
+		t.Fatalf("the body did not scroll: editor before %v after %v (found=%v)", editorBefore, editorAfter, ok)
+	}
+	if editorAfter.Y+editorAfter.H <= 0 || editorAfter.Y >= 640 {
+		t.Fatalf("the editor is not reachable in the window: %v", editorAfter)
+	}
+	save, ok := tt.Find("保存")
+	if !ok || save.Y+save.H <= 0 || save.Y >= 640 {
+		t.Fatalf("the editor save button is not reachable in the window: %v (found=%v)", save, ok)
 	}
 }

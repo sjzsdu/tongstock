@@ -95,43 +95,49 @@ func PoolPage(svc PoolFormService) shell.Page {
 			}()
 		}
 
-		ui.Column().Style(shellPageStyle).Children(func() {
+		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			PageHeader("股票池", nil, func() {
 				ui.Button("刷新").OnClick(refresh)
 			})
-			OfflineBanner(svc)
-			formCard("新建 / 编辑股票池", "ID 留空时新建；筛选条件是 JSON 数组，留空表示无条件股票池。", func() {
-				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
-					ui.TextInput(id).Placeholder("pool-…（编辑时填）").Label("ID")
-					ui.TextInput(name).Placeholder("核心持仓").Label("名称")
-					ui.TextInput(desc).Placeholder("说明").Label("描述")
-				})
-				ui.TextInput(filters).Placeholder(`[{"field":"market_cap","operator":"gt","value":100}]`).Label("筛选条件 JSON")
-				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(func() {
-					ui.PrimaryButton("保存").Disabled(func() bool { return busy.Get() }).OnClick(save)
-					ui.Button("删除").Disabled(func() bool { return busy.Get() }).OnClick(func() {
-						if strings.TrimSpace(id.Peek()) == "" {
-							errText.Set("请先填写要删除的股票池 ID")
-							return
-						}
-						pendingDelete = strings.TrimSpace(id.Peek())
-						confirmDelete.Set(true)
+			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
+				ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(16))).Children(func() {
+					OfflineBanner(svc)
+					formCard("新建 / 编辑股票池", "ID 留空时新建；筛选条件是 JSON 数组，留空表示无条件股票池。", func() {
+						ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
+							ui.TextInput(id).Placeholder("pool-…（编辑时填）").Label("ID")
+							ui.TextInput(name).Placeholder("核心持仓").Label("名称")
+							ui.TextInput(desc).Placeholder("说明").Label("描述")
+						})
+						ui.TextInput(filters).Placeholder(`[{"field":"market_cap","operator":"gt","value":100}]`).Label("筛选条件 JSON")
+						ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(func() {
+							ui.PrimaryButton("保存").Disabled(func() bool { return busy.Get() }).OnClick(save)
+							ui.Button("删除").Disabled(func() bool { return busy.Get() }).OnClick(func() {
+								if strings.TrimSpace(id.Peek()) == "" {
+									errText.Set("请先填写要删除的股票池 ID")
+									return
+								}
+								pendingDelete = strings.TrimSpace(id.Peek())
+								confirmDelete.Set(true)
+							})
+						})
+						ui.Show(func() bool { return progress.Get() != "" }, func() {
+							ui.Text(func() string { return progress.Get() }).Style(shellMutedText)
+						})
+						feedbackLine(message, errText)
 					})
-				})
-				ui.Show(func() bool { return progress.Get() != "" }, func() {
-					ui.Text(func() string { return progress.Get() }).Style(shellMutedText)
-				})
-				feedbackLine(message, errText)
-			})
-			ui.Errored(func(err error, reset func()) {
-				ErrorState(err, reset)
-			}, func() {
-				ui.Loading(func() {
-					LoadingRows(3)
-				}, func() {
-					listMetaRow(data)
-					listEmptyNote(data)
-					listTable(data, PageBlocks, nil)
+					ui.Errored(func(err error, reset func()) {
+						ErrorState(err, reset)
+					}, func() {
+						ui.Loading(func() {
+							LoadingRows(3)
+						}, func() {
+							listMetaRow(data)
+							listEmptyNote(data)
+							ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(320))).Children(func() {
+								listTable(data, PageBlocks, nil)
+							})
+						})
+					})
 				})
 			})
 			ConfirmDialog(confirmDelete, "删除股票池", "将删除所填 ID 的股票池，删除后不可恢复。", func() {
