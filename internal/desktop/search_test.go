@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
@@ -127,17 +126,24 @@ func TestTheLocalMasterReturnsAtMostEightSuggestions(t *testing.T) {
 	}
 }
 
-func TestTheSearchPrefersTheLocalMasterAndReportsMultipleMatches(t *testing.T) {
+func TestTheSearchPrefersTheLocalMasterAndLeavesSeveralMatchesToThePalette(t *testing.T) {
+	opened := ""
+	shell.SetPaletteOpener(func(query string) { opened = query })
+	defer shell.SetPaletteOpener(openCommandPalette)
+
 	master := &fakeStockSearch{items: rankSuggestions(masterSuggestions(), "银行")}
 	code, err := searchStocks{
 		stocks: master,
 		pages:  &fakePages{page: watchlistPage()},
 	}.SearchStock(context.Background(), "银行")
-	if code != "000001" {
-		t.Fatalf("the first suggestion is %q, want %q", code, "000001")
+	if err != nil {
+		t.Fatalf("the search reported %v, want no error: the palette is the answer", err)
 	}
-	if err == nil || !strings.Contains(err.Error(), "多条匹配") {
-		t.Fatalf("the search should say there are several matches, got %v", err)
+	if code != "" {
+		t.Fatalf("the search returned %q, want no code: the user has to choose", code)
+	}
+	if opened != "银行" {
+		t.Fatalf("the palette opened with %q, want %q", opened, "银行")
 	}
 	if master.calls != 1 {
 		t.Fatalf("the master was read %d times, want 1", master.calls)

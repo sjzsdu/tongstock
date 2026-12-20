@@ -153,12 +153,17 @@ func TestShellHidesTheOfflineBannerWhenOnline(t *testing.T) {
 }
 
 func TestSidebarCollapsesBelowTheNarrowWidth(t *testing.T) {
-	s := New(Options{Backend: newFakeBackend()})
+	backend := newFakeBackend()
+	backend.status = Status{DataDate: "2026-12-18", Freshness: FreshnessOK}
+	s := New(Options{Backend: backend})
 	tt := ui.NewTester(s.View(), 1280, 800)
 	settle(tt)
 
 	if !tt.HasText("持仓卖出") {
 		t.Fatalf("the sidebar does not show its labels; texts %q", tt.Texts())
+	}
+	if !tt.HasText("数据日期 2026-12-18") {
+		t.Fatalf("the top bar does not show the data date; texts %q", tt.Texts())
 	}
 
 	tt.Resize(NarrowWidth-40, 800)
@@ -167,8 +172,12 @@ func TestSidebarCollapsesBelowTheNarrowWidth(t *testing.T) {
 	if tt.HasText("持仓卖出") {
 		t.Fatalf("the sidebar keeps its labels in a narrow window; texts %q", tt.Texts())
 	}
-	if !tt.HasText("今日决策") {
-		t.Fatalf("the top bar lost its title in a narrow window; texts %q", tt.Texts())
+	// The data date drops its label and keeps the value, on one line.
+	if !tt.HasText("2026-12-18") {
+		t.Fatalf("the top bar lost the data date in a narrow window; texts %q", tt.Texts())
+	}
+	if tt.HasText("数据日期") {
+		t.Fatalf("the top bar keeps the label of the data date in a narrow window; texts %q", tt.Texts())
 	}
 }
 
@@ -202,8 +211,29 @@ func TestSearchGoesToTheStockRoute(t *testing.T) {
 	if got := s.Router().Path(); got != "/stock/600519" {
 		t.Fatalf("the router shows %q, want %q", got, "/stock/600519")
 	}
-	if !tt.HasText("个股详情 · 600519") {
-		t.Fatalf("the top bar does not show the stock; texts %q", tt.Texts())
+	if rect, ok := tt.Find("个股详情 · 600519"); ok && rect.Y < TopBarHeight {
+		t.Fatalf("the top bar shows the route title at y=%v; texts %q", rect.Y, tt.Texts())
+	}
+}
+
+func TestTheTopBarShowsNoRouteTitle(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	s.Register(RouteStock, func(code string) {
+		ui.Text("股票页面的内容")
+	})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	s.Navigate("/stock/600519")
+	settle(tt)
+
+	if !tt.HasText("股票页面的内容") {
+		t.Fatalf("the page did not show; texts %q", tt.Texts())
+	}
+	// The route's title is the accessible name of the page, which stands
+	// below the top bar; the bar itself does not show it.
+	if rect, ok := tt.Find("个股详情 · 600519"); ok && rect.Y < TopBarHeight {
+		t.Fatalf("the top bar shows the route title at y=%v; texts %q", rect.Y, tt.Texts())
 	}
 }
 

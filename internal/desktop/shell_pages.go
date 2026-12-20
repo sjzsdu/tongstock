@@ -23,12 +23,20 @@ func MountShellPages(sh *shell.Shell, svc ShellService, opener ChartWindowOpener
 	sh.Register(shell.RouteChart, ChartPage(svc, opener, sh.Navigate))
 	sh.Register(shell.RouteChartOf, ChartPage(svc, opener, sh.Navigate))
 	sh.OnSearch(func(query string) {
+		// The error of the previous search goes before the new one runs:
+		// what the box says always belongs to the last query.
+		sh.SetSearchError("")
 		code, err := searchStocks{pages: svc}.SearchStock(context.Background(), query)
 		if err != nil {
 			sh.SetSearchError(err.Error())
 			return
 		}
-		sh.SetSearchError("")
+		// No code and no error is a choice: the search opened the command
+		// palette with the stocks the query names, and the row the user
+		// picks there is what goes to the stock's page.
+		if code == "" {
+			return
+		}
 		sh.Navigate(shell.StockPath(code))
 	})
 }

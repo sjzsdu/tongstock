@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -32,11 +31,6 @@ type stockMasterSearcher interface {
 	SearchStocks(ctx context.Context, query string) ([]StockSuggestion, error)
 }
 
-// errMultipleMatches is what the one-code compatibility API reports when
-// the query names more than one stock. The command palette is opened with
-// the same query so the user can choose.
-var errMultipleMatches = errors.New("多条匹配：已在命令面板列出，请选择")
-
 // searchStocks resolves the query of the search box with the read models
 // the desktop already has: the local securities master first, then the
 // watchlist as a fallback.
@@ -45,12 +39,14 @@ type searchStocks struct {
 	stocks stockMasterSearcher
 }
 
-// SearchStock resolves the query of the search box.
+// SearchStock resolves the query of the search box into the code of a
+// stock.
 //
-// It keeps the old one-code contract for callers that only want a code.
-// When the query matches several stocks it returns the first and a
-// "多条匹配" error, and opens the command palette with the same query so
-// the user can pick the right one.
+// It returns an error only when it finds nothing: 未找到 is what the search
+// box says beside itself. When the query names several stocks it opens the
+// command palette with the same query and returns "" with no error — the
+// palette is the choice, so a red message beside the box would be a second
+// answer to the same search.
 func (s searchStocks) SearchStock(ctx context.Context, query string) (string, error) {
 	q := strings.TrimSpace(query)
 	if q == "" {
@@ -68,7 +64,7 @@ func (s searchStocks) SearchStock(ctx context.Context, query string) (string, er
 		return matches[0].Code, nil
 	}
 	shell.OpenPalette(q)
-	return matches[0].Code, errMultipleMatches
+	return "", nil
 }
 
 // stockSuggestions is the full local search: the securities master first,
