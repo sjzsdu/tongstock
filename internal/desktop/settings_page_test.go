@@ -187,9 +187,28 @@ func TestTheSettingsPageSaysWhatIsWrongWithTheConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
+	// The answer of a check is a table at the end of the page: in a
+	// short window it is under the fold until the body scrolls to it,
+	// and a table only lays out the rows the window shows.
+	scrollUntilShown(t, tt, "不是合法的 http(s) 地址", 800)
 	if !tt.HasText("不是合法的 http(s) 地址") {
 		t.Fatalf("the page does not say what is wrong; texts %q", tt.Texts())
 	}
+}
+
+// scrollUntilShown scrolls the body of a page until what the test asks
+// for is on it: a table only lays out the rows the window shows, so a row
+// below the fold is not on the page at all until the body scrolls to it.
+func scrollUntilShown(t *testing.T, tt *ui.Tester, want string, height float32) {
+	t.Helper()
+	for i := 0; i < 40; i++ {
+		if tt.HasText(want) {
+			return
+		}
+		tt.Scroll(ui.Point{X: 480, Y: height / 2}, 0, 400)
+		settle(tt)
+	}
+	t.Fatalf("cannot reach %q in the window; texts %q", want, tt.Texts())
 }
 
 // TestTheSettingsPageDoesNotSaveWhatDoesNotPass checks that a configuration
@@ -381,4 +400,86 @@ func TestTheSettingsOfAConfigurationThatIsNotTouchedCanBeSaved(t *testing.T) {
 	if !result.Saved {
 		t.Fatalf("the untouched configuration was not saved: %+v", result.Issues)
 	}
+}
+
+// TestTheSettingsPageSaysWhetherThereAreUnsavedChanges checks the mark of
+// the head of the page: it says 已保存 while what the inputs hold is the
+// configuration, 有未保存修改 as soon as an input changes, and 已保存
+// again after a save writes what was typed.
+func TestTheSettingsPageSaysWhetherThereAreUnsavedChanges(t *testing.T) {
+	svc := &fakeSettings{view: sampleSettingsView()}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("已保存") {
+		t.Fatalf("the page does not open on a saved configuration; texts %q", tt.Texts())
+	}
+	if tt.HasText("有未保存修改") {
+		t.Fatalf("the page opens with an unsaved mark; texts %q", tt.Texts())
+	}
+	if err := tt.Focus("Provider"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("-edited")
+	settle(tt)
+
+	if !tt.HasText("有未保存修改") {
+		t.Fatalf("the page does not mark what was typed as unsaved; texts %q", tt.Texts())
+	}
+	if err := tt.Click("保存配置"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if len(svc.saved) != 1 {
+		t.Fatalf("the page saved %d times, want one", len(svc.saved))
+	}
+	if tt.HasText("有未保存修改") {
+		t.Fatalf("the mark stayed after a save; texts %q", tt.Texts())
+	}
+	if !tt.HasText("已保存") {
+		t.Fatalf("the page does not say the configuration is saved; texts %q", tt.Texts())
+	}
+}
+
+// TestTheSettingsPageScrollsAtNarrowHeight checks that the head of the
+// page with its save and check buttons stays put and the form under it
+// scrolls at 960x640, so that the last card is reachable.
+func TestTheSettingsPageScrollsAtNarrowHeight(t *testing.T) {
+	svc := &fakeSettings{view: sampleSettingsView()}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 960, 640)
+	settle(tt)
+
+	headerBefore, ok := tt.Find("配置")
+	if !ok {
+		t.Fatal("the header is not on the page")
+	}
+	saveBefore, ok := tt.Find("保存配置")
+	if !ok {
+		t.Fatal("the save button is not on the page")
+	}
+	lastBefore, ok := tt.Find("检查结果")
+	if !ok {
+		t.Fatalf("the last card is not on the page; texts %q", tt.Texts())
+	}
+	clickAfterScrollProbe(t, tt, "检查结果", 640)
+
+	headerAfter, ok := tt.Find("配置")
+	if !ok || headerAfter != headerBefore {
+		t.Fatalf("the header scrolled with the body: before %v after %v (found=%v)", headerBefore, headerAfter, ok)
+	}
+	saveAfter, ok := tt.Find("保存配置")
+	if !ok || saveAfter != saveBefore {
+		t.Fatalf("the save button scrolled with the body: before %v after %v (found=%v)", saveBefore, saveAfter, ok)
+	}
+	lastAfter, ok := tt.Find("检查结果")
+	if !ok || lastAfter.Y >= lastBefore.Y {
+		t.Fatalf("the body did not scroll: last before %v after %v (found=%v)", lastBefore, lastAfter, ok)
+	}
+	// The save button is in the head, so it is reachable in the window
+	// whatever the body holds.
+	if err := tt.Click("保存配置"); err != nil {
+		t.Fatalf("the save button is not reachable in the window: %v", err)
+	}
+	settle(tt)
 }

@@ -111,27 +111,37 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 		})
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
-		ui.Column().Style(shellPageStyle).Children(func() {
+		// The page fills the window: the header with its actions stays
+		// and the body under it is the only thing that scrolls, so that
+		// a window of 960×640 still reaches the last card.
+		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			PageHeader("今日决策", nil, func() {
 				ui.Button("刷新").OnClick(refresh)
 			})
-			OfflineBanner(svc)
-			ui.Errored(func(err error, reset func()) {
-				ErrorState(err, reset)
-			}, func() {
-				ui.Loading(func() {
-					LoadingRows(3)
+			ui.ScrollView().Style(style.Of(
+				style.Width(style.Fill),
+				style.Grow(1),
+				style.MinHeight(0),
+				style.Gap(16),
+			)).Children(func() {
+				OfflineBanner(svc)
+				ui.Errored(func(err error, reset func()) {
+					ErrorState(err, reset)
 				}, func() {
-					ui.Show(func() bool { return today.Get() != nil }, func() {
-						todaySummaryCards(today)
+					ui.Loading(func() {
+						LoadingRows(3)
+					}, func() {
+						ui.Show(func() bool { return today.Get() != nil }, func() {
+							todaySummaryCards(today)
+						})
+						todayEmptyCard(today)
+						todayCandidates(today, navigate)
+						todayWorkLog(today)
 					})
-					todayEmptyCard(today)
-					todayCandidates(today, navigate)
-					todayWorkLog(today)
 				})
+				todayActionCards(svc, refresh)
+				todaySyncCard(codes, progress, running, sync, startSync, startAll)
 			})
-			todayActionCards(svc, refresh)
-			todaySyncCard(codes, progress, running, sync, startSync, startAll)
 		})
 	}
 }
@@ -272,32 +282,37 @@ func todayCandidates(today *ui.Async[*dashboard.Today], navigate func(string)) {
 					ui.Current().Clipboard().SetText(strings.Join(codes, ","))
 				})
 			})
-			pageTable([]PageColumn{
-				{"rank", "排名"}, {"code", "代码"}, {"action", "动作"}, {"score", "得分"},
-				{"buy_window", "买入窗口"}, {"position_cap", "仓位上限"}, {"date", "数据日期"},
-			}, func() []PageRow {
-				t := today.Get()
-				if t == nil || t.Selection == nil {
-					return nil
-				}
-				out := make([]PageRow, 0, len(t.Selection.Candidates))
-				for _, c := range t.Selection.Candidates {
-					positionCap := "—"
-					if c.PositionCapPct > 0 {
-						positionCap = fmt.Sprintf("%.0f%%", c.PositionCapPct)
+			// The table keeps an area of its own: in the scroll view of
+			// the page a short table would otherwise collapse to the
+			// height of its rows (desktop-shell spec §3).
+			deskTableArea(func() {
+				pageTable([]PageColumn{
+					{"rank", "排名"}, {"code", "代码"}, {"action", "动作"}, {"score", "得分"},
+					{"buy_window", "买入窗口"}, {"position_cap", "仓位上限"}, {"date", "数据日期"},
+				}, func() []PageRow {
+					t := today.Get()
+					if t == nil || t.Selection == nil {
+						return nil
 					}
-					out = append(out, pageRow(map[string]string{
-						"rank":         fmt.Sprintf("#%d", c.Rank),
-						"code":         c.Code,
-						"action":       c.Action,
-						"score":        fmt.Sprintf("%.1f", c.Score),
-						"buy_window":   orDash(c.BuyWindow),
-						"position_cap": positionCap,
-						"date":         c.DataDate,
-					}))
-				}
-				return out
-			}, PageSelection, navigate)
+					out := make([]PageRow, 0, len(t.Selection.Candidates))
+					for _, c := range t.Selection.Candidates {
+						positionCap := "—"
+						if c.PositionCapPct > 0 {
+							positionCap = fmt.Sprintf("%.0f%%", c.PositionCapPct)
+						}
+						out = append(out, pageRow(map[string]string{
+							"rank":         fmt.Sprintf("#%d", c.Rank),
+							"code":         c.Code,
+							"action":       c.Action,
+							"score":        fmt.Sprintf("%.1f", c.Score),
+							"buy_window":   orDash(c.BuyWindow),
+							"position_cap": positionCap,
+							"date":         c.DataDate,
+						}))
+					}
+					return out
+				}, PageSelection, navigate)
+			})
 		})
 	})
 }
@@ -331,43 +346,38 @@ func todayCandidateRow(c selection.Candidate, navigate func(string)) {
 	})
 }
 
-// todayWorkLog is the work log of the day: the first five lines, and the
-// ones beyond them behind 「展开其余」 (desktop-shell spec §3, the new
-// interaction the spec notes).
+// todayWorkLog is the work log of the day. It is closed when the page
+// opens: the log is the detail of a day the user asks for, not its
+// summary, so it takes a click to read (desktop-shell spec §3).
 func todayWorkLog(today *ui.Async[*dashboard.Today]) {
-	expanded := ui.NewSignal(false)
+	open := ui.NewSignal(false)
 	ui.Show(func() bool {
 		t := today.Get()
 		return t != nil && t.WorkLog.Available && len(t.WorkLog.Lines) > 0
 	}, func() {
 		ui.Column().Style(shellCardStyle).Children(func() {
-			ui.Text("工作日志").Style(shellSectionTitle)
-			ui.For(func() []dashboard.WorkLogLine {
-				t := today.Get()
-				if t == nil {
-					return nil
-				}
-				lines := t.WorkLog.Lines
-				if !expanded.Get() && len(lines) > 5 {
-					return lines[:5]
-				}
-				return lines
-			}, func(l dashboard.WorkLogLine) string { return l.Key }, func(l dashboard.WorkLogLine) {
-				ui.Text(func() string {
-					return fmt.Sprintf("%s %s: %d", l.Label, l.Detail, l.Value)
-				}).Style(shellMutedText)
-			})
-			ui.Show(func() bool {
-				t := today.Get()
-				return t != nil && !expanded.Get() && len(t.WorkLog.Lines) > 5
-			}, func() {
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+				ui.Text("工作日志").Style(shellSectionTitle)
+				ui.Spacer()
 				ui.Button(func() string {
+					if open.Get() {
+						return "收起工作日志"
+					}
+					return "展开工作日志"
+				}).OnClick(func() { open.Set(!open.Peek()) })
+			})
+			ui.Show(func() bool { return open.Get() }, func() {
+				ui.For(func() []dashboard.WorkLogLine {
 					t := today.Get()
 					if t == nil {
-						return "展开其余"
+						return nil
 					}
-					return fmt.Sprintf("展开其余 %d 条", len(t.WorkLog.Lines)-5)
-				}).OnClick(func() { expanded.Set(true) })
+					return t.WorkLog.Lines
+				}, func(l dashboard.WorkLogLine) string { return l.Key }, func(l dashboard.WorkLogLine) {
+					ui.Text(func() string {
+						return fmt.Sprintf("%s %s: %d", l.Label, l.Detail, l.Value)
+					}).Style(shellMutedText)
+				})
 			})
 		})
 	})
@@ -414,31 +424,45 @@ func sellQueuePage(svc DashboardService, runner PositionRunner) shell.Page {
 		})
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
-		ui.Column().Style(shellPageStyle).Children(func() {
+		// The page fills the window: the header with its actions stays
+		// and the decisions under it scroll, so that a short window
+		// reaches the last one.
+		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			PageHeader("持仓卖出", nil, func() {
 				ui.Button("刷新").OnClick(refresh)
 			})
-			OfflineBanner(svc)
-			if runner != nil {
-				positionActionCard(runner, refresh)
-			}
-			ui.Errored(func(err error, reset func()) {
-				ErrorState(err, reset)
-			}, func() {
-				ui.Loading(func() {
-					LoadingRows(3)
+			ui.ScrollView().Style(style.Of(
+				style.Width(style.Fill),
+				style.Grow(1),
+				style.MinHeight(0),
+				style.Gap(16),
+			)).Children(func() {
+				OfflineBanner(svc)
+				if runner != nil {
+					positionActionCard(runner, refresh)
+				}
+				ui.Errored(func(err error, reset func()) {
+					ErrorState(err, reset)
 				}, func() {
-					sellQueueMeta(queue)
-					ui.Show(func() bool { return len(queue.Get().Decisions) == 0 }, func() {
-						EmptyState("暂无持仓决策", sellQueueEmptyNote(queue.Get()), nil)
-					})
-					ui.Show(func() bool { return len(queue.Get().Decisions) > 0 }, func() {
-						ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.Gap(8))).Children(func() {
-							ui.For(func() []SellDecision { return sortedSellDecisions(queue.Get().Decisions) },
-								func(d SellDecision) string { return sellDecisionKey(d) },
-								func(d SellDecision) {
-									sellDecisionCard(d, refresh, svc)
-								})
+					ui.Loading(func() {
+						LoadingRows(3)
+					}, func() {
+						sellQueueMeta(queue)
+						ui.Show(func() bool { return len(queue.Get().Decisions) == 0 }, func() {
+							EmptyState("暂无持仓决策", sellQueueEmptyNote(queue.Get()), nil)
+						})
+						ui.Show(func() bool { return len(queue.Get().Decisions) > 0 }, func() {
+							// The queue keeps an area of its own: in the
+							// scroll view of the page a queue of one
+							// decision would otherwise have no height
+							// (desktop-shell spec §3).
+							ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.MinHeight(300))).Children(func() {
+								ui.For(func() []SellDecision { return sortedSellDecisions(queue.Get().Decisions) },
+									func(d SellDecision) string { return sellDecisionKey(d) },
+									func(d SellDecision) {
+										sellDecisionCard(d, refresh, svc)
+									})
+							})
 						})
 					})
 				})
@@ -470,96 +494,27 @@ func sellQueueEmptyNote(q SellQueue) string {
 	return "执行 `tongstock position decide` 后在这里展示。"
 }
 
-// sellDecisionCard is one decision of the queue: the action and the stock
-// it names, its numbers in the color of the market (涨红跌绿, ADR-0001),
-// the partitions of its reasoning, and the confirmation that records the
-// trade when the kernel is there to write it.
+// sellDecisionCard is one decision of the queue: the action it names as
+// a badge in the colour of that action's status, its numbers in the
+// color of the market (涨红跌绿, ADR-0001), the ids it rests on and the
+// partitions of its reasoning.
 func sellDecisionCard(d SellDecision, refresh func(), svc any) {
-	action := d.Action
-	if d.Inferred {
-		action += "（推断）"
-	}
 	ui.Column().Style(shellCardStyle).Children(func() {
-		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Align(style.Center))).Children(func() {
-			ui.Text(action).Style(style.Of(
-				style.FontWeight(style.Bold),
-				style.TextColor(shell.Text),
-			))
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Align(style.Center), style.Wrap(true))).Children(func() {
+			// The action is a state of the position, so it shows as a
+			// badge in the colour of that state, in the Chinese the user
+			// reads (desk_labels.go).
+			actionBadge(deskActionLabel(d.Action), deskActionTone(d.Action))
+			ui.Show(func() bool { return d.Inferred }, func() {
+				ui.Text("（推断）").Style(shellMutedText)
+			})
 			ui.Text(d.Code).Style(shellMonoText)
 			ui.Text(d.Name).Style(shellBodyText)
-			ui.Text(d.Priority).Style(shellMutedText)
-			ui.Spacer()
-			open := ui.NewSignal(false)
-			qtySig := ui.NewSignal(strconv.Itoa(d.Quantity))
-			priceSig := ui.NewSignal(fmt.Sprintf("%.2f", d.CurrentPrice))
-			message := ui.NewSignal("")
-			failure := ui.NewSignal("")
-			recording := ui.NewSignal(false)
-
-			// record takes the values the user typed on the window thread,
-			// then writes in the background: the confirmation never waits on
-			// the write lock.
-			record := func() {
-				if recording.Peek() {
-					return
-				}
-				qty, err := strconv.Atoi(strings.TrimSpace(qtySig.Peek()))
-				if err != nil || qty <= 0 {
-					failure.Set("数量必须是正整数")
-					return
-				}
-				price, err := strconv.ParseFloat(strings.TrimSpace(priceSig.Peek()), 64)
-				if err != nil || price <= 0 {
-					failure.Set("价格必须是正数")
-					return
-				}
-				hs, ok := svc.(HoldingsService)
-				if !ok {
-					failure.Set("内核不可用，无法记录成交")
-					return
-				}
-				in := TradeInput{
-					Code: d.Code, Name: d.Name, Action: "sell",
-					Price: price, Quantity: qty, Reason: "持仓卖出决策",
-				}
-				recording.Set(true)
-				message.Set("正在写入成交…")
-				failure.Set("")
-				c := ui.Current()
-				go func() {
-					writeErr := hs.RecordTrade(context.Background(), in)
-					c.Post(func() {
-						recording.Set(false)
-						message.Set("")
-						if writeErr != nil {
-							failure.Set("记录卖出成交失败：" + writeErr.Error())
-							return
-						}
-						failure.Set("")
-						open.Set(false)
-						if refresh != nil {
-							refresh()
-						}
-					})
-				}()
-			}
-
-			ui.Button("记录卖出成交").OnClick(func() { open.Set(true) })
-			ui.Dialog(open, func(panel ui.Element) {
-				ui.Text("记录卖出成交").Style(shellSectionTitle)
-				ui.TextInput(qtySig).Label("数量")
-				ui.TextInput(priceSig).Label("价格")
-				ui.Show(func() bool { return message.Get() != "" }, func() {
-					ui.Text(func() string { return message.Get() }).Style(shellMutedText)
-				})
-				ui.Show(func() bool { return failure.Get() != "" }, func() {
-					ui.Text(func() string { return failure.Get() }).Style(shellErrorText)
-				})
-				ui.Row().Style(style.Of(style.Gap(8), style.Justify(style.End))).Children(func() {
-					ui.Button("取消").OnClick(func() { open.Set(false) })
-					ui.Button("确认").Disabled(func() bool { return recording.Get() }).OnClick(record)
-				})
+			ui.Show(func() bool { return strings.TrimSpace(d.Priority) != "" }, func() {
+				ui.Text("优先级 " + deskPriorityLabel(d.Priority)).Style(shellMutedText)
 			})
+			ui.Spacer()
+			sellTradeAction(d, refresh, svc)
 		})
 		ui.Text(func() string {
 			return fmt.Sprintf("数量 %d · 成本 %.2f · 现价 %.2f · 收益 %+.2f%%", d.Quantity, d.Cost, d.CurrentPrice, d.ReturnPct)
@@ -578,14 +533,10 @@ func sellDecisionCard(d SellDecision, refresh func(), svc any) {
 			style.Font(monoFont),
 		))
 		ui.Text(func() string {
-			return fmt.Sprintf("时限 %s · 价格时间 %s · 可执行 %t", d.Deadline, d.PriceTime, d.Executable)
+			return fmt.Sprintf("时限 %s · 价格时间 %s · 可执行 %s",
+				d.Deadline, d.PriceTime, deskBoolLabel(d.Executable))
 		}).Style(shellMutedText)
-		ui.Show(func() bool { return d.SnapshotID != "" || d.MethodID != "" }, func() {
-			ui.Text(func() string {
-				return fmt.Sprintf("依据 快照 %s · 方法 %s · 版本 %s · 选股 %s",
-					d.SnapshotID, d.MethodID, d.MethodVersionID, d.SelectionRunID)
-			}).Style(shellMutedText)
-		})
+		sellDecisionBasisLine(d)
 		sellDecisionLine("约束", func() string { return d.Constraint })
 		sellDecisionJoinedLine("事实", func() []string {
 			parts := make([]string, 0, len(d.Facts))
@@ -597,6 +548,151 @@ func sellDecisionCard(d SellDecision, refresh func(), svc any) {
 		sellDecisionJoinedLine("反证", func() []string { return d.CounterEvidence })
 		ui.Show(func() bool { return d.Explanation != "" }, func() {
 			ui.Text(func() string { return d.Explanation }).Style(shellMutedText)
+		})
+	})
+}
+
+// sellTradeAction is what the user may do with a decision. Only a
+// decision to reduce or exit that the run says is executable has a trade
+// behind it; everything else has nothing to record, and the page says so
+// instead of offering one (desktop-shell spec §3).
+func sellTradeAction(d SellDecision, refresh func(), svc any) {
+	key := deskEnumKey(d.Action)
+	if !d.Executable || (key != "reduce" && key != "exit") {
+		ui.Button("暂不操作").Disabled(true)
+		return
+	}
+	open := ui.NewSignal(false)
+	qtySig := ui.NewSignal(strconv.Itoa(d.Quantity))
+	priceSig := ui.NewSignal(fmt.Sprintf("%.2f", d.CurrentPrice))
+	message := ui.NewSignal("")
+	failure := ui.NewSignal("")
+	recording := ui.NewSignal(false)
+
+	// record takes the values the user typed on the window thread,
+	// then writes in the background: the confirmation never waits on
+	// the write lock.
+	record := func() {
+		if recording.Peek() {
+			return
+		}
+		qty, err := strconv.Atoi(strings.TrimSpace(qtySig.Peek()))
+		if err != nil || qty <= 0 {
+			failure.Set("数量必须是正整数")
+			return
+		}
+		price, err := strconv.ParseFloat(strings.TrimSpace(priceSig.Peek()), 64)
+		if err != nil || price <= 0 {
+			failure.Set("价格必须是正数")
+			return
+		}
+		hs, ok := svc.(HoldingsService)
+		if !ok {
+			failure.Set("内核不可用，无法记录成交")
+			return
+		}
+		in := TradeInput{
+			Code: d.Code, Name: d.Name, Action: "sell",
+			Price: price, Quantity: qty, Reason: "持仓卖出决策",
+		}
+		recording.Set(true)
+		message.Set("正在写入成交…")
+		failure.Set("")
+		c := ui.Current()
+		go func() {
+			writeErr := hs.RecordTrade(context.Background(), in)
+			c.Post(func() {
+				recording.Set(false)
+				message.Set("")
+				if writeErr != nil {
+					failure.Set("记录卖出成交失败：" + writeErr.Error())
+					return
+				}
+				failure.Set("")
+				open.Set(false)
+				if refresh != nil {
+					refresh()
+				}
+			})
+		}()
+	}
+
+	// The decision got here only as one the run says may be executed:
+	// what it says 可执行 是 is the line of facts under the card.
+	ui.Button("记录卖出成交").OnClick(func() { open.Set(true) })
+	ui.Dialog(open, func(panel ui.Element) {
+		ui.Text("记录卖出成交").Style(shellSectionTitle)
+		ui.TextInput(qtySig).Label("数量")
+		ui.TextInput(priceSig).Label("价格")
+		ui.Show(func() bool { return message.Get() != "" }, func() {
+			ui.Text(func() string { return message.Get() }).Style(shellMutedText)
+		})
+		ui.Show(func() bool { return failure.Get() != "" }, func() {
+			ui.Text(func() string { return failure.Get() }).Style(shellErrorText)
+		})
+		ui.Row().Style(style.Of(style.Gap(8), style.Justify(style.End))).Children(func() {
+			ui.Button("取消").OnClick(func() { open.Set(false) })
+			ui.Button("确认").Disabled(func() bool { return recording.Get() }).OnClick(record)
+		})
+	})
+}
+
+// deskIDWidth is how many characters of an id a page shows: the rest is
+// in the tooltip of the text.
+const deskIDWidth = 8
+
+// deskShortID is an id as a page shows it: its first deskIDWidth
+// characters. The whole id is the tooltip of the text, so nothing of it
+// is lost.
+func deskShortID(id string) string {
+	runes := []rune(strings.TrimSpace(id))
+	if len(runes) <= deskIDWidth {
+		return string(runes)
+	}
+	return string(runes[:deskIDWidth])
+}
+
+// sellDecisionBasis is one id a decision rests on: what it names in the
+// run and the id itself.
+type sellDecisionBasis struct{ label, id string }
+
+// sellDecisionBases lists the ids a decision rests on: the ones it has,
+// in the order the run writes them.
+func sellDecisionBases(d SellDecision) []sellDecisionBasis {
+	all := []sellDecisionBasis{
+		{"快照", d.SnapshotID},
+		{"方法", d.MethodID},
+		{"版本", d.MethodVersionID},
+		{"选股", d.SelectionRunID},
+	}
+	out := make([]sellDecisionBasis, 0, len(all))
+	for _, basis := range all {
+		if strings.TrimSpace(basis.id) != "" {
+			out = append(out, basis)
+		}
+	}
+	return out
+}
+
+// sellDecisionBasisLine is the line of the ids a decision rests on: the
+// first few characters of each, the whole one where the pointer rests,
+// and one button that copies them all.
+func sellDecisionBasisLine(d SellDecision) {
+	bases := sellDecisionBases(d)
+	ui.Show(func() bool { return len(bases) > 0 }, func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true))).Children(func() {
+			ui.Text("依据").Style(shellMutedText)
+			for _, basis := range bases {
+				ui.Text(basis.label).Style(shellMutedText)
+				ui.Text(deskShortID(basis.id)).Style(shellMonoText).Tooltip(basis.id)
+			}
+			ui.Button("复制").OnClick(func() {
+				lines := make([]string, 0, len(bases))
+				for _, basis := range bases {
+					lines = append(lines, basis.label+" "+basis.id)
+				}
+				ui.Current().Clipboard().SetText(strings.Join(lines, "\n"))
+			})
 		})
 	})
 }
@@ -667,4 +763,36 @@ func sellDecisionLess(a, b SellDecision) bool {
 		return a.Action < b.Action
 	}
 	return a.Priority < b.Priority
+}
+
+// collapsibleCard is a card whose body the user opens and closes: the
+// title says which group of the page it is, and the button says what
+// clicking it does, so that two groups of one page are never named the
+// same way. A page that opens on one group keeps the others closed.
+func collapsibleCard(title, hint string, open *ui.Signal[bool], body func()) {
+	ui.Column().Style(shellCardStyle).Children(func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+			ui.Text(title).Style(shellSectionTitle)
+			ui.Spacer()
+			ui.Button(func() string {
+				if open.Get() {
+					return "收起" + title
+				}
+				return "展开" + title
+			}).OnClick(func() { open.Set(!open.Peek()) })
+		})
+		if hint != "" {
+			ui.Text(hint).Style(shellMutedText)
+		}
+		ui.Show(func() bool { return open.Get() }, func() {
+			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(body)
+		})
+	})
+}
+
+// deskTableArea is one table of a page in an area of its own: the height
+// keeps a short table from collapsing to the height of its rows in the
+// scroll view of the page (desktop-shell spec §3).
+func deskTableArea(body func()) {
+	ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(300))).Children(body)
 }

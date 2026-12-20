@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func sampleQueue() SellQueue {
 		Decisions: []SellDecision{{
 			Code: "600519", Name: "贵州茅台", Action: "reduce", Priority: "high",
 			Quantity: 100, Cost: 1400, CurrentPrice: 1500, ReturnPct: 12.5,
-			Inferred: true, SnapshotID: "snap-1", MethodID: "m-1",
+			Inferred: true, Executable: true, SnapshotID: "snap-1", MethodID: "m-1",
 			Facts:           []positiondecision.Fact{{Detail: "跌破 20 日线"}},
 			CounterEvidence: []string{"量能未放大"},
 			Explanation:     "减仓一半，跌破 20 日线且量能未放大。",
@@ -200,7 +201,10 @@ func TestTheTodayPageCandidateRowGoesToTheDetailPage(t *testing.T) {
 	}
 }
 
-func TestTheTodayPageExpandsTheWorkLogBeyondFiveLines(t *testing.T) {
+// TestTheTodayPageKeepsTheWorkLogClosedUntilOpened checks that the work log
+// of the day is the detail the user asks for, not the summary of the page:
+// it is closed when the page opens, opens on its button, and closes again.
+func TestTheTodayPageKeepsTheWorkLogClosedUntilOpened(t *testing.T) {
 	today := sampleToday()
 	for i := 1; i <= 7; i++ {
 		today.WorkLog.Available = true
@@ -211,16 +215,27 @@ func TestTheTodayPageExpandsTheWorkLogBeyondFiveLines(t *testing.T) {
 	tt := ui.NewTester(func() { TodayPage(&fakeData{today: today}, &fakeSync{}, nil)("") }, 1280, 800)
 	settle(tt)
 
-	if tt.HasText("第 6 条") {
-		t.Fatalf("the work log shows more than five lines before it is expanded; texts %q", tt.Texts())
+	if tt.HasText("第 1 条") {
+		t.Fatalf("the work log is open when the page opens; texts %q", tt.Texts())
 	}
-	if err := tt.Click("展开其余 2 条"); err != nil {
+	if !tt.HasText("展开工作日志") {
+		t.Fatalf("the closed work log has no way to open it; texts %q", tt.Texts())
+	}
+	if err := tt.Click("展开工作日志"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
 
-	if !tt.HasText("第 6 条") || !tt.HasText("第 7 条") {
-		t.Fatalf("the work log does not expand; texts %q", tt.Texts())
+	if !tt.HasText("第 1 条") || !tt.HasText("第 7 条") {
+		t.Fatalf("the work log does not open; texts %q", tt.Texts())
+	}
+	if err := tt.Click("收起工作日志"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if tt.HasText("第 1 条") {
+		t.Fatalf("the work log does not close again; texts %q", tt.Texts())
 	}
 }
 
@@ -253,7 +268,7 @@ func TestTheSellQueuePageShowsTheRunMetaAndTheDecisions(t *testing.T) {
 
 	for _, want := range []string{
 		"持仓卖出", "决策运行 run-1", "引擎 v4", "决策 1 条",
-		"reduce（推断）", "600519", "贵州茅台", "数量 100", "收益 +12.50%",
+		"减仓", "（推断）", "优先级 高", "600519", "贵州茅台", "数量 100", "收益 +12.50%",
 		"事实: 跌破 20 日线", "反证: 量能未放大", "减仓一半，跌破 20 日线且量能未放大。",
 		"记录卖出成交",
 	} {
@@ -441,5 +456,178 @@ func TestTheSellQueuePageSnapshotsTheConfirmationAndDisablesIt(t *testing.T) {
 	}
 	if svc.reads() <= before {
 		t.Fatalf("the queue was not refreshed after the write: %d reads", svc.reads())
+	}
+}
+
+// queueWithOneDecision is the queue of the 持仓卖出 page with one decision
+// the test names: the action it calls for and whether the run says it may
+// be executed.
+func queueWithOneDecision(action string, executable bool) SellQueue {
+	q := sampleQueue()
+	d := q.Run.Decisions[0]
+	d.Action = action
+	d.Executable = executable
+	q.Run.Decisions = []SellDecision{d}
+	return q
+}
+
+// TestTheSellCardOffersNoTradeForAHold checks that a decision to hold has
+// no trade behind it: the page says 暂不操作 instead of offering the
+// button that records one, and the button it offers is off.
+func TestTheSellCardOffersNoTradeForAHold(t *testing.T) {
+	tt := ui.NewTester(func() { SellQueuePage(&fakeData{queue: queueWithOneDecision("hold", false)})("") }, 1280, 800)
+	settle(tt)
+
+	if tt.HasText("记录卖出成交") {
+		t.Fatalf("the page offers to record a trade for a hold; texts %q", tt.Texts())
+	}
+	if !tt.HasText("暂不操作") {
+		t.Fatalf("the page does not say there is nothing to do; texts %q", tt.Texts())
+	}
+	info, ok := tt.AccessNamed("暂不操作")
+	if !ok {
+		t.Fatalf("the no-op button is not on the page; texts %q", tt.Texts())
+	}
+	if !info.Disabled {
+		t.Fatal("the no-op button of a hold is clickable")
+	}
+}
+
+// TestTheSellCardOffersNoTradeForARunThatMayNotExecute checks that a
+// decision the run does not say may be executed has no button that
+// records a trade, whatever it calls for.
+func TestTheSellCardOffersNoTradeForARunThatMayNotExecute(t *testing.T) {
+	tt := ui.NewTester(func() { SellQueuePage(&fakeData{queue: queueWithOneDecision("reduce", false)})("") }, 1280, 800)
+	settle(tt)
+
+	if tt.HasText("记录卖出成交") {
+		t.Fatalf("the page offers to record a trade the run may not execute; texts %q", tt.Texts())
+	}
+	if !tt.HasText("暂不操作") {
+		t.Fatalf("the page does not say there is nothing to do; texts %q", tt.Texts())
+	}
+}
+
+// TestTheSellCardOffersTheTradeForAnExit checks that a decision to exit
+// that the run says is executable may record the trade.
+func TestTheSellCardOffersTheTradeForAnExit(t *testing.T) {
+	tt := ui.NewTester(func() { SellQueuePage(&fakeData{queue: queueWithOneDecision("exit", true)})("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("记录卖出成交") {
+		t.Fatalf("the page does not offer to record the trade of an exit; texts %q", tt.Texts())
+	}
+	if tt.HasText("暂不操作") {
+		t.Fatalf("the page says there is nothing to do for an exit; texts %q", tt.Texts())
+	}
+	info, ok := tt.AccessNamed("记录卖出成交")
+	if !ok {
+		t.Fatal("the record button is not on the page")
+	}
+	if info.Disabled {
+		t.Fatal("the record button of an executable exit is off")
+	}
+}
+
+// TestTheSellCardShowsTheBasisIdsShortWithTheWholeOneOnHover checks the
+// ids a decision rests on: the first characters of each, the whole one
+// where the pointer rests, and one button that copies them all.
+func TestTheSellCardShowsTheBasisIdsShortWithTheWholeOneOnHover(t *testing.T) {
+	q := sampleQueue()
+	q.Run.Decisions[0].SnapshotID = "snap-1234567890"
+	tt := ui.NewTester(func() { SellQueuePage(&fakeData{queue: q})("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("snap-123") {
+		t.Fatalf("the page does not show the start of the snapshot id; texts %q", tt.Texts())
+	}
+	for _, text := range tt.Texts() {
+		if text == "snap-1234567890" {
+			t.Fatalf("the whole id is written out on the page: %q", text)
+		}
+	}
+	if err := tt.Hover("snap-123"); err != nil {
+		t.Fatalf("the id cannot be hovered: %v", err)
+	}
+	for i := 0; i < 60; i++ {
+		tt.Frame()
+	}
+	if !tt.HasText("snap-1234567890") {
+		t.Fatalf("the tooltip does not hold the whole id; texts %q", tt.Texts())
+	}
+	if err := tt.Click("复制"); err != nil {
+		t.Fatalf("the copy button cannot be clicked: %v", err)
+	}
+	settle(tt)
+	if got := tt.Clipboard(); !strings.Contains(got, "snap-1234567890") {
+		t.Fatalf("the clipboard holds %q, want the whole id", got)
+	}
+}
+
+// TestTheTodayPageScrollsAtNarrowHeight checks that the header of the
+// page stays put and the body under it scrolls at 960x640, so that the
+// last card of the day is reachable in a short window.
+func TestTheTodayPageScrollsAtNarrowHeight(t *testing.T) {
+	tt := ui.NewTester(func() { TodayPage(&fakeData{today: sampleToday()}, &fakeSync{}, nil)("") }, 960, 640)
+	settle(tt)
+
+	headerBefore, ok := tt.Find("今日决策")
+	if !ok {
+		t.Fatal("the header is not on the page")
+	}
+	bottomBefore, ok := tt.Find("同步进度：空闲")
+	if !ok {
+		t.Fatalf("the sync card is not on the page; texts %q", tt.Texts())
+	}
+	clickAfterScrollProbe(t, tt, "同步进度：空闲", 640)
+
+	headerAfter, ok := tt.Find("今日决策")
+	if !ok || headerAfter != headerBefore {
+		t.Fatalf("the header scrolled with the body: before %v after %v (found=%v)", headerBefore, headerAfter, ok)
+	}
+	bottomAfter, ok := tt.Find("同步进度：空闲")
+	if !ok || bottomAfter.Y >= bottomBefore.Y {
+		t.Fatalf("the body did not scroll: bottom before %v after %v (found=%v)", bottomBefore, bottomAfter, ok)
+	}
+}
+
+// TestTheSellQueuePageScrollsAtNarrowHeight checks that the header of the
+// 持仓卖出 page stays put and the decisions under it scroll at 960x640,
+// so that the last decision is reachable in a short window.
+func TestTheSellQueuePageScrollsAtNarrowHeight(t *testing.T) {
+	// A queue of decisions long enough that the window cannot hold it.
+	q := sampleQueue()
+	first := q.Run.Decisions[0]
+	decisions := make([]SellDecision, 0, 6)
+	for i := 0; i < 6; i++ {
+		d := first
+		d.Code = fmt.Sprintf("6005%02d", i)
+		d.Name = fmt.Sprintf("股票 %d", i)
+		decisions = append(decisions, d)
+	}
+	q.Run.Decisions = decisions
+	tt := ui.NewTester(func() { SellQueuePage(&fakeData{queue: q})("") }, 960, 640)
+	settle(tt)
+
+	headerBefore, ok := tt.Find("持仓卖出")
+	if !ok {
+		t.Fatal("the header is not on the page")
+	}
+	lastBefore, ok := tt.Find("股票 0")
+	if !ok {
+		t.Fatalf("the last decision is not on the page; texts %q", tt.Texts())
+	}
+	if lastBefore.Y < 640 {
+		t.Fatalf("the last decision starts inside the window already: %v", lastBefore)
+	}
+	clickAfterScrollProbe(t, tt, "股票 0", 640)
+
+	headerAfter, ok := tt.Find("持仓卖出")
+	if !ok || headerAfter != headerBefore {
+		t.Fatalf("the header scrolled with the body: before %v after %v (found=%v)", headerBefore, headerAfter, ok)
+	}
+	lastAfter, ok := tt.Find("股票 0")
+	if !ok || lastAfter.Y >= lastBefore.Y {
+		t.Fatalf("the body did not scroll: last before %v after %v (found=%v)", lastBefore, lastAfter, ok)
 	}
 }

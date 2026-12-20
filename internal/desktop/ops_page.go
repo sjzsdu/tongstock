@@ -51,6 +51,16 @@ func OpsPage(svc OpsService) shell.Page {
 		running := ui.NewSignal(false)
 		confirmAccept := ui.NewSignal(false)
 		confirmUnlock := ui.NewSignal(false)
+		// unlockTaskID is the snapshot the unlock confirmation names:
+		// the card fills it from its input, the dialog reads it.
+		unlockTaskID := ui.NewSignal("")
+		// The page opens on the diagnosis of the system: the other four
+		// groups of cards wait for the click that asks for them.
+		openDiagnosis := ui.NewSignal(true)
+		openQuality := ui.NewSignal(false)
+		openAcceptance := ui.NewSignal(false)
+		openAutomation := ui.NewSignal(false)
+		openNews := ui.NewSignal(false)
 
 		// The diagnosis of the system: read in the background, so that
 		// the page opens right away.
@@ -102,90 +112,122 @@ func OpsPage(svc OpsService) shell.Page {
 			revision.Update(func(n int) int { return n + 1 })
 		}
 
-		ui.Column().Style(shellPageStyle).Children(func() {
+		// The page fills the window: the head with the refresh stays
+		// put, and the groups of cards under it scroll.
+		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			PageHeader("质量与验收", func() string {
 				return "质量门、快速验证、每日闭环、对账与验收链路"
 			}, func() {
 				ui.Button("刷新诊断").OnClick(loadDiagnostics)
 			})
-			SectionCard("运行诊断", "数据水位、快照状态、清单数量、范式告警与后台任务。", func() {
-				ui.Show(func() bool { return diagnosticsErr.Get() != "" }, func() {
-					StatusBanner("blocked", func() string { return "诊断读取失败：" + diagnosticsErr.Get() })
-				})
-				ui.Show(func() bool { return diagnosticsReady.Get() == 0 && diagnosticsErr.Get() == "" }, func() {
-					LoadingRows(2)
-				})
-				ui.Show(func() bool { return diagnosticsReady.Get() > 0 }, func() {
-					opsDiagnostics(diagnostics)
-				})
-			})
-			SectionCard("质量门", "配置来自质量门默认配置；快速验证只跑数据质量与回测黄金集两个门。", func() {
-				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
-					ui.PrimaryButton("运行快速验证").Disabled(func() bool { return running.Get() }).OnClick(verify)
-					ui.Button("重跑验收").OnClick(func() { confirmAccept.Set(true) })
-				})
-				feedbackLine(message, errText)
-				ui.Show(func() bool { return gates.Get() > 0 }, func() {
-					StatusBanner(gateBannerLevel(gateRows), func() string {
-						return fmt.Sprintf("快速验证：%d 个门，%d 个通过", len(gateRows), gateRowsPassed(gateRows))
+			ui.ScrollView().Style(style.Of(
+				style.Width(style.Fill),
+				style.Grow(1),
+				style.MinHeight(0),
+				style.Gap(16),
+			)).Children(func() {
+				OfflineBanner(svc)
+				// The cards of the page are five groups. The page opens
+				// on the diagnosis of the system, which is the answer to
+				// 「什么不对」; the rest open when they are asked for.
+				collapsibleCard("运行诊断", "数据水位、快照状态、清单数量、范式告警与后台任务。", openDiagnosis, func() {
+					ui.Show(func() bool { return diagnosticsErr.Get() != "" }, func() {
+						StatusBanner("blocked", func() string { return "诊断读取失败：" + diagnosticsErr.Get() })
 					})
-					DeskTable(DeskTableOptions{
-						Columns: []PageColumn{{"name", "验证项"}, {"status", "状态"}, {"score", "得分"}, {"message", "说明"}},
-						Rows: func() []PageRow {
-							out := make([]PageRow, 0, len(gateRows))
-							for _, gate := range gateRows {
-								out = append(out, pageRow(map[string]string{
-									"name": gate.Name, "status": gate.Status,
-									"score": fmt.Sprintf("%.1f", gate.Score), "message": gate.Message,
-								}))
-							}
-							return out
-						},
-						EmptyTitle: "没有验证结果",
+					ui.Show(func() bool { return diagnosticsReady.Get() == 0 && diagnosticsErr.Get() == "" }, func() {
+						LoadingRows(2)
+					})
+					ui.Show(func() bool { return diagnosticsReady.Get() > 0 }, func() {
+						opsDiagnostics(diagnostics)
 					})
 				})
-				DeskTable(DeskTableOptions{
-					Columns: []PageColumn{{"name", "质量门"}, {"status", "配置"}},
-					Rows: func() []PageRow {
-						out := make([]PageRow, 0, len(QualityGates()))
-						for _, gate := range QualityGates() {
-							out = append(out, pageRow(map[string]string{"name": gate.Name, "status": gate.Status}))
-						}
-						return out
-					},
-					EmptyTitle: "没有质量门",
-				})
-			})
-			if ops, ok := svc.(AutomationOps); ok {
-				automationCard(ops, confirmUnlock)
-			}
-			if ops, ok := svc.(ReconcileOps); ok {
-				reconcileCard(ops)
-			}
-			SectionCard("验收链路", "验收证明软件链路与血缘，不承诺未来收益。", func() {
-				ui.Errored(func(err error, reset func()) {
-					ErrorState(err, reset)
-				}, func() {
-					ui.Loading(func() {
-						LoadingRows(3)
-					}, func() {
+				collapsibleCard("数据质量", "配置来自质量门默认配置；快速验证只跑数据质量与回测黄金集两个门。", openQuality, func() {
+					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
+						ui.PrimaryButton("运行快速验证").Disabled(func() bool { return running.Get() }).OnClick(verify)
+						ui.Button("重跑验收").OnClick(func() { confirmAccept.Set(true) })
+					})
+					feedbackLine(message, errText)
+					ui.Show(func() bool { return gates.Get() > 0 }, func() {
+						StatusBanner(gateBannerLevel(gateRows), func() string {
+							return fmt.Sprintf("快速验证：%d 个门，%d 个通过", len(gateRows), gateRowsPassed(gateRows))
+						})
+						deskTableArea(func() {
+							DeskTable(DeskTableOptions{
+								Columns: []PageColumn{{"name", "验证项"}, {"status", "状态"}, {"score", "得分"}, {"message", "说明"}},
+								Rows: func() []PageRow {
+									out := make([]PageRow, 0, len(gateRows))
+									for _, gate := range gateRows {
+										out = append(out, pageRow(map[string]string{
+											"name": gate.Name, "status": gate.Status,
+											"score": fmt.Sprintf("%.1f", gate.Score), "message": gate.Message,
+										}))
+									}
+									return out
+								},
+								EmptyTitle: "没有验证结果",
+							})
+						})
+					})
+					deskTableArea(func() {
 						DeskTable(DeskTableOptions{
-							Columns: []PageColumn{{"check", "检查项"}, {"value", "值"}, {"status", "状态"}},
+							Columns: []PageColumn{{"name", "质量门"}, {"status", "配置"}},
 							Rows: func() []PageRow {
-								out := make([]PageRow, 0, len(acceptance.Get()))
-								for _, row := range acceptance.Get() {
-									out = append(out, pageRow(map[string]string{
-										"check": row.Check, "value": row.Value, "status": row.Status,
-									}))
+								out := make([]PageRow, 0, len(QualityGates()))
+								for _, gate := range QualityGates() {
+									out = append(out, pageRow(map[string]string{"name": gate.Name, "status": gate.Status}))
 								}
 								return out
 							},
-							EmptyTitle: "没有验收项",
+							EmptyTitle: "没有质量门",
 						})
 					})
 				})
+				collapsibleCard("验收", "验收证明软件链路与血缘，不承诺未来收益。", openAcceptance, func() {
+					ui.Errored(func(err error, reset func()) {
+						ErrorState(err, reset)
+					}, func() {
+						ui.Loading(func() {
+							LoadingRows(3)
+						}, func() {
+							deskTableArea(func() {
+								DeskTable(DeskTableOptions{
+									Columns: []PageColumn{{"check", "检查项"}, {"value", "值"}, {"status", "状态"}},
+									Rows: func() []PageRow {
+										out := make([]PageRow, 0, len(acceptance.Get()))
+										for _, row := range acceptance.Get() {
+											out = append(out, pageRow(map[string]string{
+												"check": row.Check, "value": row.Value, "status": row.Status,
+											}))
+										}
+										return out
+									},
+									EmptyTitle: "没有验收项",
+								})
+							})
+						})
+					})
+				})
+				if ops, ok := svc.(AutomationOps); ok {
+					collapsibleCard("自动化", "每日闭环跑当天的链路；对账在同一交易日对比冻结快照与 as-of 读取。", openAutomation, func() {
+						automationCard(ops, confirmUnlock, unlockTaskID)
+						if reconcile, ok := svc.(ReconcileOps); ok {
+							reconcileCard(reconcile)
+						}
+					})
+				}
+				if news, ok := svc.(NewsOps); ok {
+					collapsibleCard("资讯维护", "抓取全局快讯入库，或用当前实体规则重建新闻与股票的关联。", openNews, func() {
+						newsOpsCard(news)
+					})
+				}
 			})
+			// The confirmations sit at the head of the page, outside
+			// the groups they act on: a dialog inside a closed group
+			// would be hidden behind it.
 			ConfirmDialog(confirmAccept, "重跑验收", "验收会重新核对正式数据库的血缘与完整性，可能需要一点时间。", reverify)
+			if ops, ok := svc.(AutomationOps); ok {
+				unlockTaskDialog(ops, confirmUnlock, unlockTaskID)
+			}
 		})
 	}
 }
@@ -243,13 +285,33 @@ func opsDiagnostics(view DiagnosticsView) {
 	})
 }
 
+// unlockTaskDialog is the confirmation before a stuck task lock is
+// released. It sits at the head of the page, outside the group it acts
+// on, so that it is never behind a closed group; what it ran is said by
+// a toast, which the whole page can show.
+func unlockTaskDialog(ops AutomationOps, confirmUnlock *ui.Signal[bool], unlock *ui.Signal[string]) {
+	ConfirmDialog(confirmUnlock, "解锁任务锁", "解锁会释放卡住的任务锁，让每日闭环可以重新运行；正在运行的任务不受影响。", func() {
+		id := unlock.Peek()
+		c := ui.Current()
+		go func() {
+			out, err := ops.UnlockAutomation(context.Background(), id)
+			c.Post(func() {
+				if err != nil {
+					Toast(c, "解锁失败："+err.Error(), true)
+					return
+				}
+				Toast(c, out.Summary, false)
+			})
+		}()
+	})
+}
+
 // automationCard runs the daily closed loop and releases a stuck lock. The
 // unlock asks first: it lets a job run that another job may be holding.
-func automationCard(ops AutomationOps, confirmUnlock *ui.Signal[bool]) {
+func automationCard(ops AutomationOps, confirmUnlock *ui.Signal[bool], unlock *ui.Signal[string]) {
 	snapshotID := ui.NewSignal("")
 	running := ui.NewSignal(false)
 	message := ui.NewSignal("")
-	unlock := ui.NewSignal("")
 
 	act := func(run func() (ActionResult, error)) {
 		running.Set(true)
@@ -281,12 +343,6 @@ func automationCard(ops AutomationOps, confirmUnlock *ui.Signal[bool]) {
 			})
 		})
 		ui.Text(func() string { return message.Get() }).Style(shellMutedText)
-		ConfirmDialog(confirmUnlock, "解锁任务锁", "解锁会释放卡住的任务锁，让每日闭环可以重新运行；正在运行的任务不受影响。", func() {
-			id := unlock.Peek()
-			act(func() (ActionResult, error) {
-				return ops.UnlockAutomation(context.Background(), id)
-			})
-		})
 	})
 }
 

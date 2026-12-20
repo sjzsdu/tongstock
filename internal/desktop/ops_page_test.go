@@ -11,13 +11,15 @@ import (
 // fakeOps is the service of the 质量与验收 page: it holds the gates, the
 // acceptance and the diagnosis, and says what the page ran.
 type fakeOps struct {
-	gates       []GateRow
-	acceptance  []AcceptanceRow
-	diagnostics DiagnosticsView
-	verifyCalls int
-	acceptCalls int
-	unlocked    []string
-	automations int
+	gates         []GateRow
+	acceptance    []AcceptanceRow
+	diagnostics   DiagnosticsView
+	verifyCalls   int
+	acceptCalls   int
+	unlocked      []string
+	automations   int
+	newsFetches   int
+	newsReindexes int
 }
 
 func (f *fakeOps) QualityVerify(context.Context) ([]GateRow, error) {
@@ -44,6 +46,16 @@ func (f *fakeOps) UnlockAutomation(_ context.Context, id string) (ActionResult, 
 	return ActionResult{Title: "已解锁", Summary: "快照 " + id + " 的任务锁已释放"}, nil
 }
 
+func (f *fakeOps) FetchNews(context.Context) (ActionResult, error) {
+	f.newsFetches++
+	return ActionResult{Title: "抓取完成", Summary: "新增 3 条快讯"}, nil
+}
+
+func (f *fakeOps) ReindexNews(context.Context) (ActionResult, error) {
+	f.newsReindexes++
+	return ActionResult{Title: "重建完成", Summary: "关联 12 条"}, nil
+}
+
 // sampleDiagnostics is what the diagnosis of the system says.
 func sampleDiagnostics() DiagnosticsView {
 	return DiagnosticsView{
@@ -62,6 +74,40 @@ func sampleDiagnostics() DiagnosticsView {
 			{Name: "desktop-sync", Kind: "手动任务", Running: false, LastEnded: "2026-12-18 09:10:00", LastError: "同步超时"},
 		},
 	}
+}
+
+// expandGroup opens one group of cards of the page: the page opens on the
+// diagnosis, and the other four groups wait for the click that asks for
+// them.
+func expandGroup(t *testing.T, tt *ui.Tester, name string, height float32) {
+	t.Helper()
+	clickAfterScroll(t, tt, "展开"+name, height)
+}
+
+// clickAfterScroll scrolls the body of a page until the label's centre is
+// in the window, the way a pointer would reach it, then clicks it.
+func clickAfterScroll(t *testing.T, tt *ui.Tester, label string, height float32) {
+	t.Helper()
+	for i := 0; i < 40; i++ {
+		if r, ok := tt.Find(label); ok {
+			c := r.Y + r.H/2
+			if c >= 0 && c < height {
+				if err := tt.Click(label); err != nil {
+					t.Fatalf("cannot click %q: %v", label, err)
+				}
+				settle(tt)
+				return
+			}
+			if c < 0 {
+				tt.Scroll(ui.Point{X: 480, Y: height / 2}, 0, -400)
+				settle(tt)
+				continue
+			}
+		}
+		tt.Scroll(ui.Point{X: 480, Y: height / 2}, 0, 400)
+		settle(tt)
+	}
+	t.Fatalf("cannot reach %q in the window", label)
 }
 
 // TestTheOpsPageShowsTheDiagnosis checks the diagnosis section: the
@@ -90,6 +136,9 @@ func TestTheOpsPageAsksBeforeItUnlocksTheTaskLock(t *testing.T) {
 	tt := ui.NewTester(func() { OpsPage(svc)("") }, 1280, 1800)
 	settle(tt)
 
+	// The unlock lives in the group of automation, which the page keeps
+	// closed until it is asked for.
+	expandGroup(t, tt, "自动化", 1800)
 	if err := tt.Focus("快照 ID"); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +170,9 @@ func TestTheOpsPageAsksBeforeItRerunsTheAcceptance(t *testing.T) {
 	tt := ui.NewTester(func() { OpsPage(svc)("") }, 1280, 1800)
 	settle(tt)
 
+	// The rerun lives in the group of data quality, which the page keeps
+	// closed until it is asked for.
+	expandGroup(t, tt, "数据质量", 1800)
 	before := svc.acceptCalls
 	if err := tt.Click("重跑验收"); err != nil {
 		t.Fatal(err)
@@ -155,6 +207,9 @@ func TestTheOpsPageKeepsTheQuickVerification(t *testing.T) {
 	tt := ui.NewTester(func() { OpsPage(svc)("") }, 1280, 1800)
 	settle(tt)
 
+	// The quick verification lives in the group of data quality, which
+	// the page keeps closed until it is asked for.
+	expandGroup(t, tt, "数据质量", 1800)
 	if err := tt.Click("运行快速验证"); err != nil {
 		t.Fatal(err)
 	}
@@ -192,4 +247,101 @@ func TestTheDiagnosticsAlwaysListTheFourSchedulers(t *testing.T) {
 			t.Fatalf("the task %s has the kind %q", task.Name, task.Kind)
 		}
 	}
+}
+
+// TestTheOpsPageOpensOnTheDiagnosisOnly checks the grouping of the page:
+// five groups of cards, the diagnosis of the system open and the other
+// four waiting for the click that asks for them.
+func TestTheOpsPageOpensOnTheDiagnosisOnly(t *testing.T) {
+	svc := &fakeOps{diagnostics: sampleDiagnostics()}
+	tt := ui.NewTester(func() { OpsPage(svc)("") }, 1280, 1800)
+	settle(tt)
+
+	if !tt.HasText("收起运行诊断") {
+		t.Fatalf("the diagnosis does not open with the page; texts %q", tt.Texts())
+	}
+	for _, name := range []string{"数据质量", "验收", "自动化", "资讯维护"} {
+		if !tt.HasText("展开" + name) {
+			t.Errorf("the group %s is not on the page as a closed group; texts %q", name, tt.Texts())
+		}
+	}
+	for _, label := range []string{"运行快速验证", "重跑验收", "快照 ID", "抓取最新资讯", "重建关联"} {
+		if tt.HasText(label) {
+			t.Errorf("the page shows %q before its group is opened; texts %q", label, tt.Texts())
+		}
+	}
+}
+
+// TestTheOpsPageOpensTheNewsGroupForItsOwnWork checks that the group of
+// news maintenance opens on its own button and runs the work it holds.
+func TestTheOpsPageOpensTheNewsGroupForItsOwnWork(t *testing.T) {
+	svc := &fakeOps{diagnostics: sampleDiagnostics()}
+	tt := ui.NewTester(func() { OpsPage(svc)("") }, 1280, 1800)
+	settle(tt)
+
+	expandGroup(t, tt, "资讯维护", 1800)
+	if err := tt.Click("抓取最新资讯"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if svc.newsFetches != 1 {
+		t.Fatalf("the page fetched the news %d times, want one", svc.newsFetches)
+	}
+	if !tt.HasText("新增 3 条快讯") {
+		t.Fatalf("the page does not say what the fetch found; texts %q", tt.Texts())
+	}
+}
+
+// TestTheOpsPageScrollsAtNarrowHeight checks that the header of the page
+// stays put and the groups of cards under it scroll at 960x640, so that
+// the last group is reachable in a short window.
+func TestTheOpsPageScrollsAtNarrowHeight(t *testing.T) {
+	svc := &fakeOps{diagnostics: sampleDiagnostics()}
+	tt := ui.NewTester(func() { OpsPage(svc)("") }, 960, 640)
+	settle(tt)
+
+	headerBefore, ok := tt.Find("质量与验收")
+	if !ok {
+		t.Fatal("the header is not on the page")
+	}
+	lastBefore, ok := tt.Find("展开资讯维护")
+	if !ok {
+		t.Fatalf("the last group is not on the page; texts %q", tt.Texts())
+	}
+	// The body scrolls until the last group of cards is under the
+	// pointer, the way a user reaches it in a short window.
+	clickAfterScrollProbe(t, tt, "展开资讯维护", 640)
+
+	headerAfter, ok := tt.Find("质量与验收")
+	if !ok || headerAfter != headerBefore {
+		t.Fatalf("the header scrolled with the body: before %v after %v (found=%v)", headerBefore, headerAfter, ok)
+	}
+	lastAfter, ok := tt.Find("展开资讯维护")
+	if !ok || lastAfter.Y >= lastBefore.Y {
+		t.Fatalf("the body did not scroll: last before %v after %v (found=%v)", lastBefore, lastAfter, ok)
+	}
+}
+
+// clickAfterScrollProbe scrolls the body of a page until the label's
+// centre is in the window, and leaves it there without clicking: it is
+// how a test checks that an element below the fold can be reached.
+func clickAfterScrollProbe(t *testing.T, tt *ui.Tester, label string, height float32) {
+	t.Helper()
+	for i := 0; i < 40; i++ {
+		if r, ok := tt.Find(label); ok {
+			c := r.Y + r.H/2
+			if c >= 0 && c < height {
+				return
+			}
+			if c < 0 {
+				tt.Scroll(ui.Point{X: 480, Y: height / 2}, 0, -400)
+				settle(tt)
+				continue
+			}
+		}
+		tt.Scroll(ui.Point{X: 480, Y: height / 2}, 0, 400)
+		settle(tt)
+	}
+	t.Fatalf("cannot reach %q in the window", label)
 }
