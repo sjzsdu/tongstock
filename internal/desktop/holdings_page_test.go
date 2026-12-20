@@ -88,6 +88,17 @@ func fillTradeForm(t *testing.T, tt *ui.Tester, code, price, qty string) {
 	}
 }
 
+// countExactText counts the texts the window shows exactly equal to s.
+func countExactText(texts []string, s string) int {
+	n := 0
+	for _, text := range texts {
+		if text == s {
+			n++
+		}
+	}
+	return n
+}
+
 // TestTheHoldingsPageDoesNotPanicWithoutTheKernel opens the 持仓与交易
 // page when the kernel does not offer the holdings service: the page
 // says so, and writing a trade does not take the process down.
@@ -205,5 +216,154 @@ func TestTheHoldingsPageDeletesTheTradeAfterTheConfirmation(t *testing.T) {
 	}
 	if !tt.HasText("已删除交易记录") {
 		t.Fatalf("the page does not report the delete; texts %q", tt.Texts())
+	}
+}
+
+// TestTheHoldingsPageShowsEachEmptyStateOnce checks that the tables own
+// their empty states: the page does not add a second one below each table.
+func TestTheHoldingsPageShowsEachEmptyStateOnce(t *testing.T) {
+	svc := &fakeHoldingsWrite{}
+	tt := ui.NewTester(func() { HoldingsPage(svc)("") }, 960, 640)
+	settle(tt)
+
+	texts := tt.Texts()
+	for _, title := range []string{"暂无持仓", "暂无交易记录"} {
+		if got := countExactText(texts, title); got != 1 {
+			t.Fatalf("the page shows %q %d times, want once; texts %q", title, got, texts)
+		}
+	}
+	for _, hint := range []string{"买入成交记录会在这里汇总成持仓。", "记录买入或卖出成交后在这里展示。"} {
+		if got := countExactText(texts, hint); got != 1 {
+			t.Fatalf("the page shows the hint %q %d times, want once; texts %q", hint, got, texts)
+		}
+	}
+}
+
+// TestTheHoldingsPageDeletesFromTheRowButton checks that the delete button
+// lives in the row it deletes: it carries the row's ID and deletes that ID.
+func TestTheHoldingsPageDeletesFromTheRowButton(t *testing.T) {
+	svc := &fakeHoldingsWrite{trades: []trading.Trade{
+		{ID: 7001, Code: "600519", Action: trading.TradeBuy, Price: 10, Quantity: 100},
+		{ID: 7002, Code: "000001", Action: trading.TradeSell, Price: 20, Quantity: 200},
+	}}
+	tt := ui.NewTester(func() { HoldingsPage(svc)("") }, 1280, 1800)
+	settle(tt)
+
+	if !tt.HasExactText("单号") || !tt.HasExactText("操作") {
+		t.Fatalf("the trade table has no ID or operation column; texts %q", tt.Texts())
+	}
+	if got := countExactText(tt.Texts(), "删除"); got != 2 {
+		t.Fatalf("the table shows %d inline delete buttons, want 2; texts %q", got, tt.Texts())
+	}
+	button, ok := tt.Find("删除 7002")
+	if !ok {
+		t.Fatalf("the row has no delete button labeled with its ID; texts %q", tt.Texts())
+	}
+	idCell, ok := tt.Find("7002")
+	if !ok {
+		t.Fatalf("the row does not show its ID; texts %q", tt.Texts())
+	}
+	if d := button.Y - idCell.Y; d > 16 || d < -16 {
+		t.Fatalf("the delete button is %f pixels from its ID cell; it is not inline", d)
+	}
+
+	if err := tt.Click("删除 7002"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("确认删除选中的交易记录") {
+		t.Fatalf("the row button does not ask for confirmation; texts %q", tt.Texts())
+	}
+	if err := tt.Click("确认"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := svc.deletedIDs(); len(got) != 1 || got[0] != 7002 {
+		t.Fatalf("the page deleted %v, want the trade named by the row button", got)
+	}
+}
+
+// TestTheHoldingsPageDoesNotDeleteWhenTheConfirmationIsCancelled checks
+// that cancelling the dialog leaves the service untouched.
+func TestTheHoldingsPageDoesNotDeleteWhenTheConfirmationIsCancelled(t *testing.T) {
+	svc := &fakeHoldingsWrite{trades: []trading.Trade{
+		{ID: 9, Code: "600519", Action: trading.TradeBuy, Price: 10, Quantity: 100},
+	}}
+	tt := ui.NewTester(func() { HoldingsPage(svc)("") }, 1280, 1800)
+	settle(tt)
+
+	if err := tt.Click("删除 9"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("确认删除选中的交易记录") {
+		t.Fatalf("the page deletes without asking; texts %q", tt.Texts())
+	}
+	if err := tt.Click("取消"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := svc.deletedIDs(); len(got) != 0 {
+		t.Fatalf("the page deleted %v after the confirmation was cancelled", got)
+	}
+}
+
+// TestTheHoldingsPageShowsChineseTradeDirections checks that the select
+// shows 买入/卖出 while the signal keeps buy/sell for the kernel.
+func TestTheHoldingsPageShowsChineseTradeDirections(t *testing.T) {
+	svc := &fakeHoldingsWrite{}
+	tt := ui.NewTester(func() { HoldingsPage(svc)("") }, 1280, 1800)
+	settle(tt)
+
+	if !tt.HasExactText("买入") {
+		t.Fatalf("the direction select does not show a Chinese name; texts %q", tt.Texts())
+	}
+	if tt.HasExactText("buy") || tt.HasExactText("sell") {
+		t.Fatalf("the direction select still shows its raw values; texts %q", tt.Texts())
+	}
+	if err := tt.Click("买入"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasExactText("卖出") {
+		t.Fatalf("the direction options are not named in Chinese; texts %q", tt.Texts())
+	}
+	if tt.HasExactText("sell") {
+		t.Fatalf("the direction options still show sell; texts %q", tt.Texts())
+	}
+}
+
+// TestTheHoldingsPageScrollsTheBodyUnderTheFixedHeader checks the 960×640
+// layout: the body scrolls to the trade table, while the page header stays.
+func TestTheHoldingsPageScrollsTheBodyUnderTheFixedHeader(t *testing.T) {
+	svc := &fakeHoldingsWrite{trades: []trading.Trade{{ID: 1, Code: "600519", Action: trading.TradeBuy, Price: 10, Quantity: 100}}}
+	tt := ui.NewTester(func() { HoldingsPage(svc)("") }, 960, 640)
+	settle(tt)
+
+	beforeBody, ok := tt.Find("交易流水")
+	if !ok {
+		t.Fatalf("the body has no trade section; texts %q", tt.Texts())
+	}
+	beforeHeader, ok := tt.Find("持仓与交易")
+	if !ok {
+		t.Fatalf("the page has no header; texts %q", tt.Texts())
+	}
+
+	tt.Scroll(ui.Point{X: 480, Y: 100}, 0, 600)
+	settle(tt)
+
+	afterBody, ok := tt.Find("交易流水")
+	if !ok {
+		t.Fatalf("the body lost the trade section; texts %q", tt.Texts())
+	}
+	if afterBody.Y >= beforeBody.Y-20 {
+		t.Fatalf("the body did not scroll: before %v, after %v", beforeBody, afterBody)
+	}
+	afterHeader, ok := tt.Find("持仓与交易")
+	if !ok {
+		t.Fatalf("the page lost its header; texts %q", tt.Texts())
+	}
+	if d := afterHeader.Y - beforeHeader.Y; d > 1 || d < -1 {
+		t.Fatalf("the header moved by %f pixels with the body", d)
 	}
 }
