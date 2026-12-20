@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -244,5 +245,227 @@ func TestTheScreenCardKeepsTheCodesWhenTheSignalsChange(t *testing.T) {
 	}
 	if calls[0].period != "day" {
 		t.Fatalf("picking the signals changed the period to %q", calls[0].period)
+	}
+}
+
+// fakeActionService is the action service of the pages of the tests: it
+// answers the read models it was given and does nothing else.
+type fakeActionService struct {
+	pages map[string]PageData
+}
+
+func (f *fakeActionService) Page(_ context.Context, id string) (PageData, error) {
+	return f.pages[id], nil
+}
+
+func (f *fakeActionService) RunSelection(context.Context) (ActionResult, error) {
+	return ActionResult{}, nil
+}
+
+func (f *fakeActionService) RunPositionDecision(context.Context) (ActionResult, error) {
+	return ActionResult{}, nil
+}
+
+func (f *fakeActionService) SeedMethods() (<-chan SyncProgress, error) {
+	ch := make(chan SyncProgress, 1)
+	ch <- SyncProgress{Ended: true, Message: "示例方法已载入"}
+	close(ch)
+	return ch, nil
+}
+
+// methodsReadModel is the read model of 我的选股方法: two methods, in two
+// states of the kernel.
+func methodsReadModel() PageData {
+	return PageData{
+		Title: "我的选股方法",
+		Columns: []PageColumn{
+			{"id", "ID"}, {"name", "名称"}, {"status", "状态"},
+			{"version", "版本"}, {"health", "健康分"}, {"updated", "更新时间"},
+		},
+		DataDate: "2026-12-16",
+		Rows: []PageRow{
+			{Cells: map[string]string{
+				"id": "m1", "name": "均线突破", "status": "verified",
+				"version": "1", "health": "88.5", "updated": "2026-12-16",
+			}},
+			{Cells: map[string]string{
+				"id": "m2", "name": "放量回踩", "status": "observing",
+				"version": "2", "health": "62.0", "updated": "2026-12-15",
+			}},
+		},
+	}
+}
+
+// selectionResultsModel is the read model of 选股结果: the candidates of
+// a run, with the state of the run as the kernel wrote it.
+func selectionResultsModel() PageData {
+	return PageData{
+		Title: "信号筛选 / 选股结果",
+		Columns: []PageColumn{
+			{"rank", "排名"}, {"code", "代码"}, {"action", "动作"},
+			{"score", "得分"}, {"date", "数据日期"}, {"status", "状态"},
+		},
+		DataDate: "2026-12-16",
+		Status:   "已完成",
+		Rows: []PageRow{
+			{Cells: map[string]string{
+				"rank": "1", "code": "000001", "action": "buy",
+				"score": "88.5", "date": "2026-12-16", "status": "completed",
+			}},
+		},
+	}
+}
+
+// The card says what it does: it checks the codes the user gave, and
+// says where the whole market is scanned instead.
+func TestTheScreenCardSaysThatItChecksOnlyTheCodesTheUserGave(t *testing.T) {
+	svc := &fakeScreener{rows: map[string][]ScreenRow{}}
+	tt := ui.NewTester(func() { screenCard(svc) }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("批量检查输入的代码") {
+		t.Fatalf("the card does not say what it does; texts %q", tt.Texts())
+	}
+	if !tt.HasText("只检查你输入的代码；全市场选股请用今日决策/我的选股方法。") {
+		t.Fatalf("the card does not say the range of the screen; texts %q", tt.Texts())
+	}
+}
+
+// The period reads in Chinese, and the screen is still asked for the
+// period the kernel names.
+func TestTheScreenCardReadsThePeriodInChineseAndAsksForTheKernelOne(t *testing.T) {
+	svc := &fakeScreener{rows: map[string][]ScreenRow{"": {{Code: "600519"}}}}
+	tt := ui.NewTester(func() { screenCard(svc) }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("日") {
+		t.Fatalf("the card does not show the period in Chinese; texts %q", tt.Texts())
+	}
+	if tt.HasText("day") {
+		t.Fatalf("the card shows the period of the kernel; texts %q", tt.Texts())
+	}
+	if err := tt.Click("日"); err != nil {
+		t.Fatalf("the card has no period to pick: %v", err)
+	}
+	settle(tt)
+	if err := tt.Click("周"); err != nil {
+		t.Fatalf("the card has no 周 in the period: %v", err)
+	}
+	settle(tt)
+
+	if err := tt.Focus("股票代码"); err != nil {
+		t.Fatalf("the card has no code field: %v", err)
+	}
+	tt.Type("600519")
+	if err := tt.Click("筛选"); err != nil {
+		t.Fatalf("the card has no 筛选 button: %v", err)
+	}
+	settleUntil(tt, func() bool { return len(svc.screenCalls()) > 0 })
+
+	calls := svc.screenCalls()
+	if len(calls) != 1 {
+		t.Fatalf("the screen was asked %d times, want 1", len(calls))
+	}
+	if calls[0].period != "week" {
+		t.Fatalf("the screen was asked for the period %q, want the kernel's %q", calls[0].period, "week")
+	}
+}
+
+// The period of the screen reads in Chinese, whatever the kernel calls
+// it.
+func TestTheScreenPeriodReadsInChinese(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"day", "日"}, {"week", "周"}, {"month", "月"},
+		{"DAY", "日"}, {"  week  ", "周"},
+	}
+	for _, c := range cases {
+		if got := screenPeriodLabel(c.in); got != c.want {
+			t.Errorf("screenPeriodLabel(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// The state of a method reads in Chinese, in the table and in the filter:
+// the kernel's word never reaches the screen.
+func TestTheMethodsPageWritesTheStateInChinese(t *testing.T) {
+	svc := &fakeActionService{pages: map[string]PageData{PageMethods: methodsReadModel()}}
+	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("已验证") || !tt.HasText("观察中") {
+		t.Fatalf("the page does not write the states in Chinese; texts %q", tt.Texts())
+	}
+	if tt.HasText("verified") || tt.HasText("observing") {
+		t.Fatalf("the page shows the states of the kernel; texts %q", tt.Texts())
+	}
+}
+
+// The filter of the states reads in Chinese and filters by the state the
+// kernel names.
+func TestTheMethodsPageFiltersByTheStateInChinese(t *testing.T) {
+	svc := &fakeActionService{pages: map[string]PageData{PageMethods: methodsReadModel()}}
+	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("状态过滤"); err != nil {
+		t.Fatalf("the page has no filter of the states: %v", err)
+	}
+	settle(tt)
+	if err := tt.Click("已验证"); err != nil {
+		t.Fatalf("the filter has no 已验证 among its choices: %v", err)
+	}
+	settle(tt)
+
+	if !tt.HasText("均线突破") {
+		t.Fatalf("the page hid the method of the state it filters by; texts %q", tt.Texts())
+	}
+	if tt.HasText("放量回踩") {
+		t.Fatalf("the page kept a method of another state; texts %q", tt.Texts())
+	}
+}
+
+// The health score says where it comes from.
+func TestTheHealthScoreSaysWhereItComesFrom(t *testing.T) {
+	svc := &fakeActionService{pages: map[string]PageData{PageMethods: methodsReadModel()}}
+	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Hover("88.5"); err != nil {
+		t.Fatalf("the page has no health score to hover: %v", err)
+	}
+	tt.Advance(2 * time.Second)
+	settle(tt)
+
+	if !tt.HasText("来自验证与跟踪结果") {
+		t.Fatalf("the health score does not say where it comes from; texts %q", tt.Texts())
+	}
+}
+
+// The empty state of the results says that no candidate is a
+// conclusion, not a failure.
+func TestTheSelectionResultsSayThatNoCandidateIsAConclusion(t *testing.T) {
+	data := selectionResultsModel()
+	data.Rows = nil
+	data.Note = "选股运行 sel-2 没有候选。没有候选是结论，不是失败：没有股票同时通过这些方法的门槛，可以放宽信号或换一个快照再跑一次。"
+	svc := &fakeActionService{pages: map[string]PageData{PageSelection: data}}
+	tt := ui.NewTester(func() { SelectionPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("没有候选是结论，不是失败") {
+		t.Fatalf("the empty state does not say that no candidate is a conclusion; texts %q", tt.Texts())
+	}
+}
+
+// The state of the run reads in Chinese in the table of the results.
+func TestTheSelectionResultsWriteTheStateInChinese(t *testing.T) {
+	svc := &fakeActionService{pages: map[string]PageData{PageSelection: selectionResultsModel()}}
+	tt := ui.NewTester(func() { SelectionPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("已完成") {
+		t.Fatalf("the page does not write the state of the run in Chinese; texts %q", tt.Texts())
+	}
+	if tt.HasText("completed") {
+		t.Fatalf("the page shows the state of the kernel; texts %q", tt.Texts())
 	}
 }
