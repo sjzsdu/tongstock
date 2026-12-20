@@ -50,7 +50,7 @@ func (f *Facade) RunSelection(ctx context.Context) (ActionResult, error) {
 		Summary: fmt.Sprintf("选股运行 %s：候选 %d，买入 %d（快照 %s）",
 			run.ID, run.CandidateCount, run.BuyCount, run.SnapshotDate),
 		Detail: fmt.Sprintf("方法 %d 个 · 扫描 %d 只 · 状态 %s",
-			run.EligibleMethods, run.ScannedStocks, run.Status),
+			run.EligibleMethods, run.ScannedStocks, deskSelectionStatusLabel(run.Status)),
 	}, nil
 }
 
@@ -178,7 +178,7 @@ func (f *Facade) BuildFeatures(ctx context.Context, id string) (ActionResult, er
 			return err
 		}
 		if ms.Status != marketsnapshot.StatusReady {
-			return fmt.Errorf("快照 %s 状态为 %s，只有 ready 才可构建特征", ms.ID, ms.Status)
+			return fmt.Errorf("快照 %s 状态为「%s」，只有「可用」才可构建特征", ms.ID, deskSnapshotStatusLabel(ms.Status))
 		}
 		fs, err := f.buildFeatures(ms)
 		if err != nil {

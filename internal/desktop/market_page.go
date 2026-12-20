@@ -191,7 +191,7 @@ func MarketPage(svc MarketService) shell.Page {
 				return
 			}
 			errText.Set("")
-			message.Set(fmt.Sprintf("快照 %s（%s）%s %s", result.ID, result.Date, result.Status, result.Note))
+			message.Set(fmt.Sprintf("快照 %s（%s）%s %s", result.ID, result.Date, deskSnapshotStatusLabel(result.Status), result.Note))
 			refresh()
 		}
 		build := func() {

@@ -72,12 +72,13 @@ const (
 )
 
 // The status labels the workbench's badge shows. They are the four states the
-// page renders; source_complete and friends stay the domain's own words.
+// page renders, in the words of the user; source_complete and friends stay
+// the domain's own words.
 const (
-	ResearchStatusComplete     = "complete"
-	ResearchStatusConflict     = "conflict"
-	ResearchStatusInsufficient = "insufficient"
-	ResearchStatusFailed       = "failed"
+	ResearchStatusComplete     = "已完成"
+	ResearchStatusConflict     = "有冲突"
+	ResearchStatusInsufficient = "证据不足"
+	ResearchStatusFailed       = "失败"
 )
 
 // ResearchConfig is what the page reads to decide whether a run may start. It

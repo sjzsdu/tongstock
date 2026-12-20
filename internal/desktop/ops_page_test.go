@@ -118,7 +118,7 @@ func TestTheOpsPageShowsTheDiagnosis(t *testing.T) {
 	settle(tt)
 
 	for _, want := range []string{
-		"最新日线", "2026-12-18", "snap-1", "ready", "99.50%",
+		"最新日线", "2026-12-18", "snap-1", "可用", "99.50%",
 		"方法数量", "自选股数量", "股票池数量",
 		"范式 p1 贵州茅台 buy", "MA5 上穿 MA10",
 		"observation", "调度器", "desktop-sync", "手动任务", "同步超时",

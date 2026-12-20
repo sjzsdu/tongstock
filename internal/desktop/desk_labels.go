@@ -107,6 +107,71 @@ var deskFreshnessLabels = map[string]string{
 	"blocked":   "阻塞",
 }
 
+// deskReviewStatusLabels are the review states of a paradigm.
+var deskReviewStatusLabels = map[string]string{
+	"pending":   "待复核",
+	"reviewed":  "已复核",
+	"verified":  "已验证",
+	"promoted":  "已晋级",
+	"degraded":  "已退化",
+	"suspended": "已暂停",
+	"rejected":  "已拒绝",
+}
+
+// deskReliabilityLabels are the reliability levels of a paradigm.
+var deskReliabilityLabels = map[string]string{
+	"high":   "高",
+	"medium": "中",
+	"low":    "低",
+}
+
+// deskHealthLabels are the states of the system health of the day.
+var deskHealthLabels = map[string]string{
+	"ok":        "正常",
+	"attention": "注意",
+	"blocked":   "阻塞",
+}
+
+// deskGateStatusLabels are the states of a quality gate.
+var deskGateStatusLabels = map[string]string{
+	"pass":    "通过",
+	"passed":  "通过",
+	"warn":    "警告",
+	"warning": "警告",
+	"block":   "阻塞",
+	"blocked": "阻塞",
+	"fail":    "失败",
+	"failed":  "失败",
+	"skipped": "跳过",
+	"error":   "错误",
+}
+
+// deskSeverityLabels are the severities of a paradigm alert.
+var deskSeverityLabels = map[string]string{
+	"info":     "提示",
+	"warning":  "警告",
+	"critical": "严重",
+	"high":     "高",
+	"medium":   "中",
+	"low":      "低",
+}
+
+// deskNewsStatusLabels are the states of a news read.
+var deskNewsStatusLabels = map[string]string{
+	"ok":                "正常",
+	"stale":             "数据偏旧",
+	"insufficient_data": "数据不足",
+}
+
+// deskJobStatusLabels are the states of a background job or a run.
+var deskJobStatusLabels = map[string]string{
+	"completed": "已完成",
+	"running":   "运行中",
+	"pending":   "等待中",
+	"queued":    "已入队",
+	"failed":    "失败",
+}
+
 // deskEnumKey normalises an enum for the look-up. The kernel writes
 // lower case, but a value may also reach a page by hand.
 func deskEnumKey(value string) string {
@@ -198,4 +263,57 @@ func deskFreshnessLabel(freshness string) string {
 		return label
 	}
 	return freshness
+}
+
+// deskLabelOf is the label the table gives the value: one look-up for the
+// tables of this file, so that a page that shows a value never writes a
+// second word for it.
+func deskLabelOf(table map[string]string, value string) string {
+	if label, ok := table[deskEnumKey(value)]; ok {
+		return label
+	}
+	return value
+}
+
+// deskReviewStatusLabel is the Chinese name of the review state of a
+// paradigm.
+func deskReviewStatusLabel(status string) string {
+	return deskLabelOf(deskReviewStatusLabels, status)
+}
+
+// deskReliabilityLabel is the Chinese name of a reliability level.
+func deskReliabilityLabel(level string) string {
+	return deskLabelOf(deskReliabilityLabels, level)
+}
+
+// deskHealthLabel is the Chinese name of a state of the system health.
+func deskHealthLabel(health string) string {
+	return deskLabelOf(deskHealthLabels, health)
+}
+
+// deskGateStatusLabel is the Chinese name of the state of a quality gate.
+func deskGateStatusLabel(status string) string {
+	return deskLabelOf(deskGateStatusLabels, status)
+}
+
+// deskSeverityLabel is the Chinese name of the severity of an alert.
+func deskSeverityLabel(severity string) string {
+	return deskLabelOf(deskSeverityLabels, severity)
+}
+
+// deskNewsStatusLabel is the Chinese name of the state of a news read.
+func deskNewsStatusLabel(status string) string {
+	return deskLabelOf(deskNewsStatusLabels, status)
+}
+
+// deskJobStatusLabel is the Chinese name of the state of a job or a run.
+func deskJobStatusLabel(status string) string {
+	return deskLabelOf(deskJobStatusLabels, status)
+}
+
+// deskSnapshotStatusLabel is the Chinese name of the state of a snapshot,
+// for the places that show the name without its tone.
+func deskSnapshotStatusLabel(status string) string {
+	label, _ := deskSnapshotStatus(status)
+	return label
 }

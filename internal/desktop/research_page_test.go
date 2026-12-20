@@ -242,10 +242,10 @@ func TestResearchPageRendersAVerifiedResult(t *testing.T) {
 	settle(tt)
 
 	for _, want := range []string{
-		"海龟交易法 System 1", "complete",
+		"海龟交易法 System 1", "已完成",
 		"The Original Turtle Trading Rules", "TurtleTrader", "secondary",
 		"https://www.turtletrader.com/rules/", "来源", "冲突", "编译变体", "验证任务",
-		"system-1-long", "可执行", "queued", "结果哈希", result.ResultHash, "复制 JSON",
+		"system-1-long", "可执行", "已入队", "结果哈希", result.ResultHash, "复制 JSON",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the result does not show %q; texts %q", want, tt.Texts())
@@ -280,7 +280,7 @@ func TestResearchPageShowsTheConflictOfASavedResult(t *testing.T) {
 	settle(tt)
 
 	for _, want := range []string{
-		"杨永兴隔夜套利法", "conflict", "market.max_cap_cny", "200亿元 / 300亿元",
+		"杨永兴隔夜套利法", "有冲突", "market.max_cap_cny", "200亿元 / 300亿元",
 		"secondary-cap-200", "不可执行",
 		"variant must choose exactly one value for conflict market.max_cap_cny",
 	} {

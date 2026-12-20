@@ -158,7 +158,7 @@ func OpsPage(svc OpsService) shell.Page {
 									out := make([]PageRow, 0, len(gateRows))
 									for _, gate := range gateRows {
 										out = append(out, pageRow(map[string]string{
-											"name": gate.Name, "status": gate.Status,
+											"name": gate.Name, "status": deskGateStatusLabel(gate.Status),
 											"score": fmt.Sprintf("%.1f", gate.Score), "message": gate.Message,
 										}))
 									}
@@ -242,7 +242,7 @@ func opsDiagnostics(view DiagnosticsView) {
 			return []PageRow{
 				pageRow(map[string]string{"item": "最新日线", "value": orDashText(view.LatestKlineDate)}),
 				pageRow(map[string]string{"item": "最新快照", "value": orDashText(view.SnapshotID)}),
-				pageRow(map[string]string{"item": "快照状态", "value": orDashText(view.SnapshotStatus)}),
+				pageRow(map[string]string{"item": "快照状态", "value": orDashText(deskSnapshotStatusLabel(view.SnapshotStatus))}),
 				pageRow(map[string]string{"item": "快照覆盖率", "value": orDashText(view.SnapshotCoverage)}),
 				pageRow(map[string]string{"item": "方法数量", "value": fmt.Sprintf("%d", view.MethodCount)}),
 				pageRow(map[string]string{"item": "自选股数量", "value": fmt.Sprintf("%d", view.WatchlistCount)}),
@@ -258,7 +258,7 @@ func opsDiagnostics(view DiagnosticsView) {
 			for _, alert := range view.Alerts {
 				out = append(out, pageRow(map[string]string{
 					"time": alert.Time, "title": alert.Title,
-					"detail": alert.Detail, "severity": alert.Severity,
+					"detail": alert.Detail, "severity": deskSeverityLabel(alert.Severity),
 				}))
 			}
 			return out

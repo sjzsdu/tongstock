@@ -167,7 +167,7 @@ func todaySummaryCards(today *ui.Async[*dashboard.Today]) {
 			if t == nil {
 				return ""
 			}
-			return fmt.Sprintf("验证 %d · 观察 %d · 系统健康 %s", t.Methods.Verified, t.Methods.Observing, t.Health.Overall)
+			return fmt.Sprintf("验证 %d · 观察 %d · 系统健康 %s", t.Methods.Verified, t.Methods.Observing, deskHealthLabel(t.Health.Overall))
 		}(), func() string { return "ok" })
 		StatTile("持仓概览", func() string {
 			t := today.Get()
@@ -286,32 +286,48 @@ func todayCandidates(today *ui.Async[*dashboard.Today], navigate func(string)) {
 			// the page a short table would otherwise collapse to the
 			// height of its rows (desktop-shell spec §3).
 			deskTableArea(func() {
-				pageTable([]PageColumn{
-					{"rank", "排名"}, {"code", "代码"}, {"action", "动作"}, {"score", "得分"},
-					{"buy_window", "买入窗口"}, {"position_cap", "仓位上限"}, {"date", "数据日期"},
-				}, func() []PageRow {
-					t := today.Get()
-					if t == nil || t.Selection == nil {
-						return nil
-					}
-					out := make([]PageRow, 0, len(t.Selection.Candidates))
-					for _, c := range t.Selection.Candidates {
-						positionCap := "—"
-						if c.PositionCapPct > 0 {
-							positionCap = fmt.Sprintf("%.0f%%", c.PositionCapPct)
+				DeskTable(DeskTableOptions{
+					PageID: PageSelection,
+					Columns: []PageColumn{
+						{"rank", "排名"}, {"code", "代码"}, {"action", "动作"}, {"score", "得分"},
+						{"buy_window", "买入窗口"}, {"position_cap", "仓位上限"}, {"date", "数据日期"},
+					},
+					Rows: func() []PageRow {
+						t := today.Get()
+						if t == nil || t.Selection == nil {
+							return nil
 						}
-						out = append(out, pageRow(map[string]string{
-							"rank":         fmt.Sprintf("#%d", c.Rank),
-							"code":         c.Code,
-							"action":       c.Action,
-							"score":        fmt.Sprintf("%.1f", c.Score),
-							"buy_window":   orDash(c.BuyWindow),
-							"position_cap": positionCap,
-							"date":         c.DataDate,
-						}))
-					}
-					return out
-				}, PageSelection, navigate)
+						out := make([]PageRow, 0, len(t.Selection.Candidates))
+						for _, c := range t.Selection.Candidates {
+							positionCap := "—"
+							if c.PositionCapPct > 0 {
+								positionCap = fmt.Sprintf("%.0f%%", c.PositionCapPct)
+							}
+							out = append(out, pageRow(map[string]string{
+								"rank":         fmt.Sprintf("#%d", c.Rank),
+								"code":         c.Code,
+								"action":       c.Action,
+								"score":        fmt.Sprintf("%.1f", c.Score),
+								"buy_window":   orDash(c.BuyWindow),
+								"position_cap": positionCap,
+								"date":         c.DataDate,
+							}))
+						}
+						return out
+					},
+					// The action is the kernel's word in the cell and the
+					// user's word on the screen (desk_labels.go); every
+					// other cell keeps the click that opens the stock.
+					Cell: func(row PageRow, col PageColumn) {
+						if col.Key == "action" {
+							actionBadge(deskActionLabel(row.Cells["action"]), deskActionTone(row.Cells["action"]))
+							return
+						}
+						deskCell(deskRow{row: row}, col, "code", func(r PageRow) {
+							openStock(navigate, r.Cells["code"])
+						})
+					},
+				})
 			})
 		})
 	})
@@ -336,7 +352,7 @@ func todayCandidateRow(c selection.Candidate, navigate func(string)) {
 	r.Children(func() {
 		ui.Text(fmt.Sprintf("#%d", c.Rank)).Style(style.Of(shellBodyText, style.Font(monoFont)))
 		ui.Text(c.Code).Style(shellMonoText)
-		ui.Text(c.Action).Style(shellBodyText)
+		ui.Text(deskActionLabel(c.Action)).Style(shellBodyText)
 		ui.Text(fmt.Sprintf("%.1f", c.Score)).Style(shellMonoText)
 		ui.Text(orDash(c.BuyWindow)).Style(shellBodyText)
 		ui.Text(positionCap).Style(style.Of(shellBodyText, style.Font(monoFont)))

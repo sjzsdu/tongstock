@@ -86,7 +86,7 @@ func TopicsPage(svc TopicService, navigate func(string)) shell.Page {
 // topicMetaText is what the head of the page says: the day it shows and
 // the state of the data.
 func topicMetaText(v TopicView) string {
-	line := fmt.Sprintf("日期 %s · 统计交易日 %s · 状态 %s", v.Date, v.TradingDate, v.Status)
+	line := fmt.Sprintf("日期 %s · 统计交易日 %s · 状态 %s", v.Date, v.TradingDate, deskNewsStatusLabel(v.Status))
 	if v.Fallback {
 		line += "（已回溯到最近交易日）"
 	}

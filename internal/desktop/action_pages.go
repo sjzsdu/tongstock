@@ -52,11 +52,16 @@ func actionCard(title, hint, button string, running *ui.Signal[bool], result *ui
 
 // selectionCell is the content of a cell of the table of 选股结果: the
 // state of the run that produced the row, in Chinese and in the colour
-// of its tone.
+// of its tone, and the action of the candidate (hold, watch, reduce,
+// exit) as a badge in the colour of that action.
 func selectionCell(row PageRow, col PageColumn) {
-	if col.Key == "status" {
+	switch col.Key {
+	case "status":
 		label, tone := deskSelectionStatus(row.Cells["status"])
 		actionBadge(label, tone)
+		return
+	case "action":
+		actionBadge(deskActionLabel(row.Cells["action"]), deskActionTone(row.Cells["action"]))
 		return
 	}
 	deskCell(deskRow{row: row}, col, "", nil)

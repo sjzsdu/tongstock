@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"fmt"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func (f *Facade) paradigmsPage() (PageData, error) {
@@ -29,4 +31,23 @@ func (f *Facade) paradigmsPage() (PageData, error) {
 		p.Note = "范式库为空。范式由 Agent 对话沉淀，复核状态与可靠性随回测更新。"
 	}
 	return p, nil
+}
+
+// paradigmCell is the content of a cell of 范式库: the side, the review
+// state and the reliability of a paradigm in the words the user reads
+// (desk_labels.go), so that no page shows "buy" or "high".
+func paradigmCell(row PageRow, col PageColumn) {
+	value := row.Cells[col.Key]
+	switch col.Key {
+	case "side":
+		ui.Text(deskSideLabel(value)).Style(deskCellStyle(col.Key, value))
+		return
+	case "status":
+		ui.Text(deskReviewStatusLabel(value)).Style(deskCellStyle(col.Key, value))
+		return
+	case "reliability":
+		ui.Text(deskReliabilityLabel(value)).Style(deskCellStyle(col.Key, value))
+		return
+	}
+	deskCell(deskRow{row: row}, col, "", nil)
 }

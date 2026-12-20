@@ -47,7 +47,7 @@ func (f *Facade) RunAutomation(ctx context.Context) (ActionResult, error) {
 	}
 	return ActionResult{
 		Title:   "每日闭环完成",
-		Summary: fmt.Sprintf("任务 %s 状态 %s（快照 %s）", job.ID, job.Status, job.SnapshotID),
+		Summary: fmt.Sprintf("任务 %s 状态 %s（快照 %s）", job.ID, deskJobStatusLabel(job.Status), job.SnapshotID),
 		Detail:  fmt.Sprintf("选股 %s · 持仓 %s", orDash(job.SelectionRunID), orDash(job.PositionRunID)),
 	}, nil
 }
@@ -70,7 +70,7 @@ func (f *Facade) UnlockAutomation(ctx context.Context, snapshotID string) (Actio
 		return ActionResult{}, fmt.Errorf("解锁失败: %w", err)
 	}
 	if !unlocked {
-		return ActionResult{Title: "无需解锁", Summary: "快照 " + snapshotID + " 没有 running 中的任务锁"}, nil
+		return ActionResult{Title: "无需解锁", Summary: "快照 " + snapshotID + " 没有运行中的任务锁"}, nil
 	}
 	return ActionResult{Title: "已解锁", Summary: "快照 " + snapshotID + " 的任务锁已释放，可重新运行"}, nil
 }
@@ -227,7 +227,7 @@ func (f *Facade) Acceptance(ctx context.Context) ([]AcceptanceRow, error) {
 	add("持仓决策", orDash(positionRun), positionRun != "")
 	var jobStatus string
 	_ = db.QueryRow(`SELECT status FROM automation_job_run ORDER BY started_at_ns DESC LIMIT 1`).Scan(&jobStatus)
-	add("自动任务", orDash(jobStatus), jobStatus == "completed")
+	add("自动任务", orDash(deskJobStatusLabel(jobStatus)), jobStatus == "completed")
 	return out, nil
 }
 
@@ -369,7 +369,7 @@ func paradigmAlertTitle(alert paradigmalert.Alert) string {
 		parts = append(parts, name)
 	}
 	if side := strings.TrimSpace(alert.Side); side != "" {
-		parts = append(parts, side)
+		parts = append(parts, deskSideLabel(side))
 	}
 	if len(parts) == 0 {
 		return "范式告警"

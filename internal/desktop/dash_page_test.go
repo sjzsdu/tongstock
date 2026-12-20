@@ -161,10 +161,10 @@ func TestTheTodayPageShowsTheSummaryCardsAndTheCandidates(t *testing.T) {
 	settle(tt)
 
 	for _, want := range []string{
-		"方法健康", "验证 3 · 观察 2 · 系统健康 ok",
+		"方法健康", "验证 3 · 观察 2 · 系统健康 正常",
 		"持仓概览", "选股概览",
 		"排名", "代码", "动作", "得分", "买入窗口", "仓位上限", "数据日期",
-		"#1", "000001", "buy",
+		"#1", "000001", "买入",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the today page does not show %q; texts %q", want, tt.Texts())

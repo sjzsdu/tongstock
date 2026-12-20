@@ -463,7 +463,7 @@ func stockNewsPanel(data *stockTabData) {
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Align(style.Center), style.Gap(10))).Children(func() {
 					ui.Text(func() string {
 						v := data.news.Get()
-						line := fmt.Sprintf("共 %d 条 · 状态 %s", len(rowsOf()), orDash(v.Status))
+						line := fmt.Sprintf("共 %d 条 · 状态 %s", len(rowsOf()), orDash(deskNewsStatusLabel(v.Status)))
 						if v.Message != "" {
 							line += " · " + v.Message
 						}

@@ -121,7 +121,19 @@ func listTable(data *ui.Async[PageData], pageID string, navigate func(string)) {
 		PageID:     pageID,
 		Rows:       func() []PageRow { return data.Get().Rows },
 		OnActivate: activate,
+		Cell:       listCell(pageID),
 		EmptyTitle: "没有数据",
 		EmptyHint:  func() string { return data.Get().Note },
 	})
+}
+
+// listCell is how the table of a page draws its cells: 范式库 keeps the
+// side, the review state and the reliability of a paradigm as the kernel
+// writes them and shows them in Chinese (page_paradigms.go). The other
+// pages have no cell of their own.
+func listCell(pageID string) func(PageRow, PageColumn) {
+	if pageID == PageParadigms {
+		return paradigmCell
+	}
+	return nil
 }

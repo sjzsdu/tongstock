@@ -535,7 +535,7 @@ func detailCard(
 			"variant":   job.VariantID,
 			"scope":     job.Scope,
 			"stock":     job.StockCode,
-			"jobstatus": job.Status,
+			"jobstatus": deskJobStatusLabel(job.Status),
 		}))
 	}
 	researchTable("验证任务", "只把可执行变体入队；scope 为 single_stock 或 universe_all。",
