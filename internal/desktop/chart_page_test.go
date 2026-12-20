@@ -105,3 +105,200 @@ func TestTheAuxiliaryWindowIsOpenedOnlyOnce(t *testing.T) {
 		t.Fatalf("the window shows %q, want %q", aux.code.Peek(), "000001")
 	}
 }
+
+// TestTheChartPageTellsHowToUseIt checks that the page says what the
+// mouse and the keys do: a chart that says nothing leaves the user
+// guessing what it is.
+func TestTheChartPageTellsHowToUseIt(t *testing.T) {
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), 1280, 800)
+	settle(tt)
+
+	for _, want := range []string{"滚轮缩放", "拖动平移", "悬停查看十字光标", "←/→ 移动", "Esc 取消", "按钮回到最新"} {
+		if !tt.HasText(want) {
+			t.Errorf("the page does not say %q; texts %q", want, tt.Texts())
+		}
+	}
+}
+
+// TestTheChartPageShowsEveryPeriodAtTheWidthOfASmallWindow checks that
+// every period is inside a window of 960: the chips wrap onto a second
+// line instead of sliding out of sight.
+func TestTheChartPageShowsEveryPeriodAtTheWidthOfASmallWindow(t *testing.T) {
+	const width = 960
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), width, 800)
+	settle(tt)
+
+	for _, item := range chartPeriods {
+		label := item.label
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("the page does not show the period %q; texts %q", label, tt.Texts())
+		}
+		if rect.X < 0 || rect.X+rect.W > width {
+			t.Errorf("the period %q is at %v, outside the window of %d", label, rect, width)
+		}
+		t.Logf("the period %q is at x=%v..%v", label, rect.X, rect.X+rect.W)
+	}
+}
+
+// TestTheChartPageKeepsEveryPeriodInReachInANarrowWindow checks the
+// wrap itself: in a window too narrow for one line of chips, the last
+// of the periods is still on the page.
+func TestTheChartPageKeepsEveryPeriodInReachInANarrowWindow(t *testing.T) {
+	const width = 420
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), width, 800)
+	settle(tt)
+
+	for _, item := range chartPeriods {
+		label := item.label
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("the page does not show the period %q; texts %q", label, tt.Texts())
+		}
+		if rect.X < 0 || rect.X+rect.W > width {
+			t.Errorf("the period %q is at %v, outside the window of %d", label, rect, width)
+		}
+	}
+}
+
+// TestTheChartPageSaysWhatTheSubChartDrawsOnALineOfItsOwn checks that
+// the note of the sub chart stands below the buttons, not beside them,
+// where it would squeeze them.
+func TestTheChartPageSaysWhatTheSubChartDrawsOnALineOfItsOwn(t *testing.T) {
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), 1280, 800)
+	settle(tt)
+
+	note := "柱 成交量 · 线 5日 / 10日 均量"
+	if !tt.HasText(note) {
+		t.Fatalf("the page does not say what the sub chart draws; texts %q", tt.Texts())
+	}
+	noteRect, ok := tt.Find(note)
+	if !ok {
+		t.Fatalf("the page does not show the note of the sub chart; texts %q", tt.Texts())
+	}
+	chipRect, ok := tt.Find("MACD")
+	if !ok {
+		t.Fatalf("the page does not show the sub charts; texts %q", tt.Texts())
+	}
+	if noteRect.Y <= chipRect.Y {
+		t.Errorf("the note of the sub chart is at y=%v, not below the chips at y=%v", noteRect.Y, chipRect.Y)
+	}
+}
+
+// TestTheChartPageShowsTheSummaryAboveTheChart checks the row above the
+// chart: the close of the newest bar, how far it moved, what was traded
+// in it, and how many of the bars the window holds.
+func TestTheChartPageShowsTheSummaryAboveTheChart(t *testing.T) {
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), 1280, 800)
+	settle(tt)
+
+	for _, want := range []string{"最新收盘 1452.00", "涨跌幅 +0.97%", "成交量 2.84 万手", "显示 3/3 根"} {
+		if !tt.HasText(want) {
+			t.Errorf("the page does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+}
+
+// TestTheChartPageWithoutACodeOffersTheWayOut checks that the empty
+// state is not a dead end: the user goes to the watchlist or to today's
+// decisions and picks a stock there.
+func TestTheChartPageWithoutACodeOffersTheWayOut(t *testing.T) {
+	var routes []string
+	navigate := func(path string) { routes = append(routes, path) }
+
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, navigate), ""), 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("去自选股"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("回到今日决策"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	want := []string{shell.RouteWatchlist, shell.RouteToday}
+	if len(routes) != len(want) {
+		t.Fatalf("the page went to %v, want %v", routes, want)
+	}
+	for i, path := range want {
+		if routes[i] != path {
+			t.Errorf("the page went to %q, want %q", routes[i], path)
+		}
+	}
+}
+
+// TestTheChartPageCopiesTheCode checks the button beside the window: it
+// puts the code on the clipboard, to paste it somewhere else.
+func TestTheChartPageCopiesTheCode(t *testing.T) {
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("复制代码"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if got := tt.Clipboard(); got != "600519" {
+		t.Fatalf("the clipboard = %q, want 600519", got)
+	}
+}
+
+// TestTheSummaryOfTheBars reads the newest bar of a series and the
+// window of bars the chart holds: a dash where there is no bar, the
+// close and the move where there is one.
+func TestTheSummaryOfTheBars(t *testing.T) {
+	t.Run("no bars", func(t *testing.T) {
+		got := chartSummaryOf(KlineSeries{}, newChartZoom())
+		if got.price != "—" || got.change != "—" || got.volume != "—" || got.span != "显示 —" {
+			t.Fatalf("the summary of an empty series = %+v, want a dash everywhere", got)
+		}
+		if got.dir != 0 {
+			t.Errorf("the summary of an empty series has the direction %d, want none", got.dir)
+		}
+	})
+
+	t.Run("the newest bar", func(t *testing.T) {
+		got := chartSummaryOf(sampleStock().bars, newChartZoom())
+		if got.price != "1452.00" {
+			t.Errorf("the price = %q, want 1452.00", got.price)
+		}
+		if got.change != "+0.97%" {
+			t.Errorf("the change = %q, want +0.97%%", got.change)
+		}
+		if got.volume != "2.84 万手" {
+			t.Errorf("the volume = %q, want 2.84 万手", got.volume)
+		}
+		if got.span != "显示 3/3 根" {
+			t.Errorf("the window = %q, want 显示 3/3 根", got.span)
+		}
+		if got.dir != 1 {
+			t.Errorf("the direction = %d, want 1 (the bar rose)", got.dir)
+		}
+	})
+
+	t.Run("a falling bar", func(t *testing.T) {
+		series := KlineSeries{Points: []KlinePoint{{Close: 100}, {Close: 98}}}
+		got := chartSummaryOf(series, newChartZoom())
+		if got.change != "-2.00%" {
+			t.Errorf("the change = %q, want -2.00%%", got.change)
+		}
+		if got.dir != -1 {
+			t.Errorf("the direction = %d, want -1 (the bar fell)", got.dir)
+		}
+	})
+
+	t.Run("a window of its own", func(t *testing.T) {
+		points := make([]KlinePoint, 0, 30)
+		for i := 0; i < 30; i++ {
+			points = append(points, KlinePoint{Close: 10})
+		}
+		zoom := newChartZoom()
+		zoom.span.Set(20)
+		got := chartSummaryOf(KlineSeries{Points: points}, zoom)
+		if got.span != "显示 20/30 根" {
+			t.Errorf("the window = %q, want 显示 20/30 根", got.span)
+		}
+	})
+}

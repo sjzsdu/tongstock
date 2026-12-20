@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -10,6 +11,11 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 )
+
+// chartHintText tells the user what the chart does with the mouse and
+// the keys. Without it the chart looks like a picture, and the ways of
+// reading it are nowhere to be seen.
+const chartHintText = "滚轮缩放 · 拖动平移 · 悬停查看十字光标 · ←/→ 移动 · Esc 取消 · 按钮回到最新"
 
 // ChartService is what the K-line page reads.
 type ChartService interface {
@@ -94,6 +100,13 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 				navigate(shell.ChartPath(target))
 			}
 		}
+		// goRoute goes to another page of the shell: the way out of the
+		// empty state, which has no code of its own to show.
+		goRoute := func(path string) {
+			if navigate != nil {
+				navigate(path)
+			}
+		}
 
 		ui.Column().Style(shellPageStyle).Children(func() {
 			PageHeader("K 线与指标", func() string {
@@ -114,12 +127,27 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 				if opener != nil && code != "" {
 					ui.Button("在独立窗口打开").OnClick(func() { opener.OpenChart(code) })
 				}
+				if code != "" {
+					ui.Button("复制代码").OnClick(func() { ui.Current().Clipboard().SetText(code) })
+				}
 			})
 			ui.Show(func() bool { return hint.Get() != "" }, func() {
 				ui.Text(func() string { return hint.Get() }).Style(shellMutedText)
 			})
 			if code == "" {
-				EmptyState("输入代码查看 K 线", "在上面的输入框里填一个六位代码，图表会画出它的 K 线与指标。", nil)
+				// The empty state is a way out as well: the user who has
+				// no code to type can go to the watchlist or to today's
+				// decisions and pick one there.
+				EmptyState("输入代码查看 K 线", "在上面的输入框里填一个六位代码，图表会画出它的 K 线与指标。", func() {
+					ui.Row().Style(style.Of(
+						style.Width(style.Fill),
+						style.Gap(8),
+						style.Align(style.Center),
+					)).Children(func() {
+						ui.Button("去自选股").OnClick(func() { goRoute(shell.RouteWatchlist) })
+						ui.Button("回到今日决策").OnClick(func() { goRoute(shell.RouteToday) })
+					})
+				})
 				return
 			}
 			ui.Column().Style(shellCardStyle).Children(func() {
@@ -128,13 +156,15 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 					ErrorState(err, reset)
 					// The bars the last read gave stay drawn: only the
 					// read failed, so the chart draws them with Peek.
-					klineInfoBar(bars.Peek, zoom, period)
+					klineFactsBar(bars.Peek, period)
+					klineSummaryRow(bars.Peek, zoom)
 					klineChart(func() KlineSeries { return bars.Peek() }, zoomNow, 360, true)
 				}, func() {
 					ui.Loading(func() {
 						LoadingRows(3)
 					}, func() {
-						klineInfoBar(bars.Get, zoom, period)
+						klineFactsBar(bars.Get, period)
+						klineSummaryRow(bars.Get, zoom)
 						klineSeriesChart(bars, zoomNow, 360, true)
 					})
 				})
@@ -237,10 +267,17 @@ func klineToolbar(zoom func() *chartZoom) {
 		)).OnClick(on)
 	}
 	ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(func() {
+		// The hint says what the chart does with the mouse and the keys:
+		// without it, none of it is to be guessed.
+		ui.Text(chartHintText).Style(shellMutedText)
+		// The three rows of chips wrap onto another line instead of
+		// sliding sideways, so that the last of them is to be found in a
+		// narrow window.
 		ui.Row().Style(style.Of(
 			style.Width(style.Fill),
 			style.Gap(8),
-			style.Overflow(style.ScrollX),
+			style.Align(style.Center),
+			style.Wrap(true),
 		)).Children(func() {
 			for _, item := range chartPeriods {
 				period := item
@@ -249,7 +286,12 @@ func klineToolbar(zoom func() *chartZoom) {
 					func() { chartPeriodSignal.Set(period.value) })
 			}
 		})
-		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+		ui.Row().Style(style.Of(
+			style.Width(style.Fill),
+			style.Gap(8),
+			style.Align(style.Center),
+			style.Wrap(true),
+		)).Children(func() {
 			ui.Text("副图").Style(shellMutedText)
 			for _, item := range chartSubs {
 				sub := item
@@ -257,10 +299,19 @@ func klineToolbar(zoom func() *chartZoom) {
 					func() bool { return chartSubSignal.Get() == sub.value },
 					func() { chartSubSignal.Set(sub.value) })
 			}
-			ui.Spacer()
-			ui.Text(func() string { return chartSubHint(chartSubKind()) }).Style(shellMutedText)
 		})
-		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+		// What the lines of the sub chart are stands on a line of its
+		// own, so that it does not squeeze the buttons beside it; the
+		// whole of it is in the tip for a window too narrow to show it.
+		ui.Text(func() string { return chartSubHint(chartSubKind()) }).
+			Style(style.Of(shellMutedText, style.SingleLine(true))).
+			Tooltip(func() string { return chartSubHint(chartSubKind()) })
+		ui.Row().Style(style.Of(
+			style.Width(style.Fill),
+			style.Gap(8),
+			style.Align(style.Center),
+			style.Wrap(true),
+		)).Children(func() {
 			ui.Text("显示").Style(shellMutedText)
 			for _, item := range spanChoices {
 				choice := item
@@ -272,10 +323,22 @@ func klineToolbar(zoom func() *chartZoom) {
 						zoom().offset.Set(0)
 					})
 			}
-			ui.Spacer()
 			ui.Button("回到最新").OnClick(func() { resetChartZoom(zoom()) })
 		})
 	})
+}
+
+// chartFactsText says which data the chart shows: its date, its period,
+// how fresh it is, and that an offline read serves the day period only
+// (「离线仅日 K」).
+func chartFactsText(s KlineSeries, period string) string {
+	text := "数据日期 " + orDash(s.DataDate) +
+		" · " + periodLabel(period) +
+		" · 新鲜度 " + freshnessText(s.Freshness)
+	if s.Offline {
+		text += " · 离线仅日 K"
+	}
+	return text
 }
 
 // klineInfoBar is what the chart says above it: which data it shows, how
@@ -287,13 +350,96 @@ func klineInfoBar(read func() KlineSeries, zoom func() *chartZoom, period *ui.Si
 		s := read()
 		z := zoom()
 		start, end := zoomRange(len(s.Points), z.span.Get(), z.offset.Get())
-		text := "数据日期 " + orDash(s.DataDate) +
-			" · " + periodLabel(period.Get()) +
-			" · 新鲜度 " + freshnessText(s.Freshness) +
+		return chartFactsText(s, period.Get()) +
 			" · 显示 " + strconv.Itoa(end-start) + "/" + strconv.Itoa(len(s.Points)) + " 根"
-		if s.Offline {
-			text += " · 离线仅日 K"
-		}
-		return text
 	}).Style(shellMutedText)
+}
+
+// klineFactsBar is the part of the info bar that is about the data and
+// not about the window: the page says the window in its summary row, so
+// that no number of it is said twice.
+func klineFactsBar(read func() KlineSeries, period *ui.Signal[string]) {
+	ui.Text(func() string { return chartFactsText(read(), period.Get()) }).Style(shellMutedText)
+}
+
+// chartSummary is what the summary row above the chart says: the close
+// of the newest bar, how far it moved from the bar before it, how much
+// was traded in it, and how many of the bars the window holds.
+type chartSummary struct {
+	price  string
+	change string
+	volume string
+	span   string
+	dir    int
+}
+
+// chartSummaryOf reads the newest bar of a series and the window of bars
+// the chart holds. A series with no bar says a dash wherever a number
+// would be.
+func chartSummaryOf(s KlineSeries, z *chartZoom) chartSummary {
+	out := chartSummary{price: "—", change: "—", volume: "—", span: "显示 —"}
+	if len(s.Points) == 0 {
+		return out
+	}
+	p := s.Points[len(s.Points)-1]
+	out.price = chartPrice(p.Close)
+	out.volume = formatVolume(p.Volume)
+	if len(s.Points) > 1 {
+		prev := s.Points[len(s.Points)-2].Close
+		if prev != 0 {
+			move := (p.Close - prev) / prev * 100
+			// The sign is written by the format: FormatFloat has no
+			// verb for it, so a change would read as a bare number.
+			out.change = fmt.Sprintf("%+.2f%%", move)
+			switch {
+			case move > 0:
+				out.dir = 1
+			case move < 0:
+				out.dir = -1
+			}
+		}
+	}
+	if z != nil {
+		start, end := zoomRange(len(s.Points), z.span.Get(), z.offset.Get())
+		out.span = "显示 " + strconv.Itoa(end-start) + "/" + strconv.Itoa(len(s.Points)) + " 根"
+	}
+	return out
+}
+
+// chartSummaryColor is the colour a number of the summary row is
+// written in: red when the bar rose, green when it fell, as the Chinese
+// market reads it.
+func chartSummaryColor(dir int) style.Color {
+	switch {
+	case dir > 0:
+		return shell.PriceUp
+	case dir < 0:
+		return shell.PriceDown
+	default:
+		return shell.TextMuted
+	}
+}
+
+// klineSummaryRow is the row above the chart: the close of the newest
+// bar, how far it moved, how much was traded, and how many of the bars
+// the window holds.
+func klineSummaryRow(read func() KlineSeries, zoom func() *chartZoom) {
+	summary := func() chartSummary { return chartSummaryOf(read(), zoom()) }
+	ui.Row().Style(style.Of(
+		style.Width(style.Fill),
+		style.Gap(6),
+		style.Align(style.Center),
+		style.Wrap(true),
+	)).Children(func() {
+		ui.Text(func() string { return "最新收盘 " + summary().price }).
+			Style(style.Of(shellMutedText, style.TextColor(func() style.Color {
+				return chartSummaryColor(summary().dir)
+			})))
+		ui.Text(func() string { return " · 涨跌幅 " + summary().change }).
+			Style(style.Of(shellMutedText, style.TextColor(func() style.Color {
+				return chartSummaryColor(summary().dir)
+			})))
+		ui.Text(func() string { return " · 成交量 " + summary().volume }).Style(shellMutedText)
+		ui.Text(func() string { return " · " + summary().span }).Style(shellMutedText)
+	})
 }
