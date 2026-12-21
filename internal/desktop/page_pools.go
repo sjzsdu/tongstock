@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 )
@@ -19,9 +20,18 @@ func (f *Facade) blocksPage() (PageData, error) {
 		if d := pageDate(pool.UpdatedAt); d > dataDate {
 			dataDate = d
 		}
+		// filtersJSON carries the conditions to the edit dialog, which
+		// opens with them already filled in; it is no column of the table.
+		filtersRaw := "[]"
+		if len(pool.Filters) > 0 {
+			if raw, err := json.Marshal(pool.Filters); err == nil {
+				filtersRaw = string(raw)
+			}
+		}
 		p.Rows = append(p.Rows, pageRow(map[string]string{
 			"id": pool.ID, "name": pool.Name, "desc": pool.Description,
 			"filters": strconv.Itoa(len(pool.Filters)), "updated": pageDate(pool.UpdatedAt),
+			"filtersJSON": filtersRaw,
 		}))
 	}
 	p.DataDate = dataDate

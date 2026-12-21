@@ -7,8 +7,6 @@ package desktop
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -425,7 +423,14 @@ func (c *SyncController) Start(codes []string) (<-chan SyncProgress, error) {
 			}
 			progress <- SyncProgress{Done: i + 1, Total: len(codes), Code: code, Message: msg, Err: errText}
 		}
-		progress <- SyncProgress{Done: len(codes), Total: len(codes), Message: "同步完成", Ended: true}
+		// The bars are in; refresh the snapshot they feed so the decision
+		// pages have an input without anyone opening 市场快照.
+		summary, snapErr := c.ensureSnapshot()
+		if snapErr != nil {
+			progress <- SyncProgress{Done: len(codes), Total: len(codes), Message: "同步完成，但今日快照未更新：" + snapErr.Error(), Err: snapErr.Error(), Ended: true}
+			return
+		}
+		progress <- SyncProgress{Done: len(codes), Total: len(codes), Message: "同步完成；" + summary, Ended: true}
 	})
 	return progress, nil
 }
@@ -499,10 +504,10 @@ func (c *SyncController) StartAll() (<-chan SyncProgress, error) {
 			})
 		}
 
-		send(SyncProgress{Done: len(codes), Total: len(codes), Message: "构建今日快照…"})
-		summary, err := c.buildAndFreezeSnapshot()
+		send(SyncProgress{Done: len(codes), Total: len(codes), Message: "更新今日快照…"})
+		summary, err := c.ensureSnapshot()
 		if err != nil {
-			send(SyncProgress{Done: len(codes), Total: len(codes), Message: "快照未就绪：" + err.Error(), Err: err.Error(), Ended: true})
+			send(SyncProgress{Done: len(codes), Total: len(codes), Message: "快照更新失败：" + err.Error(), Err: err.Error(), Ended: true})
 			return
 		}
 		send(SyncProgress{Done: len(codes), Total: len(codes), Message: "初始化完成：" + summary, Ended: true})
@@ -590,9 +595,16 @@ func (c *SyncController) universeCodes() ([]string, error) {
 	return codes, nil
 }
 
-// buildAndFreezeSnapshot builds today's market snapshot from the freshest
-// daily bar and freezes it, which is what 今日决策 / 选股 read.
-func (c *SyncController) buildAndFreezeSnapshot() (string, error) {
+// ensureSnapshot makes sure the freshest daily bar has a usable snapshot,
+// frozen, with its feature values materialised — what 今日决策 / 选股 /
+// 持仓判断 read. It runs at the end of every daily sync, so nobody has to
+// open 市场快照 to keep the decision chain fed. A frozen snapshot is never
+// rebuilt; one that is not ready is saved with its reason, so the page can
+// still say what is missing. The caller already holds the write lock.
+func (c *SyncController) ensureSnapshot() (string, error) {
+	if c.store == nil {
+		return "", fmt.Errorf("没有可用的数据存储")
+	}
 	reader, err := dashboardrepo.NewKlineDateReader(c.store)
 	if err != nil {
 		return "", err
@@ -608,6 +620,30 @@ func (c *SyncController) buildAndFreezeSnapshot() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// A snapshot of that date that is already frozen is the answer: the data
+	// cannot change any more, so only its features may still be missing.
+	items, err := repo.ListMarketSnapshots(date, date, "")
+	if err != nil {
+		return "", err
+	}
+	for _, existing := range items {
+		if existing == nil || !existing.Frozen {
+			continue
+		}
+		if !existing.IsReady() {
+			return fmt.Sprintf("快照 %s 已封存但覆盖不足（%s），未重建", existing.ID, existing.ReadinessReason), nil
+		}
+		ms, err := repo.LoadMarketSnapshot(existing.ID, true)
+		if err != nil {
+			return "", err
+		}
+		if err := c.ensureFeatureSnapshot(ms, repo); err != nil {
+			return fmt.Sprintf("快照 %s 已封存，但特征未生成：%v", ms.ID, err), nil
+		}
+		return fmt.Sprintf("快照 %s 已封存（覆盖 %.1f%%，%d/%d 只就绪），无需重建",
+			existing.ID, existing.CoveragePct*100,
+			existing.ReadyKlineCodes, existing.ExpectedKlineCodes), nil
+	}
 	builder := marketsnapshot.NewBuilder(
 		marketsnapshotrepo.NewSQLiteUniverseProvider(c.store),
 		marketsnapshotrepo.NewSQLiteWatermarkProvider(c.store),
@@ -618,28 +654,43 @@ func (c *SyncController) buildAndFreezeSnapshot() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// 同一天重复执行一键初始化时，快照 ID 完全相同；已冻结的 ready 快照
-	// 不可覆盖，这里按幂等处理，直接复用它而不是把整次初始化标记为失败。
-	if existing, loadErr := repo.LoadMarketSnapshot(snapshot.ID, false); loadErr == nil && existing.Frozen {
-		if !existing.IsReady() {
-			return "", fmt.Errorf("快照 %s 已冻结但覆盖不足（%s），请人工确认是否解冻重建", existing.ID, existing.ReadinessReason)
-		}
-		return fmt.Sprintf("快照 %s 已于 %s 冻结（覆盖 %.1f%%，%d/%d 只就绪），无需重建",
-			existing.ID, existing.FrozenAt.Format(dateLayout), existing.CoveragePct*100,
-			existing.ReadyKlineCodes, existing.ExpectedKlineCodes), nil
-	} else if loadErr != nil && !errors.Is(loadErr, sql.ErrNoRows) {
-		return "", loadErr
-	}
+	// 同一交易日的快照 ID 稳定，未封存的那份按幂等覆盖重写。
 	if err := repo.SaveMarketSnapshot(snapshot); err != nil {
 		return "", err
 	}
 	// 刚构建出来的快照还没冻结，不能用 IsReady（它要求 Frozen=true）。
 	if snapshot.Status != marketsnapshot.StatusReady {
-		return "", fmt.Errorf("覆盖不足（%s）", snapshot.ReadinessReason)
+		return fmt.Sprintf("快照 %s 已生成但未就绪：%s（覆盖 %.1f%%，%d/%d 只就绪）",
+			snapshot.ID, snapshot.ReadinessReason, snapshot.CoveragePct*100,
+			snapshot.ReadyKlineCodes, snapshot.ExpectedKlineCodes), nil
 	}
 	if err := repo.FreezeMarketSnapshot(snapshot.ID); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("快照 %s 已冻结（覆盖 %.1f%%，%d/%d 只就绪）",
+	if err := c.ensureFeatureSnapshot(snapshot, repo); err != nil {
+		return fmt.Sprintf("快照 %s 已封存，但特征未生成：%v", snapshot.ID, err), nil
+	}
+	return fmt.Sprintf("快照 %s 已封存（覆盖 %.1f%%，%d/%d 只就绪）",
 		snapshot.ID, snapshot.CoveragePct*100, snapshot.ReadyKlineCodes, snapshot.ExpectedKlineCodes), nil
+}
+
+// ensureFeatureSnapshot materialises the feature values of a frozen, ready
+// snapshot unless they are already there; it is idempotent.
+func (c *SyncController) ensureFeatureSnapshot(ms *marketsnapshot.MarketSnapshot, repo *marketsnapshotrepo.SQLiteRepository) error {
+	if ms == nil {
+		return nil
+	}
+	existing, err := repo.ListFeatureSnapshots(ms.ID)
+	if err != nil {
+		return err
+	}
+	if len(existing) > 0 {
+		return nil
+	}
+	builder := &marketsnapshot.Builder{}
+	fs, err := builder.BuildFeatureSnapshot(ms, nil, marketsnapshotrepo.NewSQLiteFeatureEngine(c.store))
+	if err != nil {
+		return err
+	}
+	return repo.SaveFeatureSnapshot(fs)
 }

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sjzsdu/tongstock/pkg/stockinfo"
 )
 
 // blockFiles are the block files the CLI's `block` command knows.
@@ -43,17 +45,154 @@ func BlockFiles() []BlockFile {
 	return out
 }
 
-// BlockRow is one block with its member count.
-type BlockRow struct {
-	Name    string `json:"name"`
-	Type    uint16 `json:"type"`
-	Count   int    `json:"count"`
-	Example string `json:"example"`
+// BlockSummary is one block in the list page: its members plus the
+// aggregates computed from the local securities master (market cap,
+// advance/decline counts, leading gainer).
+type BlockSummary struct {
+	Name         string  `json:"name"`
+	File         string  `json:"file"`
+	Count        int     `json:"count"`
+	LiuCap       float64 `json:"liu_cap"`       // 流通市值合计（亿元）
+	TotalCap     float64 `json:"total_cap"`     // 总市值合计（亿元）
+	Up           int     `json:"up"`           // 上涨家数
+	Down         int     `json:"down"`         // 下跌家数
+	Flat         int     `json:"flat"`         // 平盘家数
+	NoQuote      int     `json:"no_quote"`     // 无行情家数
+	AvgChange    float64 `json:"avg_change"`   // 平均涨跌幅（%，仅计有行情者）
+	LeaderCode   string  `json:"leader_code"`
+	LeaderName   string  `json:"leader_name"`
+	LeaderChange float64 `json:"leader_change"`
 }
 
-// Blocks lists the blocks of one block file. An empty file means the index
-// blocks the CLI defaults to.
-func (f *Facade) Blocks(file string) ([]BlockRow, error) {
+// BlockSummaries lists the blocks of one block file, each with the
+// aggregates the local master supports. Blocks without a local master
+// still list with their member count; the market figures read as zero.
+func (f *Facade) BlockSummaries(file string) ([]BlockSummary, error) {
+	groups, err := f.blockGroups(file)
+	if err != nil {
+		return nil, err
+	}
+	infos := f.stockInfoMap()
+	out := make([]BlockSummary, 0, len(groups))
+	for name, codes := range groups {
+		out = append(out, summarizeBlock(name, file, codes, infos))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].LiuCap != out[j].LiuCap {
+			return out[i].LiuCap > out[j].LiuCap
+		}
+		return out[i].Count > out[j].Count
+	})
+	return out, nil
+}
+
+// BlockMember is one member of a block, with the figures the local master
+// holds. A figure the master does not carry stays at zero; the page writes
+// a dash instead of a zero.
+type BlockMember struct {
+	Code      string  `json:"code"`
+	Name      string  `json:"name"`
+	Exchange  string  `json:"exchange"`
+	Price     float64 `json:"price"`
+	ChangePct float64 `json:"change_pct"`
+	LiuCap    float64 `json:"liu_cap"`
+	TotalCap  float64 `json:"total_cap"`
+	ST        bool    `json:"st"`
+}
+
+// BlockDetail is the read model of the block detail page: the members with
+// their quotes, plus the aggregates the page lays out as distribution cards.
+type BlockDetail struct {
+	File     string            `json:"file"`
+	FileName string            `json:"file_name"`
+	Desc     string            `json:"desc"`
+	Name     string            `json:"name"`
+	Count    int               `json:"count"`
+	LiuCap   float64           `json:"liu_cap"`
+	TotalCap float64           `json:"total_cap"`
+	Up       int               `json:"up"`
+	Down     int               `json:"down"`
+	Flat     int               `json:"flat"`
+	NoQuote  int               `json:"no_quote"`
+	AvgChange float64          `json:"avg_change"`
+	Exchanges map[string]int    `json:"exchanges"`
+	BigCap   int               `json:"big_cap"`   // ≥500 亿
+	MidCap   int               `json:"mid_cap"`   // 100–500 亿
+	SmallCap int               `json:"small_cap"` // <100 亿
+	NoCap    int               `json:"no_cap"`    // 市值缺失
+	Members  []BlockMember     `json:"members"`
+}
+
+// BlockDetail reads one block by name: its members with master figures and
+// the aggregates. A name that matches exactly wins; otherwise the first
+// block whose name contains the query is used, so a fuzzy entry still opens.
+func (f *Facade) BlockDetail(file, name string) (BlockDetail, error) {
+	groups, err := f.blockGroups(file)
+	if err != nil {
+		return BlockDetail{}, err
+	}
+	name = strings.TrimSpace(name)
+	codes, ok := groups[name]
+	if !ok {
+		for group, list := range groups {
+			if strings.Contains(group, name) {
+				name, codes, ok = group, list, true
+				break
+			}
+		}
+	}
+	if !ok {
+		return BlockDetail{}, fmt.Errorf("未找到板块: %s", name)
+	}
+	infos := f.stockInfoMap()
+	summary := summarizeBlock(name, file, codes, infos)
+	detail := BlockDetail{
+		File: file, FileName: blockFileName(file), Desc: blockFileDesc(file),
+		Name: summary.Name, Count: summary.Count,
+		LiuCap: summary.LiuCap, TotalCap: summary.TotalCap,
+		Up: summary.Up, Down: summary.Down, Flat: summary.Flat, NoQuote: summary.NoQuote,
+		AvgChange: summary.AvgChange,
+		Exchanges: map[string]int{},
+	}
+	for _, code := range codes {
+		member := BlockMember{Code: code, Name: code}
+		if info, hit := infos[code]; hit {
+			member.Name = info.Name
+			member.Exchange = info.Exchange
+			member.Price = info.Price
+			member.ChangePct = info.ChangePct
+			member.LiuCap = info.MarketCap
+			member.TotalCap = info.TotalMarketCap
+			member.ST = info.StFlag != 0
+			detail.Exchanges[info.Exchange]++
+			switch {
+			case info.MarketCap >= 500:
+				detail.BigCap++
+			case info.MarketCap >= 100:
+				detail.MidCap++
+			case info.MarketCap > 0:
+				detail.SmallCap++
+			default:
+				detail.NoCap++
+			}
+		} else {
+			detail.NoCap++
+		}
+		detail.Members = append(detail.Members, member)
+	}
+	sort.Slice(detail.Members, func(i, j int) bool {
+		// A member with a larger market cap comes first; those without
+		// a figure fall to the end, ordered by code.
+		if detail.Members[i].LiuCap != detail.Members[j].LiuCap {
+			return detail.Members[i].LiuCap > detail.Members[j].LiuCap
+		}
+		return detail.Members[i].Code < detail.Members[j].Code
+	})
+	return detail, nil
+}
+
+// blockGroups reads one block file and groups its stock codes by block name.
+func (f *Facade) blockGroups(file string) (map[string][]string, error) {
 	file = strings.TrimSpace(file)
 	if file == "" {
 		file = "block_zs.dat"
@@ -66,32 +205,72 @@ func (f *Facade) Blocks(file string) ([]BlockRow, error) {
 	if err != nil {
 		return nil, fmt.Errorf("获取板块信息失败: %w", err)
 	}
-	type stat struct {
-		typ   uint16
-		codes []string
-	}
-	stats := map[string]*stat{}
+	groups := map[string][]string{}
 	for _, item := range items {
 		if item == nil || !validBlockName(item.BlockName) {
 			continue
 		}
-		s, ok := stats[item.BlockName]
-		if !ok {
-			s = &stat{typ: item.BlockType}
-			stats[item.BlockName] = s
-		}
-		s.codes = append(s.codes, item.StockCode)
+		groups[item.BlockName] = append(groups[item.BlockName], item.StockCode)
 	}
-	out := make([]BlockRow, 0, len(stats))
-	for name, s := range stats {
-		example := strings.Join(s.codes, ", ")
-		if len(s.codes) > 3 {
-			example = strings.Join(s.codes[:3], ", ") + "..."
+	return groups, nil
+}
+
+// summarizeBlock aggregates one block's codes against the local master.
+func summarizeBlock(name, file string, codes []string, infos map[string]stockinfo.StockInfo) BlockSummary {
+	sum := BlockSummary{Name: name, File: file, Count: len(codes)}
+	changeTotal := 0.0
+	quoted := 0
+	for _, code := range codes {
+		info, hit := infos[code]
+		if !hit {
+			sum.NoQuote++
+			continue
 		}
-		out = append(out, BlockRow{Name: name, Type: s.typ, Count: len(s.codes), Example: example})
+		sum.LiuCap += info.MarketCap
+		sum.TotalCap += info.TotalMarketCap
+		hasQuote := info.Price > 0 || info.ChangePct != 0
+		switch {
+		case !hasQuote:
+			sum.NoQuote++
+		case info.ChangePct > 0:
+			sum.Up++
+		case info.ChangePct < 0:
+			sum.Down++
+		default:
+			sum.Flat++
+		}
+		if hasQuote {
+			changeTotal += info.ChangePct
+			quoted++
+			if info.ChangePct > sum.LeaderChange || sum.LeaderCode == "" {
+				sum.LeaderCode, sum.LeaderName, sum.LeaderChange = code, info.Name, info.ChangePct
+			}
+		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Count > out[j].Count })
-	return out, nil
+	if quoted > 0 {
+		sum.AvgChange = changeTotal / float64(quoted)
+	}
+	return sum
+}
+
+// blockFileName / blockFileDesc resolve the display name and the one-line
+// description of a block file, "" when the file is unknown.
+func blockFileName(file string) string {
+	for _, item := range blockFiles {
+		if item.File == file {
+			return item.Name
+		}
+	}
+	return file
+}
+
+func blockFileDesc(file string) string {
+	for _, item := range blockFiles {
+		if item.File == file {
+			return item.Desc
+		}
+	}
+	return ""
 }
 
 // validBlockName drops the numeric and blank names the block files carry.
@@ -106,49 +285,14 @@ func validBlockName(name string) bool {
 	return true
 }
 
-// BlockMemberRow is one member of one block.
+// BlockMemberRow is one membership: a block and the stock it holds. The
+// File names the block file (口径) the membership came from; it is empty
+// where the caller does not need it.
 type BlockMemberRow struct {
 	Block string `json:"block"`
 	Code  string `json:"code"`
 	Name  string `json:"name"`
-}
-
-// BlockMembers lists the members of the blocks whose name contains the
-// query, with the names resolved from the local securities master.
-func (f *Facade) BlockMembers(file, query string) ([]BlockMemberRow, error) {
-	file = strings.TrimSpace(file)
-	if file == "" {
-		file = "block_zs.dat"
-	}
-	query = strings.TrimSpace(query)
-	if query == "" {
-		return nil, fmt.Errorf("请输入板块名称")
-	}
-	up, err := f.upstream()
-	if err != nil {
-		return nil, err
-	}
-	items, err := up.FetchBlock(file)
-	if err != nil {
-		return nil, fmt.Errorf("获取板块信息失败: %w", err)
-	}
-	names := f.codeNames()
-	var out []BlockMemberRow
-	for _, item := range items {
-		if item == nil || !validBlockName(item.BlockName) {
-			continue
-		}
-		if !strings.Contains(item.BlockName, query) {
-			continue
-		}
-		out = append(out, BlockMemberRow{
-			Block: item.BlockName, Code: item.StockCode, Name: names[item.StockCode],
-		})
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("未找到板块: %s", query)
-	}
-	return out, nil
+	File  string `json:"file"`
 }
 
 // BlocksOfStock lists the blocks one stock belongs to, across all block
@@ -162,6 +306,7 @@ func (f *Facade) BlocksOfStock(code string) ([]BlockMemberRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	names := f.codeNames()
 	var out []BlockMemberRow
 	for _, file := range blockFiles {
 		items, err := up.FetchBlock(file.File)
@@ -172,7 +317,9 @@ func (f *Facade) BlocksOfStock(code string) ([]BlockMemberRow, error) {
 			if item == nil || item.StockCode != code {
 				continue
 			}
-			out = append(out, BlockMemberRow{Block: item.BlockName, Code: code})
+			out = append(out, BlockMemberRow{
+				Block: item.BlockName, Code: code, Name: names[code], File: file.File,
+			})
 		}
 	}
 	return out, nil
@@ -180,6 +327,16 @@ func (f *Facade) BlocksOfStock(code string) ([]BlockMemberRow, error) {
 
 // codeNames maps the local securities master's codes to names.
 func (f *Facade) codeNames() map[string]string {
+	names := make(map[string]string)
+	for code, info := range f.stockInfoMap() {
+		names[code] = info.Name
+	}
+	return names
+}
+
+// stockInfoMap maps the local master's codes to the full info record; nil
+// when the master is unavailable or reads empty.
+func (f *Facade) stockInfoMap() map[string]stockinfo.StockInfo {
 	if f.stockinfo == nil {
 		return nil
 	}
@@ -187,11 +344,11 @@ func (f *Facade) codeNames() map[string]string {
 	if err != nil {
 		return nil
 	}
-	names := make(map[string]string, len(infos))
+	out := make(map[string]stockinfo.StockInfo, len(infos))
 	for _, info := range infos {
-		names[info.Code] = info.Name
+		out[info.Code] = info
 	}
-	return names
+	return out
 }
 
 // MarketSnapshotRow is one row of the market snapshot list.

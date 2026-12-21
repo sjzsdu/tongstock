@@ -94,7 +94,7 @@ func TestThePoolPageShowsItsFormAndItsTable(t *testing.T) {
 	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
 	settle(tt)
 
-	for _, want := range []string{"股票池", "新建 / 编辑股票池"} {
+	for _, want := range []string{"股票池", "新建股票池"} {
 		if !tt.HasText(want) {
 			t.Errorf("the pools page does not show %q; texts %q", want, tt.Texts())
 		}

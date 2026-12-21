@@ -62,7 +62,7 @@ func MountExtraPages(sh *shell.Shell, svc ExtraService) {
 	sh.Register(shell.RouteWatchlist, WatchlistPage(svc))
 	sh.Register(shell.RoutePools, PoolPage(svc))
 	sh.Register(shell.RouteMarket, MarketPage(svc))
-	sh.Register(shell.RouteBlocks, BlocksPage(svc))
+	sh.Register(shell.RouteBlocks, BlocksPage(svc, sh.Navigate))
 	sh.Register(shell.RouteUniverse, UniversePage(svc, sh.Navigate))
 	sh.Register(shell.RouteTopics, TopicsPage(svc, sh.Navigate))
 	sh.Register(shell.RouteOps, OpsPage(svc))

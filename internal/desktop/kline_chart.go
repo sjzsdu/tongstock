@@ -32,7 +32,23 @@ const (
 	chartMinHeight = 200
 	chartInfoWidth = 210
 	chartInfoGap   = 12
+	// chartAxisWidth is the room the right axis keeps on the candles and
+	// on the sub chart alike: the two plots share it, so that a bar stands
+	// in the same column in both. The volume's labels are wider than the
+	// price's, and an axis as wide as its labels alone would make the sub
+	// chart's plot narrower than the candles over it.
+	chartAxisWidth = 84
 )
+
+// chartAxisLabel is what a tick of the chart says: its label on one line,
+// and on the right axis in the width the two plots share, ending beside
+// the plot.
+func chartAxisLabel(side chart.Side, t chart.Tick) {
+	label := ui.Text(t.Label).Style(style.NoWrap(true))
+	if side == chart.Right {
+		label.Style(style.Of(style.Width(chartAxisWidth), style.TextAlign(style.End)))
+	}
+}
 
 // The colors of the chart: 涨红跌绿 for the bars, a color each for the
 // moving averages, and the lines of the crosshair.
@@ -279,6 +295,7 @@ func klinePriceChart(read func() KlineSeries, zoom func() *chartZoom, cross *cha
 	var scale []float64
 	var line [][2]float32
 	plot := chart.Plot(chart.Axes{
+		Label: chartAxisLabel,
 		Ticks: func(side chart.Side) []chart.Tick {
 			s := read()
 			start, end := zoomRange(len(s.Points), zoom().span.Get(), zoom().offset.Get())
@@ -342,6 +359,7 @@ func klineSubChart(read func() KlineSeries, zoom func() *chartZoom, cross *chart
 	var scale []float64
 	var line [][2]float32
 	chart.Plot(chart.Axes{
+		Label: chartAxisLabel,
 		Ticks: func(side chart.Side) []chart.Tick {
 			if side != chart.Right && side != chart.Bottom {
 				return nil

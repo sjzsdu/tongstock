@@ -50,19 +50,19 @@ func marketTruncate(text string, limit int) string {
 	return string(runes[:limit]) + "…"
 }
 
-// marketIntroLines are what the page says a snapshot is: three sentences,
-// because ready, frozen and scannable are three different things.
+// marketIntroLines are what the page says a snapshot is and who makes it:
+// the sync builds it, so the page is a place to check, not a daily step.
 var marketIntroLines = []string{
-	"快照封存的是当日的数据切面——股票池、当日行情和特征值，不是个股的历史价格。",
-	"「可用（ready）」= 数据覆盖达标，可以跑选股和决策。",
-	"「封存（frozen）」= 数据不可再改，用于复盘；「可扫描」= 既封存又可用，两者同时满足。",
+	"快照是选股和持仓判断的输入：每次同步完日线，系统会自动按最新交易日构建、封存并算好特征，日常不需要来这里。",
+	"「可用（ready）」= 数据覆盖达标，可以跑选股和决策；「封存（frozen）」= 数据不可再改，用于复盘；「可扫描」= 既封存又可用。",
+	"这个页面留给排查：状态不是「可用」时，看「未就绪原因」，通常是某些股票缺当日日线。",
 }
 
 // marketHelpLines are what the help dialog says each button does and needs.
 var marketHelpLines = []string{
-	"构建：按所填日期（留空用库内最新日线）生成新快照，写入当日股票池和覆盖率。",
+	"构建：仅在补算历史某天或排查后重试时用；按所填日期（留空用库内最新日线）生成新快照。",
 	"封存：把快照锁住，此后不可再改，只能用于复盘；只有「可用」且未封存的快照能封存。",
-	"构建特征：在快照上算特征值；只有「已封存且可用」的快照能构建特征。",
+	"构建特征：在快照上算特征值；只有「已封存且可用」的快照能构建。同步生成的快照已自动完成。",
 }
 
 // marketPageData turns the snapshots into the page's table.
@@ -92,7 +92,7 @@ func marketPageData(rows []MarketSnapshotRow) PageData {
 		}))
 	}
 	if len(rows) == 0 {
-		p.Note = "还没有市场快照。填日期（留空用最新日线）后点「构建新快照并封存」。"
+		p.Note = "还没有市场快照——同步日线后会自动生成；也可以填日期手动构建。"
 	}
 	return p
 }
@@ -313,7 +313,7 @@ func MarketPage(svc MarketService) shell.Page {
 					ui.Loading(func() {
 						LoadingRows(3)
 					}, func() {
-						SectionCard("构建 / 封存 / 特征", "留空日期时用库内最新日线；封存与构建特征都有前置条件，不满足时按钮会变灰并说明原因。", func() {
+						SectionCard("手动构建 / 封存 / 特征", "同步日线后这些步骤会自动完成；下面的按钮只用于补算历史日期或排查后重试。", func() {
 							ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8), style.Wrap(true), style.Align(style.Center))).Children(func() {
 								ui.TextInput(date).Placeholder("2026-12-18").Label("日期")
 								ui.TextInput(snapID).Placeholder("快照 ID").Label("快照 ID")

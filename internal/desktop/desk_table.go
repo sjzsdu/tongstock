@@ -120,6 +120,11 @@ var listColumnSpecs = map[string]listColumnSpec{
 	"block":       {width: 128},
 	"type":        {width: 80},
 	"count":       {width: 96},
+	"liu":         {width: 120},
+	"total":       {width: 120},
+	"avg":         {width: 96},
+	"ud":          {width: 96},
+	"leader":      {width: 160, long: true},
 	// example shares room the other columns leave (width 0 is a flex
 	// column in mygo's table), so the block table fills its card and the
 	// sample codes are no longer squeezed into a narrow, folded cell.
@@ -166,6 +171,9 @@ var columnSortKinds = map[string]SortKind{
 	"filters":   SortNumber,
 	"version":   SortNumber,
 	"count":     SortNumber,
+	"liu":       SortNumber,
+	"total":     SortNumber,
+	"avg":       SortNumber,
 	"price":     SortNumber,
 	"change":    SortNumber,
 	"amount":    SortNumber,

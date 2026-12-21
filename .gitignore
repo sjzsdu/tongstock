@@ -40,3 +40,4 @@ sessions
 # Local runtime state (manual exports, scratch data)
 /state/
 docs/acceptance-4th-2026-11-11
+internal/desktop/.DS_Store

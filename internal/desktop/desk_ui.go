@@ -275,9 +275,15 @@ func ConfirmDialog(open *ui.Signal[bool], title, detail string, confirm func()) 
 // panel is one look for all of them, so an add on one page reads as an
 // add on the next.
 func FormDialog(open *ui.Signal[bool], title, hint string, body, foot func()) {
+	formDialog(open, title, hint, 560, body, foot)
+}
+
+// formDialog is FormDialog with the width of its panel chosen by the caller:
+// a form whose rows carry several controls side by side takes more room.
+func formDialog(open *ui.Signal[bool], title, hint string, width float32, body, foot func()) {
 	ui.Dialog(open, func(panel ui.Element) {
 		panel.Style(style.Of(
-			style.Width(560),
+			style.Width(width),
 			style.MaxWidth(style.Fill),
 			style.Background(shell.Surface),
 			style.BorderColor(shell.Border),

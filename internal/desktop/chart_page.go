@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,10 @@ import (
 // the keys. Without it the chart looks like a picture, and the ways of
 // reading it are nowhere to be seen.
 const chartHintText = "滚轮缩放 · 拖动平移 · 悬停查看十字光标 · ←/→ 移动 · Esc 取消 · 按钮回到最新"
+
+// chartHelpIcon is a question mark in a circle: the tip of the mouse and
+// the keys shows as its tooltip, which takes no line of the toolbar.
+var chartHelpIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.4 2.4 0 1 1 3.4 2.2c-.7.4-1 1-1 1.8"/><circle cx="12" cy="17" r="0.9" fill="#ffffff" stroke="none"/></svg>`))
 
 // ChartService is what the K-line page reads.
 type ChartService interface {
@@ -64,12 +69,15 @@ func resetChartState() {
 	chartZooms.Unlock()
 }
 
-// ChartPage mounts the K-line page of a stock in the shell: the code, the
-// periods, the chart with its sub chart, and the button that opens the
-// chart in a window of its own (desktop-shell spec §3).
+// ChartPage mounts the K-line page of a stock in the shell: the search
+// box, the chart with its sub chart, and the button that opens the chart
+// in a window of its own (desktop-shell spec §3), with the stocks viewed
+// lately under it.
 //
-// The page of a route without a code asks for one: the K-line page is
-// reached through the sidebar and through the detail page of a stock.
+// The search takes a code or a name: the local securities master and the
+// watchlist name the stock, as they do for the sidebar's box. The page of
+// a route without a code asks for one: the K-line page is reached through
+// the sidebar and through the detail page of a stock.
 func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)) shell.Page {
 	return func(code string) {
 		code = strings.TrimSpace(code)
@@ -78,6 +86,11 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 		}
 		input := ui.NewSignal("")
 		hint := ui.NewSignal("")
+		// candidates are the stocks a name answers with, when there are
+		// several: a slice, so no plain signal compares it.
+		candidates := ui.NewSignalFunc([]StockSuggestion(nil), func(a, b []StockSuggestion) bool {
+			return slices.Equal(a, b)
+		})
 		period := chartPeriodSignal
 		// zoom reads the window of bars of the period in a binding, so
 		// that a change of period moves what it reads; zoomNow reads it
@@ -89,13 +102,37 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 			parts := strings.SplitN(key, "|", 2)
 			return klineSeriesFor(ctx, svc, parts[0], parts[1])
 		})
+		// resolve is the search of the page: the read models the sidebar's
+		// box reads, so that a code and a name are both understood.
+		resolve := searchStocks{}
+		if pages, ok := svc.(PageService); ok {
+			resolve.pages = pages
+		}
+		if stocks, ok := svc.(stockMasterSearcher); ok {
+			resolve.stocks = stocks
+		}
 		goTo := func(target string) {
 			target = strings.TrimSpace(target)
+			hint.Set("")
+			candidates.Set(nil)
 			if target == "" {
-				hint.Set("请输入股票代码")
+				hint.Set("请输入股票代码或简称")
 				return
 			}
-			hint.Set("")
+			if !isStockCode(target) {
+				matches, err := resolve.stockSuggestions(context.Background(), target)
+				switch {
+				case err != nil || len(matches) == 0:
+					hint.Set("未找到匹配的股票：" + target)
+					return
+				case len(matches) > 1:
+					// Several stocks answer the name: the page offers
+					// them rather than guessing one.
+					candidates.Set(matches)
+					return
+				}
+				target = strings.TrimSpace(matches[0].Code)
+			}
 			if navigate != nil {
 				navigate(shell.ChartPath(target))
 			}
@@ -111,18 +148,19 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			PageHeader("K 线与指标", func() string {
 				if code == "" {
-					return "输入一个六位代码查看 K 线"
+					return "输入代码或简称查看 K 线"
 				}
 				return "代码 " + code
 			})
 			OfflineBanner(svc)
 			ui.Row().Style(style.Of(
 				style.Width(style.Fill),
-				style.Gap(8),
+				style.Gap(shell.Space8),
 				style.Align(style.Center),
 			)).Children(func() {
-				ui.TextInput(input).Placeholder("股票代码").OnSubmit(func() { goTo(input.Peek()) }).Label("K线代码")
-				ui.PrimaryButton("查询").OnClick(func() { goTo(input.Peek()) })
+				ui.TextInput(input).Placeholder("股票代码或简称，如 600519 / 贵州茅台").
+					OnSubmit(func() { goTo(input.Peek()) }).Label("K线代码")
+				ui.PrimaryButton("查看 K 线").OnClick(func() { goTo(input.Peek()) })
 				ui.Spacer()
 				if opener != nil && code != "" {
 					ui.Button("在独立窗口打开").OnClick(func() { opener.OpenChart(code) })
@@ -134,46 +172,156 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 			ui.Show(func() bool { return hint.Get() != "" }, func() {
 				ui.Text(func() string { return hint.Get() }).Style(shellMutedText)
 			})
+			// A name that several stocks answer is a choice of the page:
+			// a card each, which opens its K-line page.
+			ui.Show(func() bool { return len(candidates.Get()) > 0 }, func() {
+				ui.Row().Style(style.Of(
+					style.Width(style.Fill),
+					style.Gap(shell.Space8),
+					style.Align(style.Center),
+					style.Wrap(true),
+				)).Children(func() {
+					ui.Text("选择个股").Style(shellMutedText)
+					for _, match := range candidates.Get() {
+						suggestion := match
+						label := suggestion.Code
+						if suggestion.Name != "" {
+							label = suggestion.Code + " " + suggestion.Name
+						}
+						ui.Button(label).OnClick(func() {
+							if navigate != nil {
+								navigate(shell.ChartPath(suggestion.Code))
+							}
+						})
+					}
+				})
+			})
 			if code == "" {
 				// The empty state is a way out as well: the user who has
 				// no code to type can go to the watchlist or to today's
 				// decisions and pick one there.
-				EmptyState("输入代码查看 K 线", "在上面的输入框里填一个六位代码，图表会画出它的 K 线与指标。", func() {
-					ui.Row().Style(style.Of(
-						style.Width(style.Fill),
-						style.Gap(8),
-						style.Align(style.Center),
-					)).Children(func() {
-						ui.Button("去自选股").OnClick(func() { goRoute(shell.RouteWatchlist) })
-						ui.Button("回到今日决策").OnClick(func() { goRoute(shell.RouteToday) })
+				ui.Column().Style(style.Of(
+					style.Grow(1),
+					style.MinHeight(0),
+					style.Justify(style.Center),
+				)).Children(func() {
+					EmptyState("输入代码或简称查看 K 线", "在上面的搜索框里填一个代码或简称，图表会画出它的 K 线与指标；也可以从下面的最近查看进入。", func() {
+						ui.Row().Style(style.Of(
+							style.Width(style.Fill),
+							style.Gap(shell.Space8),
+							style.Align(style.Center),
+							style.Justify(style.Center),
+						)).Children(func() {
+							ui.Button("去自选股").OnClick(func() { goRoute(shell.RouteWatchlist) })
+							ui.Button("回到今日决策").OnClick(func() { goRoute(shell.RouteToday) })
+						})
 					})
 				})
-				return
-			}
-			// The card and the chart in it share what the page has left:
-			// the chart is as tall as the window leaves it, so that the
-			// sub chart under it stays in view rather than below the edge.
-			ui.Column().Style(style.Of(shellCardStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
-				klineToolbar(zoom)
-				ui.Errored(func(err error, reset func()) {
-					ErrorState(err, reset)
-					// The bars the last read gave stay drawn: only the
-					// read failed, so the chart draws them with Peek.
-					klineFactsBar(bars.Peek, period)
-					klineSummaryRow(bars.Peek, zoom)
-					klineChart(func() KlineSeries { return bars.Peek() }, zoomNow, 0, true)
-				}, func() {
-					ui.Loading(func() {
-						LoadingRows(3)
+			} else {
+				// The card and the chart in it share what the page has left:
+				// the chart is as tall as the window leaves it, so that the
+				// sub chart under it stays in view rather than below the edge.
+				ui.Column().Style(style.Of(shellCardStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
+					klineToolbar(zoom)
+					ui.Errored(func(err error, reset func()) {
+						ErrorState(err, reset)
+						// The bars the last read gave stay drawn: only the
+						// read failed, so the chart draws them with Peek.
+						klineSummaryRow(bars.Peek, zoom)
+						klineChart(func() KlineSeries { return bars.Peek() }, zoomNow, 0, true)
 					}, func() {
-						klineFactsBar(bars.Get, period)
-						klineSummaryRow(bars.Get, zoom)
-						klineSeriesChart(bars, zoomNow, 0, true)
+						ui.Loading(func() {
+							LoadingRows(3)
+						}, func() {
+							klineSummaryRow(bars.Get, zoom)
+							klineSeriesChart(bars, zoomNow, 0, true)
+						})
 					})
 				})
-			})
+			}
+			chartRecentRow(navigate)
 		})
 	}
+}
+
+// chartRecentMax is how many of the stocks viewed lately the K-line page
+// offers: enough to go back to a few, few enough to stay a row.
+const chartRecentMax = 8
+
+// chartRecentCodes returns the codes of the stocks the user viewed on a
+// K-line page lately, newest first, each once.
+func chartRecentCodes() []string {
+	seen := map[string]bool{}
+	codes := make([]string, 0, chartRecentMax)
+	for _, visit := range recentVisits() {
+		if visit.Route != shell.RouteChartOf {
+			continue
+		}
+		code := strings.TrimSpace(visit.Code)
+		if code == "" || seen[code] {
+			continue
+		}
+		seen[code] = true
+		codes = append(codes, code)
+		if len(codes) == chartRecentMax {
+			break
+		}
+	}
+	return codes
+}
+
+// chartRecentRow is the row of the stocks viewed lately: a card each,
+// which opens its K-line page. It says nothing when there is none.
+func chartRecentRow(navigate func(string)) {
+	codes := chartRecentCodes()
+	if len(codes) == 0 {
+		return
+	}
+	ui.Column().Style(style.Of(
+		style.Width(style.Fill),
+		style.Gap(shell.Space8),
+	)).Children(func() {
+		ui.Text("最近查看").Style(style.Of(
+			style.FontSize(shell.FontSizeSection),
+			style.FontWeight(style.Bold),
+			style.TextColor(shell.Text),
+		))
+		ui.Row().Style(style.Of(
+			style.Width(style.Fill),
+			style.Gap(shell.Space8),
+			style.Align(style.Center),
+			style.Wrap(true),
+		)).Children(func() {
+			for _, code := range codes {
+				stock := code
+				ui.Column().Style(style.Of(
+					style.Width(150),
+					style.Background(shell.Surface),
+					style.BorderColor(shell.Border),
+					style.BorderWidth(1),
+					style.Radius(shell.Radius10),
+					style.Padding(shell.Space12),
+					style.Gap(2),
+					style.Cursor(style.CursorPointer),
+				)).OnClick(func() {
+					if navigate != nil {
+						navigate(shell.ChartPath(stock))
+					}
+				}).Children(func() {
+					ui.Text(stock).Style(style.Of(
+						style.FontSize(shell.FontSizeBody),
+						style.FontWeight(style.Bold),
+						style.TextColor(shell.Text),
+						style.Font(monoFont),
+					))
+					ui.Text("查看 K 线").Style(style.Of(
+						style.FontSize(shell.FontSizeMuted),
+						style.TextColor(shell.TextMuted),
+					))
+				})
+			}
+		})
+	})
 }
 
 // chartPeriod is one chip of the period row.
@@ -254,16 +402,6 @@ func chartSubLabel(kind string) string {
 	return kind
 }
 
-// chartSpanLabel is the name of a window of bars.
-func chartSpanLabel(span int) string {
-	for _, item := range spanChoices {
-		if item.value == span {
-			return item.label
-		}
-	}
-	return strconv.Itoa(span) + "根"
-}
-
 // klineToolbar is the row above the chart: one button opening the
 // settings — the period, the sub chart and the window of bars —, the
 // settings it now holds, the button that goes back to the newest bars,
@@ -310,49 +448,34 @@ func klineToolbar(zoom func() *chartZoom) {
 			}
 		})
 		// What the settings now are, to be read without opening them.
+		// The window of bars is not in it: the summary above the chart
+		// says how many of the bars it holds, and that is the number the
+		// user reads.
 		ui.Text(func() string {
-			return periodLabel(chartPeriodSignal.Get()) + " · " +
-				chartSubLabel(chartSubSignal.Get()) + " · " +
-				chartSpanLabel(zoom().span.Get())
+			return periodLabel(chartPeriodSignal.Get()) + " · " + chartSubLabel(chartSubSignal.Get())
 		}).Style(shellMutedText).
 			Tooltip(func() string { return chartSubHint(chartSubKind()) })
 		ui.Button("回到最新").OnClick(func() { resetChartZoom(zoom()) })
-		ui.Text("操作提示").Style(shellMutedText).Tooltip(chartHintText)
+		// The tip takes no line of its own: the icon says there is one,
+		// and the tooltip says what the mouse and the keys do.
+		ui.Icon(chartHelpIcon).Style(style.Of(
+			style.FontSize(16),
+			style.TextColor(shell.TextMuted),
+			style.Cursor(style.CursorPointer),
+		)).Label("操作提示").Tooltip(chartHintText)
 	})
 }
 
-// chartFactsText says which data the chart shows: its date, its period,
-// how fresh it is, and that an offline read serves the day period only
-// (「离线仅日 K」).
-func chartFactsText(s KlineSeries, period string) string {
-	text := "数据日期 " + orDash(s.DataDate) +
-		" · " + periodLabel(period) +
-		" · 新鲜度 " + freshnessText(s.Freshness)
-	if s.Offline {
-		text += " · 离线仅日 K"
-	}
-	return text
-}
-
-// klineInfoBar is what the chart says above it: which data it shows, how
-// fresh it is, how much of it the window holds, and that an offline read
-// serves the day period only (「离线仅日 K」). It reads the bars it is
-// given, so that it says them even when the last read failed.
-func klineInfoBar(read func() KlineSeries, zoom func() *chartZoom, period *ui.Signal[string]) {
+// klineInfoBar is what the chart of the window says above it: how many of
+// the bars its window holds, which the toolbar does not say. It reads the
+// bars it is given, so that it says them even when the last read failed.
+func klineInfoBar(read func() KlineSeries, zoom func() *chartZoom) {
 	ui.Text(func() string {
 		s := read()
 		z := zoom()
 		start, end := zoomRange(len(s.Points), z.span.Get(), z.offset.Get())
-		return chartFactsText(s, period.Get()) +
-			" · 显示 " + strconv.Itoa(end-start) + "/" + strconv.Itoa(len(s.Points)) + " 根"
+		return "显示 " + strconv.Itoa(end-start) + "/" + strconv.Itoa(len(s.Points)) + " 根"
 	}).Style(shellMutedText)
-}
-
-// klineFactsBar is the part of the info bar that is about the data and
-// not about the window: the page says the window in its summary row, so
-// that no number of it is said twice.
-func klineFactsBar(read func() KlineSeries, period *ui.Signal[string]) {
-	ui.Text(func() string { return chartFactsText(read(), period.Get()) }).Style(shellMutedText)
 }
 
 // chartSummary is what the summary row above the chart says: the close

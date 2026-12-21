@@ -136,13 +136,13 @@ func chartWindowContent(svc ChartService, code *ui.Signal[string]) {
 			klineToolbar(zoom)
 			ui.Errored(func(err error, reset func()) {
 				ErrorState(err, reset)
-				klineInfoBar(bars.Peek, zoom, period)
+				klineInfoBar(bars.Peek, zoom)
 				klineChart(func() KlineSeries { return bars.Peek() }, zoomNow, 0, true)
 			}, func() {
 				ui.Loading(func() {
 					LoadingRows(3)
 				}, func() {
-					klineInfoBar(bars.Get, zoom, period)
+					klineInfoBar(bars.Get, zoom)
 					klineSeriesChart(bars, zoomNow, 0, true)
 				})
 			})

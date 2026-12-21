@@ -45,20 +45,20 @@ func (f *fakeWatchlist) UpdateWatchlistGroup(code, group string) error {
 	return nil
 }
 
-// fakeBlocks is the board service of the 板块 page: it holds the blocks and
-// the members, and says which of them the page asked for.
+// fakeBlocks is the board service of the 板块 page: it holds the block
+// summaries, the detail and the ownership, and says which block it opened.
 type fakeBlocks struct {
-	blocks  []BlockRow
-	members []BlockMemberRow
-	owned   []BlockMemberRow
-	asked   []string
+	summaries []BlockSummary
+	detail    BlockDetail
+	owned     []BlockMemberRow
+	asked     []string
 }
 
-func (f *fakeBlocks) Blocks(string) ([]BlockRow, error) { return f.blocks, nil }
+func (f *fakeBlocks) BlockSummaries(string) ([]BlockSummary, error) { return f.summaries, nil }
 
-func (f *fakeBlocks) BlockMembers(_ string, query string) ([]BlockMemberRow, error) {
+func (f *fakeBlocks) BlockDetail(_, query string) (BlockDetail, error) {
 	f.asked = append(f.asked, query)
-	return f.members, nil
+	return f.detail, nil
 }
 
 func (f *fakeBlocks) BlocksOfStock(string) ([]BlockMemberRow, error) { return f.owned, nil }
@@ -219,13 +219,16 @@ func TestTheWatchlistPageFiltersByGroupAndSearches(t *testing.T) {
 }
 
 // TestABlockRowOpensItsMembers checks that a click on a block row loads its
-// members, without asking for them first.
+// detail and its members, without asking for them first.
 func TestABlockRowOpensItsMembers(t *testing.T) {
 	svc := &fakeBlocks{
-		blocks:  []BlockRow{{Name: "银行", Type: 2, Count: 1, Example: "600519"}},
-		members: []BlockMemberRow{{Block: "银行", Code: "600519", Name: "贵州茅台"}},
+		summaries: []BlockSummary{{Name: "银行", Count: 1}},
+		detail: BlockDetail{
+			Name: "银行", Count: 1,
+			Members: []BlockMember{{Code: "600519", Name: "贵州茅台"}},
+		},
 	}
-	tt := ui.NewTester(func() { BlocksPage(svc)("") }, 1280, 800)
+	tt := ui.NewTester(func() { BlocksPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
 	if !tt.HasText("银行") {
@@ -250,10 +253,13 @@ func TestABlockRowOpensItsMembers(t *testing.T) {
 // TestTheBlockPageGoesBackToTheBlocks checks the way back.
 func TestTheBlockPageGoesBackToTheBlocks(t *testing.T) {
 	svc := &fakeBlocks{
-		blocks:  []BlockRow{{Name: "银行", Type: 2, Count: 1, Example: "600519"}},
-		members: []BlockMemberRow{{Block: "银行", Code: "600519", Name: "贵州茅台"}},
+		summaries: []BlockSummary{{Name: "银行", Count: 1}},
+		detail: BlockDetail{
+			Name: "银行", Count: 1,
+			Members: []BlockMember{{Code: "600519", Name: "贵州茅台"}},
+		},
 	}
-	tt := ui.NewTester(func() { BlocksPage(svc)("") }, 1280, 800)
+	tt := ui.NewTester(func() { BlocksPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
 	if err := tt.Click("银行"); err != nil {
@@ -269,22 +275,24 @@ func TestTheBlockPageGoesBackToTheBlocks(t *testing.T) {
 	}
 }
 
-// TestTheBlockInputsShowTheirLabels checks that both query fields carry a
+// TestTheBlockInputsShowTheirLabels checks that the search fields carry a
 // visible label and a hint. mygo's Label is for assistive technology only,
-// so a field that calls Label alone shows as an unlabelled box on screen.
+// so a field that calls Label alone looks unlabelled on screen.
 func TestTheBlockInputsShowTheirLabels(t *testing.T) {
-	svc := &fakeBlocks{blocks: []BlockRow{{Name: "银行", Type: 2, Count: 1, Example: "600519"}}}
-	tt := ui.NewTester(func() { BlocksPage(svc)("") }, 1280, 800)
+	svc := &fakeBlocks{summaries: []BlockSummary{{Name: "银行", Count: 1}}}
+	tt := ui.NewTester(func() { BlocksPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
-	for _, label := range []string{"板块名称", "股票代码"} {
-		if !tt.HasExactText(label) {
-			t.Errorf("the field label %q is not visible; texts %q", label, tt.Texts())
-		}
+	if !tt.HasExactText("搜索板块") {
+		t.Errorf("the block search label is not visible; texts %q", tt.Texts())
 	}
-	// A placeholder is drawn by the text editor itself, not as a text node,
-	// so it does not appear in Texts: the visible label above is what the
-	// user reads, and blockField sets the placeholder alongside it.
+	if err := tt.Click("查股票归属"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasExactText("股票代码") {
+		t.Errorf("the code lookup label is not visible; texts %q", tt.Texts())
+	}
 }
 
 // TestTheBlockTableHasNoBareTypeCode checks that the block table does not
@@ -292,12 +300,12 @@ func TestTheBlockInputsShowTheirLabels(t *testing.T) {
 // block files and the file tab already names the category, so a 类型 column
 // would only show a confusing "2".
 func TestTheBlockTableHasNoBareTypeCode(t *testing.T) {
-	for _, col := range blockColumns {
+	for _, col := range blockListColumns {
 		if col.Key == "type" {
-			t.Fatalf("the block table still shows the bare type column: %v", blockColumns)
+			t.Fatalf("the block table still shows the bare type column: %v", blockListColumns)
 		}
 	}
-	rows := blockPageRows([]BlockRow{{Name: "银行", Type: 2, Count: 3, Example: "600519, 000001"}})
+	rows := blockSummaryRows([]BlockSummary{{Name: "银行", Count: 3}}, "")
 	if len(rows) != 1 {
 		t.Fatalf("rows = %d, want 1", len(rows))
 	}
@@ -306,25 +314,12 @@ func TestTheBlockTableHasNoBareTypeCode(t *testing.T) {
 	}
 }
 
-// TestTheExampleColumnFillsTheCard checks that example is a flex column with
-// a hover tip: it takes the width the other columns leave, so sample codes
-// are not folded into a narrow cell, and a narrow window still shows them all
-// on hover.
-func TestTheExampleColumnFillsTheCard(t *testing.T) {
-	spec := listColumnSpecOf("example")
-	if spec.width != 0 {
-		t.Errorf("example width = %d, want 0 (flex)", spec.width)
-	}
+// TestTheLeaderColumnKeepsTheLongValueOnHover checks that the leader column
+// is a long column: the whole value shows on hover when the window narrows.
+func TestTheLeaderColumnKeepsTheLongValueOnHover(t *testing.T) {
+	spec := listColumnSpecOf("leader")
 	if !spec.long {
-		t.Error("example is not a long column; the whole value will not show on hover")
-	}
-
-	col := deskTableColumns(blockColumns)[len(blockColumns)-1]
-	if col.Width != 0 {
-		t.Errorf("the example column width = %v, want 0 (flex)", col.Width)
-	}
-	if col.MinWidth <= 0 {
-		t.Errorf("the example column has no minimum width: %v", col.MinWidth)
+		t.Error("leader is not a long column; the whole value will not show on hover")
 	}
 }
 
@@ -624,17 +619,17 @@ func TestTheTopicsPageScrollsAtNarrowHeight(t *testing.T) {
 // TestTheBlockMembersScrollAtNarrowHeight checks that the component list of
 // a block is reachable in a short window, with the header fixed.
 func TestTheBlockMembersScrollAtNarrowHeight(t *testing.T) {
-	members := make([]BlockMemberRow, 0, 40)
+	members := make([]BlockMember, 0, 40)
 	for i := 1; i <= 40; i++ {
-		members = append(members, BlockMemberRow{
-			Block: "银行", Code: fmt.Sprintf("%06d", 600000+i), Name: fmt.Sprintf("银行股%d", i),
+		members = append(members, BlockMember{
+			Code: fmt.Sprintf("%06d", 600000+i), Name: fmt.Sprintf("银行股%d", i),
 		})
 	}
 	svc := &fakeBlocks{
-		blocks:  []BlockRow{{Name: "银行", Type: 2, Count: 40, Example: "600001"}},
-		members: members,
+		summaries: []BlockSummary{{Name: "银行", Count: 40}},
+		detail:    BlockDetail{Name: "银行", Count: 40, Members: members},
 	}
-	tt := ui.NewTester(func() { BlocksPage(svc)("") }, 960, 640)
+	tt := ui.NewTester(func() { BlocksPage(svc, nil)("") }, 960, 640)
 	settle(tt)
 	if err := tt.Click("银行"); err != nil {
 		t.Fatal(err)

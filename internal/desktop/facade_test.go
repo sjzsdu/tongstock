@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/sjzsdu/tongstock/internal/adapter/marketsnapshotrepo"
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
 	"github.com/sjzsdu/tongstock/internal/core"
 	"github.com/sjzsdu/tongstock/internal/dblock"
@@ -206,4 +208,81 @@ func TestSyncControllerCancelAndLockRelease(t *testing.T) {
 		t.Fatalf("sync lock not released: %v", err)
 	}
 	lock.Release()
+}
+
+// seedSnapshotUniverse seeds what a snapshot needs: two securities and their
+// daily bars at 2026-12-18, so the universe is covered 100%.
+func seedSnapshotUniverse(t *testing.T, s *storage.Storage) {
+	t.Helper()
+	db := s.DB()
+	if _, err := db.Exec(`INSERT INTO stockinfo(code,name,exchange,ipo_date_txt) VALUES
+		('000001','平安银行','SZ','2020-01-01'),
+		('600519','贵州茅台','SH','2020-01-01')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO kline(code,ktype,date,open,high,low,close,volume,amount) VALUES
+		('000001',9,'20261217',11,12,10,11.5,1000,11000),
+		('000001',9,'20261218',11.5,13,11,12.3,1200,14000),
+		('600519',9,'20261217',100,110,99,105,1000,11000),
+		('600519',9,'20261218',105,115,104,110,1200,14000)`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSyncEnsuresAFrozenSnapshotWithFeatures checks what a finished daily
+// sync leaves behind: a frozen, ready snapshot of the latest bar with its
+// feature values — without anyone opening 市场快照. A second run reuses it.
+func TestSyncEnsuresAFrozenSnapshotWithFeatures(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Database.Driver = "sqlite3"
+	cfg.Database.DSN = filepath.Join(t.TempDir(), "sync-snapshot.db")
+	store, err := storage.New(storage.Config{Driver: cfg.Database.Driver, DSN: cfg.Database.DSN})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	seedSnapshotUniverse(t, store)
+
+	controller := &SyncController{store: store}
+	summary, err := controller.ensureSnapshot()
+	if err != nil {
+		t.Fatalf("ensureSnapshot: %v (%s)", err, summary)
+	}
+
+	repo, err := marketsnapshotrepo.New(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := repo.ListMarketSnapshots("2026-12-18", "2026-12-18", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("the sync left %d snapshots for 2026-12-18, want one", len(items))
+	}
+	if !items[0].IsReady() {
+		t.Fatalf("the snapshot is not frozen+ready: %+v", items[0])
+	}
+	features, err := repo.ListFeatureSnapshots(items[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(features) != 1 {
+		t.Fatalf("the sync left %d feature snapshots, want one", len(features))
+	}
+
+	// A second sync of the same day must reuse the frozen snapshot instead of
+	// rebuilding it, and must not duplicate the features.
+	again, err := controller.ensureSnapshot()
+	if err != nil {
+		t.Fatalf("second ensureSnapshot: %v", err)
+	}
+	if !strings.Contains(again, "无需重建") {
+		t.Fatalf("the second run reads %q, want it to reuse the frozen snapshot", again)
+	}
+	items, _ = repo.ListMarketSnapshots("2026-12-18", "2026-12-18", "")
+	features, _ = repo.ListFeatureSnapshots(items[0].ID)
+	if len(items) != 1 || len(features) != 1 {
+		t.Fatalf("the second run duplicated data: %d snapshots, %d feature snapshots", len(items), len(features))
+	}
 }

@@ -405,7 +405,7 @@ func todayWorkLog(today *ui.Async[*dashboard.Today]) {
 func todaySyncCard(codes, progress *ui.Signal[string], running *ui.Signal[bool], sync SyncService, startSync, startAll func()) {
 	ui.Column().Style(shellCardStyle).Children(func() {
 		ui.Text("同步数据").Style(shellSectionTitle)
-		ui.Text("首次使用请点「一键初始化」：证券主数据 → 全市场日线 → 今日快照。").Style(shellMutedText)
+		ui.Text("同步日线后会自动更新今日快照；首次使用请点「一键初始化」：证券主数据 → 全市场日线 → 今日快照。").Style(shellMutedText)
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
 			ui.TextInput(codes).Placeholder("000001,600519").Label("同步代码输入")
 			ui.PrimaryButton("同步数据").Disabled(func() bool { return running.Get() }).OnClick(startSync)

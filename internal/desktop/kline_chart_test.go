@@ -94,20 +94,24 @@ func plotPoint(t *testing.T, tt *ui.Tester) ui.Point {
 }
 
 // The bars the chart draws are the bars the read gave: the chart says
-// which of them the window holds and what they are.
+// which of them the window holds and what they are, and says each of them
+// once — no date or freshness line above it.
 func TestTheChartPageSaysWhatItsBarsAre(t *testing.T) {
 	bars := chartBars(300)
 	tt := newChartPage(t, &chartStock{series: bars}, "600519")
 
 	for _, want := range []string{
-		"数据日期 " + bars.DataDate,
-		"日K",
-		"新鲜度 新鲜",
+		"日K · 成交量",
 		"显示 120/300 根",
 		"副图",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("K 线页没有显示 %q；texts %q", want, tt.Texts())
+		}
+	}
+	for _, unwanted := range []string{"数据日期 " + bars.DataDate, "新鲜度 新鲜"} {
+		if tt.HasText(unwanted) {
+			t.Errorf("K 线页重复显示了 %q；texts %q", unwanted, tt.Texts())
 		}
 	}
 	if tt.HasText("读取 K 线失败") {
@@ -179,6 +183,25 @@ func TestTheChartZoomStopsAtItsMinimumAndAtAllItsBars(t *testing.T) {
 	}
 	if !tt.HasText("显示 300/300 根") {
 		t.Errorf("全部根数没有说出来；texts %q", tt.Texts())
+	}
+}
+
+// The candles and the sub chart under them stand in the same columns: the
+// right axis of each keeps the same width, so that a bar is right above
+// its volume rather than shifted by the wider labels of the one below.
+func TestTheChartAndItsSubChartShareTheirColumns(t *testing.T) {
+	tt := newChartPage(t, &chartStock{series: chartBars(60)}, "600519")
+
+	price, ok := tt.Find("K线图")
+	if !ok {
+		t.Fatal("K 线页没有画出主图")
+	}
+	sub, ok := tt.Find("副图")
+	if !ok {
+		t.Fatal("K 线页没有画出副图")
+	}
+	if math.Abs(float64(price.X-sub.X)) > 0.5 || math.Abs(float64(price.W-sub.W)) > 0.5 {
+		t.Errorf("主图绘图区 %v 与副图 %v 没有对齐", price, sub)
 	}
 }
 
@@ -266,10 +289,10 @@ func TestTheChartCrosshairFollowsThePointerAndTheKeys(t *testing.T) {
 func TestTheChartSwitchesItsSubChart(t *testing.T) {
 	tt := newChartPage(t, &chartStock{series: chartBars(60)}, "600519")
 
-	if !tt.HasText("日K · 成交量 · 120根") {
+	if !tt.HasText("日K · 成交量") {
 		t.Fatalf("工具栏没有说现在的设置；texts %q", tt.Texts())
 	}
-	if err := tt.Hover("日K · 成交量 · 120根"); err != nil {
+	if err := tt.Hover("日K · 成交量"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(2 * time.Second)
@@ -283,7 +306,7 @@ func TestTheChartSwitchesItsSubChart(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if !tt.HasText("日K · MACD · 120根") {
+	if !tt.HasText("日K · MACD") {
 		t.Errorf("切到 MACD 后工具栏没有说；texts %q", tt.Texts())
 	}
 	openChartSettings(t, tt)
@@ -291,7 +314,7 @@ func TestTheChartSwitchesItsSubChart(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if !tt.HasText("日K · KDJ · 120根") {
+	if !tt.HasText("日K · KDJ") {
 		t.Errorf("切到 KDJ 后工具栏没有说；texts %q", tt.Texts())
 	}
 }
@@ -319,7 +342,7 @@ func TestTheChartKeepsItsBarsWhenAnotherPeriodCannotBeRead(t *testing.T) {
 	if !tt.HasText("重试") {
 		t.Errorf("失败没有给出重试；texts %q", tt.Texts())
 	}
-	if !tt.HasText("数据日期 " + bars.DataDate) {
+	if !tt.HasText("显示 60/60 根") {
 		t.Errorf("读取失败清掉了已画的 K 线；texts %q", tt.Texts())
 	}
 }
@@ -336,7 +359,7 @@ func TestTheChartWindowSharesThePageItsToolbarAndItsBars(t *testing.T) {
 	wt := ui.NewTester(func() { chartWindowContent(stock, code) }, 960, 700)
 	settle(wt)
 
-	for _, want := range []string{"图表设置", "日K · 成交量 · 109根", "回到最新", "显示 109/300 根"} {
+	for _, want := range []string{"图表设置", "日K · 成交量", "回到最新", "显示 109/300 根"} {
 		if !wt.HasText(want) {
 			t.Errorf("独立窗口没有显示 %q；texts %q", want, wt.Texts())
 		}

@@ -22,7 +22,7 @@ func TestTheWritablePagesAreTheOnesTheRoutesShow(t *testing.T) {
 
 	sh.Navigate(shell.RoutePools)
 	settle(tt)
-	if !tt.HasText("新建 / 编辑股票池") {
+	if !tt.HasText("新建股票池") {
 		t.Errorf("the pools route does not show the writable page; texts %q", tt.Texts())
 	}
 }

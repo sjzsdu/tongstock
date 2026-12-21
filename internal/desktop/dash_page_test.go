@@ -106,9 +106,9 @@ func (f *fakeExtra) BuildFeatures(context.Context, string) (ActionResult, error)
 	return ActionResult{}, nil
 }
 
-func (f *fakeExtra) Blocks(string) ([]BlockRow, error) { return nil, nil }
-func (f *fakeExtra) BlockMembers(string, string) ([]BlockMemberRow, error) {
-	return nil, nil
+func (f *fakeExtra) BlockSummaries(string) ([]BlockSummary, error) { return nil, nil }
+func (f *fakeExtra) BlockDetail(string, string) (BlockDetail, error) {
+	return BlockDetail{}, nil
 }
 func (f *fakeExtra) BlocksOfStock(string) ([]BlockMemberRow, error) { return nil, nil }
 
