@@ -165,8 +165,8 @@ func PoolPage(svc PoolFormService) shell.Page {
 		}
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
+			followData(refresh)
 			PageHeader("股票池", nil, func() {
-				ui.Button("刷新").Disabled(func() bool { return busy.Get() }).OnClick(refresh)
 				ui.PrimaryButton("新建股票池").
 					Disabled(func() bool { return busy.Get() }).
 					OnClick(openNew)

@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -79,8 +80,9 @@ func newCountingStockExtra(offline bool) *countingStockExtra {
 			{Time: "09:25:00", Price: 1440, Match: 100, Unmatched: 20, Side: "卖"},
 		},
 		blocks: []BlockMemberRow{
-			{Block: "白酒", Code: "600519", Name: "贵州茅台"},
-			{Block: "沪股通", Code: "600519", Name: "贵州茅台"},
+			{Block: "白酒", Code: "600519", Name: "贵州茅台", File: "block_gn.dat"},
+			{Block: "沪股通", Code: "600519", Name: "贵州茅台", File: "block_fg.dat"},
+			{Block: "上证50", Code: "600519", Name: "贵州茅台", File: "block_zs.dat"},
 		},
 	}
 }
@@ -203,9 +205,9 @@ func TestTheStockDetailTabsShowEachFunction(t *testing.T) {
 		{"除权除息", []string{"2026-06-20", "分红", "最近除权日", "4.0000 元/股"}},
 		{"F10 公司", []string{"点一个栏目查看公司资料。", "公司概况", "搜索栏目"}},
 		{"资讯", []string{"龙头公告", "名称命中", "强关联摘要", "仅强关联", "打开原文"}},
-		{"技术指标", []string{"1452.00", "MACD金叉", "参数来源：", "日K"}},
-		{"集合竞价", []string{"09:25:00", "1440.000", "开盘参考价", "偏买"}},
-		{"板块归属", []string{"白酒", "沪股通", "600519"}},
+		{"技术指标", []string{"1452.00", "MACD金叉", "参数来源：", "日K", "趋势", "动能", "均线交织", "近期信号"}},
+		{"集合竞价", []string{"09:25:00", "1440.000", "竞价成交价", "高开", "卖方占优", "竞价轨迹"}},
+		{"板块归属", []string{"白酒", "沪股通", "600519", "概念板块", "行业板块", "指数板块", "共 3 个板块"}},
 	}
 	for _, c := range cases {
 		if err := tt.Click(c.tab); err != nil {
@@ -252,6 +254,57 @@ func TestTheF10PanelShowsATableAsCells(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestTheF10PanelStandsOnOneLineAndScrollsItsBody is the layout of the F10
+// panel: the catalogue and the body of a block stand side by side with
+// their tops on one line, and a block that is longer than the panel
+// scrolls in the body instead of running out of the window.
+func TestTheF10PanelStandsOnOneLineAndScrollsItsBody(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+	if err := tt.Click("F10 公司"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	catalogue, ok := tt.Find("F10 栏目")
+	if !ok {
+		t.Fatal("the panel has no catalogue")
+	}
+	body, ok := tt.Find("公司资料")
+	if !ok {
+		t.Fatal("the panel has no body")
+	}
+	if catalogue.Y != body.Y {
+		t.Errorf("the cards do not stand on one line: the catalogue at %v, the body at %v", catalogue.Y, body.Y)
+	}
+
+	// A block longer than the panel: its last row has to be reachable.
+	var block strings.Builder
+	block.WriteString("【1.最新财报】\n")
+	block.WriteString("┌──────────┬──────┐\n│财务指标   │2026-09-30│\n├──────────┼──────┤\n")
+	for i := 0; i < 60; i++ {
+		block.WriteString(fmt.Sprintf("│指标%d      │ %8.2f│\n", i, float64(i)))
+	}
+	block.WriteString("└──────────┴──────┘\n")
+	stock.contents["公司概况"] = block.String()
+	if err := tt.Click("公司概况"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if _, ok := tt.Find("指标0"); !ok {
+		t.Fatalf("the block is not shown; texts %q", tt.Texts())
+	}
+	for i := 0; i < 40; i++ {
+		if last, ok := tt.Find("指标59"); ok && last.Y > 0 && last.Y < 800 {
+			return
+		}
+		tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 400)
+		settle(tt)
+	}
+	t.Error("the body cannot scroll to the last row of the block")
 }
 
 func TestStockDetailTabsDoNotRefetchWhenSwitching(t *testing.T) {

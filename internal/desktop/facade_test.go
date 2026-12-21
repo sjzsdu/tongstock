@@ -277,12 +277,71 @@ func TestSyncEnsuresAFrozenSnapshotWithFeatures(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second ensureSnapshot: %v", err)
 	}
-	if !strings.Contains(again, "无需重建") {
-		t.Fatalf("the second run reads %q, want it to reuse the frozen snapshot", again)
+	if !strings.Contains(again, "已是最新") {
+		t.Fatalf("the second run reads %q, want it to reuse the prepared data", again)
 	}
 	items, _ = repo.ListMarketSnapshots("2026-12-18", "2026-12-18", "")
 	features, _ = repo.ListFeatureSnapshots(items[0].ID)
 	if len(items) != 1 || len(features) != 1 {
 		t.Fatalf("the second run duplicated data: %d snapshots, %d feature snapshots", len(items), len(features))
+	}
+}
+
+// TestARunPreparesItsOwnSnapshot checks the precondition of 运行选股: the
+// newest bar's snapshot is built, frozen and materialised on demand, and a
+// second run reuses it instead of rebuilding.
+func TestARunPreparesItsOwnSnapshot(t *testing.T) {
+	facade := newCacheOnlyFacade(t, func(s *storage.Storage) { seedSnapshotUniverse(t, s) })
+
+	first, err := facade.prepareRunSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("prepareRunSnapshot: %v", err)
+	}
+	if first == "" {
+		t.Fatal("the run got no snapshot to work on")
+	}
+	repo, err := marketsnapshotrepo.New(facade.engine.Storage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := repo.LoadMarketSnapshot(first, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ms.IsReady() || ms.SnapshotDate != "2026-12-18" {
+		t.Fatalf("the run prepared %+v, want a frozen ready snapshot of 2026-12-18", ms)
+	}
+	if features, err := repo.ListFeatureSnapshots(first); err != nil || len(features) != 1 {
+		t.Fatalf("the run left %d feature snapshots (err=%v), want one", len(features), err)
+	}
+
+	second, err := facade.prepareRunSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("second prepareRunSnapshot: %v", err)
+	}
+	if second != first {
+		t.Fatalf("the second run prepared %q, want the reused %q", second, first)
+	}
+}
+
+// TestARunSaysWhenTheDaysBarsAreIncomplete keeps the failure in data terms:
+// one of two bars missing must read as an incomplete day, not as a snapshot.
+func TestARunSaysWhenTheDaysBarsAreIncomplete(t *testing.T) {
+	facade := newCacheOnlyFacade(t, func(s *storage.Storage) {
+		seedSnapshotUniverse(t, s)
+		if _, err := s.DB().Exec(`DELETE FROM kline WHERE code='600519' AND date='20261218'`); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	_, err := facade.prepareRunSnapshot(context.Background())
+	if err == nil {
+		t.Fatal("the run accepted a day with half its bars")
+	}
+	if !strings.Contains(err.Error(), "1/2") || !strings.Contains(err.Error(), "日线") {
+		t.Fatalf("the error reads %q, want it to name the missing bars", err)
+	}
+	if strings.Contains(err.Error(), "快照") {
+		t.Fatalf("the error exposes the snapshot concept: %q", err)
 	}
 }

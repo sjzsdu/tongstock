@@ -53,7 +53,7 @@ var universeColumns = []PageColumn{
 // the filter does, and where the data comes from.
 const universeQueryTip = "按代码或名称过滤本地证券主数据：输入即搜，回车或「查询」立即生效。" +
 	"交易所在读库时筛选，每个市场都按自己的代码列出。" +
-	"数据只来自本地库，刷新只重读本地库，不联网抓取。"
+	"数据只来自本地库，不联网抓取；本地数据变了，页面会自己重新读取。"
 
 // universeSearchDebounce is how long the input waits before it reads the
 // master again: typing fast reads the master once, not once per key.
@@ -156,11 +156,8 @@ func UniversePage(svc UniverseService, navigate func(string)) shell.Page {
 		rows := func() []PageRow { return data.Get().rows }
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
-			PageHeader("证券主数据", func() string { return meta.Get() }, func() {
-				ui.Button("刷新").
-					Tooltip("重新读取本地证券主数据；只读本地库，不联网抓取。").
-					OnClick(refresh)
-			})
+			followData(refresh)
+			PageHeader("证券主数据", func() string { return meta.Get() })
 			// The body takes the room the window has, and the table
 			// inside it scrolls: a long list is reachable in a short
 			// window, and the page never grows past the window.

@@ -59,6 +59,11 @@ func main() {
 	// it shows are mounted by the issues that migrate them.
 	desktopShell := shell.New(shell.Options{Backend: desktop.NewShellBackend(facade, sync)})
 
+	// The pages follow the shell's data: when a sync ends they read their
+	// rows again on their own, which is what a刷新 button in the head of
+	// every page used to ask for.
+	desktop.FollowShellData(desktopShell)
+
 	// The periodic sync of the watched codes: it only ever starts a sync
 	// on the window's main thread, so it waits for the window to exist
 	// and stops when the app quits.

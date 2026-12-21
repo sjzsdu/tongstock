@@ -58,11 +58,15 @@ func TestTheChartPageShowsTheChartAndOpensItsWindow(t *testing.T) {
 }
 
 func TestTheChartPageWithoutACodeAsksForOne(t *testing.T) {
+	useTempUIState(t)
 	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), ""), 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("输入代码或简称查看 K 线") {
+	if !tt.HasText("还没有查看过个股 K 线") {
 		t.Fatalf("the page does not ask for a code; texts %q", tt.Texts())
+	}
+	if !tt.HasText("K 线与指标") {
+		t.Fatalf("the page does not say what it is; texts %q", tt.Texts())
 	}
 }
 
@@ -145,13 +149,13 @@ func TestTheChartPageSaysWhenANameNamesNoStock(t *testing.T) {
 }
 
 // TestTheChartPageOffersTheStocksViewedLately checks the cards under the
-// page: the stocks whose K-line page was opened lately, newest first, and
-// none that was not.
+// page: the stocks whose K-line page was opened lately, newest first,
+// when each was viewed, and none that was not.
 func TestTheChartPageOffersTheStocksViewedLately(t *testing.T) {
 	useTempUIState(t)
 	saveUIState(UIState{Version: uiStateVersion, Visits: []RecentVisit{
-		{Route: shell.RouteChartOf, Code: "600519"},
-		{Route: shell.RouteChartOf, Code: "600036"},
+		{Route: shell.RouteChartOf, Code: "600519", At: time.Date(2026, 12, 20, 15, 4, 0, 0, time.Local)},
+		{Route: shell.RouteChartOf, Code: "600036", At: time.Date(2026, 12, 19, 9, 32, 0, 0, time.Local)},
 		{Route: shell.RouteStock, Code: "000001"},
 	}})
 
@@ -163,7 +167,7 @@ func TestTheChartPageOffersTheStocksViewedLately(t *testing.T) {
 	if !tt.HasText("最近查看") {
 		t.Fatalf("the page does not offer the stocks viewed lately; texts %q", tt.Texts())
 	}
-	for _, want := range []string{"600519", "600036"} {
+	for _, want := range []string{"600519", "600036", "12-20 15:04", "12-19 09:32"} {
 		if !tt.HasText(want) {
 			t.Errorf("the page does not offer %q; texts %q", want, tt.Texts())
 		}
@@ -196,19 +200,19 @@ func TestChartRecentCodesKeepsTheChartVisits(t *testing.T) {
 	}
 	saveUIState(UIState{Version: uiStateVersion, Visits: visits})
 
-	got := chartRecentCodes()
+	got := chartRecentStocks()
 	if len(got) != chartRecentMax {
-		t.Fatalf("got %d codes, want %d: %v", len(got), chartRecentMax, got)
+		t.Fatalf("got %d stocks, want %d: %v", len(got), chartRecentMax, got)
 	}
-	if got[0] != "600519" || got[1] != "600036" {
-		t.Errorf("the codes are %v, want the newest first", got)
+	if got[0].Code != "600519" || got[1].Code != "600036" {
+		t.Errorf("the stocks are %v, want the newest first", got)
 	}
 	seen := map[string]bool{}
-	for _, code := range got {
-		if seen[code] {
-			t.Errorf("the code %q is offered twice: %v", code, got)
+	for _, stock := range got {
+		if seen[stock.Code] {
+			t.Errorf("the code %q is offered twice: %v", stock.Code, got)
 		}
-		seen[code] = true
+		seen[stock.Code] = true
 	}
 }
 
@@ -368,9 +372,10 @@ func TestTheChartPageShowsTheSummaryAboveTheChart(t *testing.T) {
 }
 
 // TestTheChartPageWithoutACodeOffersTheWayOut checks that the empty
-// state is not a dead end: the user goes to the watchlist or to today's
-// decisions and picks a stock there.
+// state is not a dead end: the user goes to the watchlist and picks a
+// stock there.
 func TestTheChartPageWithoutACodeOffersTheWayOut(t *testing.T) {
+	useTempUIState(t)
 	var routes []string
 	navigate := func(path string) { routes = append(routes, path) }
 
@@ -381,35 +386,9 @@ func TestTheChartPageWithoutACodeOffersTheWayOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if err := tt.Click("回到今日决策"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
 
-	want := []string{shell.RouteWatchlist, shell.RouteToday}
-	if len(routes) != len(want) {
-		t.Fatalf("the page went to %v, want %v", routes, want)
-	}
-	for i, path := range want {
-		if routes[i] != path {
-			t.Errorf("the page went to %q, want %q", routes[i], path)
-		}
-	}
-}
-
-// TestTheChartPageCopiesTheCode checks the button beside the window: it
-// puts the code on the clipboard, to paste it somewhere else.
-func TestTheChartPageCopiesTheCode(t *testing.T) {
-	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), 1280, 800)
-	settle(tt)
-
-	if err := tt.Click("复制代码"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
-
-	if got := tt.Clipboard(); got != "600519" {
-		t.Fatalf("the clipboard = %q, want 600519", got)
+	if len(routes) != 1 || routes[0] != shell.RouteWatchlist {
+		t.Fatalf("the page went to %v, want [%s]", routes, shell.RouteWatchlist)
 	}
 }
 

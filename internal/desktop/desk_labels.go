@@ -41,6 +41,22 @@ var deskActionLabels = map[string]string{
 	"exit":   "退出",
 }
 
+// deskCandidateActions are the actions a candidate of the day may carry:
+// the kernel's own vocabulary of a buy, a watch and an avoid.
+var deskCandidateActions = map[string]string{
+	"buy":   "买入",
+	"watch": "观察",
+	"avoid": "回避",
+}
+
+// deskCandidateTones are the tones those actions are written in: a buy is
+// the one the user acts on, a watch asks for attention, an avoid is out.
+var deskCandidateTones = map[string]string{
+	"buy":   deskToneOK,
+	"watch": deskToneAttention,
+	"avoid": deskToneBlocked,
+}
+
 // deskActionTones are the tones the actions are written in.
 var deskActionTones = map[string]string{
 	"hold":   deskToneOK,
@@ -92,6 +108,30 @@ var deskMethodStatusLabels = map[string]deskStatusLabel{
 	"degraded":  {label: "已退化", tone: deskToneAttention},
 	"retired":   {label: "已退役", tone: deskToneMuted},
 	"rejected":  {label: "已拒绝", tone: deskToneBlocked},
+}
+
+// deskExclusionReasons are the reasons a stock may be left out of the
+// candidates, as the kernel names them.
+var deskExclusionReasons = map[string]string{
+	"insufficient_data":               "数据不足（缺特征）",
+	"historical_features_unavailable": "历史特征不可用",
+	"market_state_unavailable":        "市场状态不可用",
+	"method_not_eligible":             "方法未通过验证门槛",
+	"method_degraded":                 "方法已退化",
+	"method_not_executable":           "方法不可执行",
+	"evidence_insufficient":           "证据不足",
+	"universe_mismatch":               "股票池不匹配",
+	"invalidation_matched":            "命中失效条件",
+	"execution_failed":                "规则执行失败",
+	"method_not_found":                "方法不存在",
+	"factor_pick_unavailable":         "因子名单不可用",
+	"factor_pick_stale":               "因子名单过期",
+}
+
+// deskExclusionReasonLabel is the Chinese name of a reason a stock was
+// left out of the candidates.
+func deskExclusionReasonLabel(code string) string {
+	return deskLabelOf(deskExclusionReasons, code)
 }
 
 // deskSignalLabels are the technical signals a page may show.
@@ -191,6 +231,21 @@ func deskActionLabel(action string) string {
 // deskActionTone is the tone an action is written in.
 func deskActionTone(action string) string {
 	if tone, ok := deskActionTones[deskEnumKey(action)]; ok {
+		return tone
+	}
+	return deskToneMuted
+}
+
+// deskCandidateActionLabel is the Chinese name of the action of a
+// candidate: it is the kernel's buy / watch / avoid, not the vocabulary of
+// a sell-side decision.
+func deskCandidateActionLabel(action string) string {
+	return deskLabelOf(deskCandidateActions, action)
+}
+
+// deskCandidateActionTone is the tone of the action of a candidate.
+func deskCandidateActionTone(action string) string {
+	if tone, ok := deskCandidateTones[deskEnumKey(action)]; ok {
 		return tone
 	}
 	return deskToneMuted

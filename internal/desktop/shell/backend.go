@@ -21,6 +21,11 @@ type Status struct {
 	// DataDate is the date of the latest K-line the kernel has, "" when it
 	// has none.
 	DataDate string
+	// DataTime is when the bars of that date were last written to the
+	// local store — the clock of the write ("15:04"), "" when the store
+	// does not know. Beside the date it says how fresh the data of the
+	// day is, which on a trading day is what the date alone cannot.
+	DataTime string
 	// Freshness is one of FreshnessOK, FreshnessAttention or
 	// FreshnessBlocked.
 	Freshness string

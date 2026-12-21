@@ -50,7 +50,9 @@ func StockDetailPage(svc StockDetailService, navigate func(string), openers ...C
 		data := newStockTabData(extra, sources, detail, bars)
 		actions := newStockHeaderActions(svc, code, navigate, detail, openers...)
 
-		ui.Column().Style(shellPageStyle).Children(func() {
+		// The page takes the window: the tabs below share what is
+		// left of it, and what does not fit in a tab scrolls there.
+		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			PageHeader("个股详情", func() string {
 				d := detail.Peek()
 				if d.Code == "" {

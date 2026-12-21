@@ -390,21 +390,6 @@ func (f *Facade) MarketSnapshots(ctx context.Context, status string) ([]MarketSn
 	return out, nil
 }
 
-// latestFrozenReady returns the newest frozen ready snapshot, the one the
-// decision engines run on.
-func (f *Facade) latestFrozenReady() (string, error) {
-	items, err := f.snapshots.ListMarketSnapshots("", "", "ready")
-	if err != nil {
-		return "", err
-	}
-	for _, item := range items {
-		if item != nil && item.Frozen {
-			return item.ID, nil
-		}
-	}
-	return "", fmt.Errorf("没有 frozen + ready 的市场快照；先构建并冻结快照")
-}
-
 // UniverseRow is one security of the local master.
 type UniverseRow struct {
 	Code      string  `json:"code"`

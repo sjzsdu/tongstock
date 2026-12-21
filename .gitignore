@@ -39,5 +39,10 @@ sessions
 
 # Local runtime state (manual exports, scratch data)
 /state/
+# F10 表格渲染调试脚本（本机 /tmp 数据专用）
+/zzcheck/
+/zzexp/
+internal/desktop/zz_*_test.go
+pkg/tdx/zz_*_test.go
 docs/acceptance-4th-2026-11-11
 internal/desktop/.DS_Store

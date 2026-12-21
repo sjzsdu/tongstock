@@ -263,6 +263,12 @@ func (s *Shell) Refresh() {
 	s.revision.Update(func(n int) int { return n + 1 })
 }
 
+// DataVersion counts the times the chrome has heard that the data may
+// have changed: a sync that ended, a page that wrote something new. A
+// page watches it to read its rows again, which is what a刷新 button in
+// the header of every page used to do by hand.
+func (s *Shell) DataVersion() ui.Reader[int] { return s.revision }
+
 // startRefresh asks the backend for the full refresh, and keeps what it
 // answers for the top bar to show under itself until the next attempt.
 func (s *Shell) startRefresh() {

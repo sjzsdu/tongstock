@@ -42,14 +42,19 @@ func (s *Shell) topBar(c *ui.Context) {
 				}, func() {
 					ui.Row().Style(style.Of(style.Gap(8), style.Align(style.Center))).Children(func() {
 						ui.Text(func() string {
-							return dataDateText(s.statusValue().DataDate, compact())
+							st := s.statusValue()
+							return dataDateText(st.DataDate, st.DataTime, compact())
 						}).Style(mutedStyle)
 						freshnessBadge(func() string { return s.statusValue().Freshness })
 						// When the data was last refreshed, beside the
 						// date it belongs to: recorded by the last
-						// sync, kept across restarts, and absent
-						// until one has run at all.
-						ui.Show(func() bool { return s.statusValue().RefreshedAt != "" }, func() {
+						// sync, kept across restarts. It is not said
+						// when the date already carries the same
+						// clock, so the bar never shows one time twice.
+						ui.Show(func() bool {
+							st := s.statusValue()
+							return st.RefreshedAt != "" && st.RefreshedAt != st.DataTime
+						}, func() {
 							ui.Text(func() string {
 								return "上次刷新 " + s.statusValue().RefreshedAt
 							}).Style(mutedStyle)
@@ -116,16 +121,22 @@ func freshnessColor(freshness func() string) style.Color {
 	}
 }
 
-// dataDateText is the data date the top bar shows. A narrow window drops the
-// label and keeps the value alone, so the bar stays on one line.
-func dataDateText(date string, compact bool) string {
+// dataDateText is the data date the top bar shows, with the time its bars
+// were last written when the store knows it — on a trading day the clock
+// beside the date is what says how fresh the data is. A narrow window
+// drops the label and the time and keeps the date alone, so the bar stays
+// on one line.
+func dataDateText(date, at string, compact bool) string {
 	if date == "" {
 		return "暂无数据日期"
 	}
 	if compact {
 		return date
 	}
-	return "数据日期 " + date
+	if at == "" {
+		return "数据日期 " + date
+	}
+	return "数据日期 " + date + " " + at
 }
 
 // mutedStyle is the style of the top bar's secondary text. It never wraps:

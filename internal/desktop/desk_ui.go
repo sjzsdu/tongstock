@@ -86,9 +86,19 @@ func SectionCardTip(title, tip string, body func()) {
 }
 
 // StatTile is a small tile that shows one number: its label, its value and
-// the tone of the value.
+// the tone of the value. The card style is Fill by default, which would give
+// every tile a line of its own inside a wrapping row. A modest base width
+// plus Grow lets several tiles sit side by side and share the room their
+// line leaves, edge to edge; MaxWidth stops a lone tile on a wrapped line
+// from stretching across the whole window.
 func StatTile(label, value string, tone func() string) {
-	ui.Column().Style(shellCardStyle).Children(func() {
+	ui.Column().Style(style.Of(
+		shellCardStyle,
+		style.Width(180),
+		style.MinWidth(150),
+		style.MaxWidth(260),
+		style.Grow(1),
+	)).Label("stat:" + label).Children(func() {
 		ui.Text(label).Style(style.Of(
 			style.FontSize(shell.FontSizeMuted),
 			style.TextColor(shell.TextMuted),

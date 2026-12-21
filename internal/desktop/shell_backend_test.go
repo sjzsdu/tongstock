@@ -2,10 +2,55 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
+	"github.com/sjzsdu/tongstock/pkg/storage"
+	"github.com/sjzsdu/tongstock/pkg/tdx"
 )
+
+// TestLatestDataTimeIsWhenTheBarsOfTheDateWereWritten checks the time the
+// top bar puts beside the data date: the write of that date's bars in the
+// local store, and nothing at all when the store does not carry the date.
+func TestLatestDataTimeIsWhenTheBarsOfTheDateWereWritten(t *testing.T) {
+	day := int(tdx.ParseKlineType("day"))
+	newest := time.Date(2026, 12, 18, 15, 4, 0, 0, time.Local).Unix()
+	older := time.Date(2026, 12, 17, 9, 31, 0, 0, time.Local).Unix()
+	facade := newCacheOnlyFacade(t, func(s *storage.Storage) {
+		for _, row := range []struct {
+			code string
+			last string
+			at   int64
+		}{
+			{"000001", "2026-12-18", newest},
+			{"600519", "2026-12-17", older},
+		} {
+			if _, err := s.DB().Exec(
+				`INSERT INTO kline_sync_state (code, ktype, first_date, last_date, row_count, last_sync_at, status, error)
+				 VALUES (?, ?, '2026-01-02', ?, 240, ?, 'ok', '')`,
+				row.code, day, row.last, row.at,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
+	if got := facade.LatestDataTime("2026-12-18"); got != "15:04" {
+		t.Fatalf("LatestDataTime of the newest date = %q, want 15:04", got)
+	}
+	// The clock of the date belongs to the rows that carry it: the code
+	// still on the 17th does not date the 18th.
+	if got := facade.LatestDataTime("2026-12-17"); got != "09:31" {
+		t.Fatalf("LatestDataTime of the older date = %q, want 09:31", got)
+	}
+	if got := facade.LatestDataTime("2026-12-16"); got != "" {
+		t.Fatalf("LatestDataTime of a date no bar carries = %q, want empty", got)
+	}
+	if got := facade.LatestDataTime(""); got != "" {
+		t.Fatalf("LatestDataTime of no date = %q, want empty", got)
+	}
+}
 
 func TestShellFreshnessFollowsTheData(t *testing.T) {
 	cases := []struct {

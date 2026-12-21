@@ -327,8 +327,8 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 		}
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
+			followData(refresh)
 			PageHeader("自选股", nil, func() {
-				ui.Button("刷新").Disabled(func() bool { return busy.Get() }).OnClick(refresh)
 				ui.PrimaryButton("添加自选股").
 					Disabled(func() bool { return busy.Get() }).
 					OnClick(func() { addOpen.Set(true) })

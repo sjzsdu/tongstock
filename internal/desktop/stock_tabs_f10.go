@@ -89,7 +89,8 @@ func (d *stockTabData) loadCompany(gate, block string, extra StockExtraService) 
 func stockCompanyPanel(data *stockTabData) {
 	tabColumn(func() {
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(10))).Children(func() {
-			ui.Column().Style(style.Of(shellCardStyle, style.Width(260), style.Grow(0), style.MinHeight(0))).Children(func() {
+			ui.Column().Style(style.Of(shellCardStyle, style.Width(260), style.Grow(0), style.MinHeight(0),
+				style.AlignSelf(style.Stretch))).Children(func() {
 				ui.Text("F10 栏目").Style(shellSectionTitle)
 				ui.TextInput(data.sources.companySearch).Placeholder("搜索栏目").Label("搜索栏目")
 				ui.Show(func() bool { return data.company.Get().CatalogError != "" }, func() {
@@ -99,7 +100,7 @@ func stockCompanyPanel(data *stockTabData) {
 					v := data.company.Get()
 					return v.CatalogError == "" && len(v.Categories) > 0
 				}, func() {
-					ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1))).Children(func() {
+					ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
 						ui.For(func() []CompanyCategory {
 							return filteredCompanyCategories(data.company.Get().Categories, data.sources.companySearch.Get())
 						}, func(c CompanyCategory) string { return c.Filename + "/" + c.Name }, func(c CompanyCategory) {
@@ -125,7 +126,8 @@ func stockCompanyPanel(data *stockTabData) {
 					noteCard("没有匹配的栏目。")
 				})
 			})
-			ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0), shellCardStyle)).Children(func() {
+			ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0),
+				shellCardStyle, style.AlignSelf(style.Stretch))).Children(func() {
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Align(style.Center), style.Gap(8))).Children(func() {
 					ui.Text(func() string {
 						block := data.company.Get().Block
@@ -166,8 +168,8 @@ func stockCompanyPanel(data *stockTabData) {
 // companyBody shows the sections of a block: a heading for each of them,
 // a table for the tables TDX draws, and the lines of prose between them.
 func companyBody(data *stockTabData) {
-	ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1))).Children(func() {
-		ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(14))).Children(func() {
+	ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0))).Children(func() {
+		ui.Column().Style(style.Of(style.Width(style.Fill), style.MinWidth(0), style.Gap(14))).Children(func() {
 			ui.For(func() []companySectionRow {
 				return companySectionRows(data.company.Get().Content.Sections)
 			}, func(row companySectionRow) string { return row.key },
@@ -332,6 +334,7 @@ func companyGridView(section CompanySection) {
 		},
 	).RowHeight(0).ScrollbarAxes(true, true).Style(style.Of(
 		style.Width(style.Fill),
+		style.MinWidth(0),
 		style.MaxHeight(companyTableHeight),
 	))
 }

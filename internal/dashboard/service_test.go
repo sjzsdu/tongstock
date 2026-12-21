@@ -204,3 +204,74 @@ func TestBuildWorkLogUnavailableWithoutRun(t *testing.T) {
 		t.Fatal("work log must be unavailable when no selection run exists")
 	}
 }
+
+// 首屏那块概览必须说清楚今天是什么状态、下一步做什么，而且每一种原因给不同
+// 的语气：坏了就是坏了，没有候选却不是故障。
+func TestBuildBrief(t *testing.T) {
+	cases := []struct {
+		name      string
+		sel       *SelectionStatus
+		empty     EmptyState
+		wantTone  string
+		wantTitle string
+	}{
+		{
+			name: "有候选时给出今天的候选",
+			sel: &SelectionStatus{SnapshotDate: "2026-12-16", CandidateCount: 2, BuyCount: 1,
+				ScannedStocks: 5200, EligibleMethods: 5},
+			empty:     EmptyState{Reason: ReasonHasCandidates, Title: "今日候选 2 个"},
+			wantTone:  BriefOK,
+			wantTitle: "今天有 2 个候选，其中 1 个可买入",
+		},
+		{
+			name:      "行情未就绪是阻塞",
+			sel:       nil,
+			empty:     EmptyState{Reason: ReasonDataNotSynced, Title: "行情数据尚未就绪", Message: "库里没有快照"},
+			wantTone:  BriefBlocked,
+			wantTitle: "行情数据未就绪",
+		},
+		{
+			name:      "没有通过验证的方法是注意",
+			sel:       nil,
+			empty:     EmptyState{Reason: ReasonNoVerifiedMethods, Title: "还没有通过验证的方法", Message: "方法库是空的"},
+			wantTone:  BriefAttention,
+			wantTitle: "还没有通过验证的方法",
+		},
+		{
+			name:      "已扫描没有候选是正常结果",
+			sel:       &SelectionStatus{SnapshotDate: "2026-12-16", CandidateCount: 0, ScannedStocks: 5200, EligibleMethods: 5},
+			empty:     EmptyState{Reason: ReasonNoCandidates, Title: "已扫描，但没有方法通过证据门槛", Message: "这是正常结果"},
+			wantTone:  BriefNeutral,
+			wantTitle: "已扫描，但没有方法通过证据门槛",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := buildBrief(tc.sel, tc.empty)
+			if got.Tone != tc.wantTone {
+				t.Fatalf("tone = %q, want %q", got.Tone, tc.wantTone)
+			}
+			if got.Title != tc.wantTitle {
+				t.Fatalf("title = %q, want %q", got.Title, tc.wantTitle)
+			}
+			if got.Detail == "" {
+				t.Fatal("the brief must say why")
+			}
+		})
+	}
+}
+
+// 概览带上的下一步就是空榜分诊算出的那一步：桌面端照着做，不另编一套。
+func TestBuildBriefKeepsTheNextStepOfTheEmptyState(t *testing.T) {
+	empty := EmptyState{
+		Reason:  ReasonDataNotSynced,
+		Title:   "行情数据尚未就绪",
+		Message: "库里没有快照",
+		Actions: []Action{{Kind: ActionSync, Label: "现在同步行情", Primary: true}},
+	}
+	got := buildBrief(nil, empty)
+	if len(got.Actions) != 1 || got.Actions[0].Kind != ActionSync || !got.Actions[0].Primary {
+		t.Fatalf("the brief lost the next step: %+v", got.Actions)
+	}
+}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
@@ -14,7 +13,7 @@ import (
 
 // TopicService is what the news topic page reads.
 type TopicService interface {
-	HotTopics(ctx context.Context, date string) (TopicView, error)
+	NewsPage(ctx context.Context, q NewsFeedQuery) (NewsPageView, error)
 }
 
 // NewsOps is the news feed maintenance the topic page offers.
@@ -26,78 +25,84 @@ type NewsOps interface {
 // PageTopics is the read model id of the news topic page.
 const PageTopics = "topics"
 
-// topicColumns are the columns of the 新闻热点 table.
-var topicColumns = []PageColumn{
-	{"rank", "排名"}, {"code", "代码"}, {"name", "名称"},
-	{"mentions", "提及"}, {"hot", "热度"}, {"sources", "来源"},
+// feedSortLabels and feedSorts stay aligned: the label shown and the value
+// passed to the facade.
+var (
+	feedSorts      = []string{"hot", "time"}
+	feedSortLabels = []string{"按热度", "按最新"}
+)
+
+// feedSourceOptions is the outlet filter of the media stream; the empty
+// value means every outlet.
+var feedSourceOptions = []string{
+	"", "财联社", "东方财富", "证券时报", "第一财经", "新浪财经",
+	"腾讯财经", "雪球", "巨潮资讯", "21世纪经济报道",
 }
 
-// TopicsPage is 新闻热点: the hot stocks of one day. The date left empty
-// means today; the table sorts by the rank, the mentions or the heat.
-// Choosing a row shows why that stock is hot — the representative news
-// behind the rank — and a button still opens the stock itself.
+func feedSourceName(v string) string {
+	if v == "" {
+		return "全部来源"
+	}
+	return v
+}
+
+// TopicsPage is 新闻热点. Entering it prepares the data once (the hot-list
+// query refreshes stale news), then shows what a reader actually came for:
+// the latest news from every outlet, sortable by heat or time and filterable
+// by source, with the day's hot stocks beneath it as a way into a stock.
 func TopicsPage(svc TopicService, navigate func(string)) shell.Page {
 	return func(string) {
-		date := ui.NewSignal("")
-		revision := ui.NewSignal(0)
+		rev := ui.NewSignal(0)
+		sort := ui.NewSignal(0)
+		source := ui.NewSignal("")
+		page := ui.NewSignal(1)
+		opsOpen := ui.NewSignal(false)
 		meta := ui.NewSignal("")
-		selected := ui.NewSignal("")
-		chosen := ui.NewSet[string]()
-		view := ui.NewAsync(func() string {
-			return fmt.Sprintf("%d|%s", revision.Get(), date.Peek())
-		}, func(ctx context.Context, key string) (TopicView, error) {
-			_, d, _ := strings.Cut(key, "|")
-			return svc.HotTopics(ctx, d)
-		})
-		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
-		rowsOf := func() []PageRow { return topicPageRows(view.Get()) }
 
-		// The header stays put while the body scrolls: a long hot list
-		// must be reachable in a short window.
+		// The async key covers every input, so changing sort, source or page
+		// reloads. Entering the page runs the first load automatically: that
+		// first read is what prepares the data, with no manual fetch.
+		view := ui.NewAsync(func() string {
+			return fmt.Sprintf("%d|%d|%s|%d", rev.Get(), sort.Get(), source.Get(), page.Get())
+		}, func(ctx context.Context, key string) (NewsPageView, error) {
+			parts := strings.Split(key, "|")
+			p, s := 1, 0
+			fmt.Sscanf(parts[3], "%d", &p)
+			fmt.Sscanf(parts[1], "%d", &s)
+			if s < 0 || s >= len(feedSorts) {
+				s = 0
+			}
+			return svc.NewsPage(ctx, NewsFeedQuery{SortBy: feedSorts[s], Source: parts[2], Page: p})
+		})
+		refresh := func() { rev.Update(func(n int) int { return n + 1 }) }
+		setSort := func(_ int) { page.Set(1) }
+
+		// The header stays put while the body scrolls: a long stream must
+		// be reachable in a short window.
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
-			PageHeader("新闻热点", func() string { return meta.Get() }, func() {
-				ui.Button("刷新").
-					Tooltip("按当前日期重新读库、计算榜单；不会抓取新资讯。").
-					OnClick(refresh)
-			})
+			// The shell tells the page when data changed; no manual refresh.
+			followData(refresh)
+			PageHeader("新闻热点", func() string { return meta.Get() })
 			ui.ScrollView().Style(style.Of(
 				style.Width(style.Fill),
 				style.Grow(1),
 				style.MinHeight(0),
 				style.Gap(16),
 			)).Children(func() {
-				SectionCard("查询", "日期留空为今天；非交易日自动回溯到最近交易日。", func() {
-					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
-						ui.TextInput(date).Placeholder(fmt.Sprintf("留空为今天（%s）", time.Now().Format(dateLayout))).Label("日期")
-						ui.PrimaryButton("查询").OnClick(refresh)
-					})
-				})
-				if ops, ok := svc.(NewsOps); ok {
-					newsOpsCard(ops)
-				}
+				ui.Watch(func() string { return newsPageMetaText(view.Get()) }, func(v, _ string) { meta.Set(v) })
 				ui.Errored(func(err error, reset func()) {
 					ErrorState(err, reset)
 				}, func() {
-					ui.Watch(func() string {
-						return topicMetaText(view.Get())
-					}, func(v, _ string) { meta.Set(v) })
 					ui.Loading(func() {
 						LoadingRows(3)
 					}, func() {
-						// A wide window puts the list and the "why it's hot"
-						// pane side by side; a narrow one stacks them.
-						ui.Show(func() bool { return windowWidth() >= shell.NarrowWidth }, func() {
-							ui.Row().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(12))).Children(func() {
-								topicListCard(rowsOf, func() string { return view.Get().Message }, selected, chosen)
-								topicDetailCard(selected, func() TopicView { return view.Get() }, navigate)
+						newsStreamCard(view, sort, source, page, navigate, refresh, setSort)
+						hotStockCard(view, navigate)
+						if ops, ok := svc.(NewsOps); ok {
+							ui.Collapsible("数据管理（抓取资讯 / 重建关联，通常无需手动操作）", opsOpen, func() {
+								newsOpsBody(ops, refresh)
 							})
-						})
-						ui.Show(func() bool { return windowWidth() < shell.NarrowWidth }, func() {
-							ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(12))).Children(func() {
-								topicListCard(rowsOf, func() string { return view.Get().Message }, selected, chosen)
-								topicDetailCard(selected, func() TopicView { return view.Get() }, navigate)
-							})
-						})
+						}
 					})
 				})
 			})
@@ -105,154 +110,104 @@ func TopicsPage(svc TopicService, navigate func(string)) shell.Page {
 	}
 }
 
-// topicListCard is the rank table. Choosing a row records its code in
-// selected, which is what the detail pane reads to explain the stock.
-func topicListCard(rows func() []PageRow, message func() string, selected *ui.Signal[string], chosen *ui.Set[string]) {
-	ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(260), shellCardStyle)).Children(func() {
-		DeskTable(DeskTableOptions{
-			PageID:  PageTopics,
-			Columns: topicColumns,
-			Rows:    rows,
-			Chosen:  chosen,
-			OnChosen: func(row PageRow) {
-				if code := row.Cells["code"]; code != "" {
-					selected.Set(code)
-				}
-			},
-			Cell:       topicCell(),
-			FillHeight: true,
-			EmptyTitle: "没有热点",
-			EmptyHint:  message,
+// newsStreamCard is the main content: the latest news from every outlet,
+// with sorting and source filtering above the list and "load more" below it.
+func newsStreamCard(
+	view *ui.Async[NewsPageView], sort *ui.Signal[int], source *ui.Signal[string],
+	page *ui.Signal[int], navigate func(string), refresh func(), setSort func(int),
+) {
+	SectionCard("各家媒体最新消息", "进入页面已自动加载；按热度或时间浏览，点关联股票进个股。", func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
+			ui.Segmented(sort, feedSortLabels...).Tooltip("切换排序后回到第一页")
+			ui.SelectNamed(source, feedSourceOptions, feedSourceName).Label("来源")
+		})
+		// Switching between heat and time returns to the first page.
+		ui.Watch(func() int { return sort.Get() }, func(_, _ int) { setSort(sort.Peek()) })
+		ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(func() {
+			ui.For(func() []FeedRow { return view.Get().Feed.Rows }, func(r FeedRow) string {
+				return r.Time + "|" + r.Title + "|" + r.Source
+			}, func(r FeedRow) {
+				feedRowCard(r, navigate)
+			})
+		})
+		ui.Show(func() bool {
+			v := view.Get()
+			return len(v.Feed.Rows) == 0 && v.Message != ""
+		}, func() {
+			ui.Text(func() string { return view.Get().Message }).Style(shellMutedText)
+		})
+		ui.Show(func() bool { return view.Get().Feed.HasMore }, func() {
+			ui.Button("加载更多").
+				Tooltip("再载入 30 条更早的资讯").
+				OnClick(func() { page.Update(func(n int) int { return n + 1 }) })
 		})
 	})
 }
 
-// topicDetailCard shows why the chosen stock is hot: the representative
-// news that mentioned it, with the original article one click away. Without
-// a choice it says how to use the pane instead of showing an empty table.
-func topicDetailCard(selected *ui.Signal[string], view func() TopicView, navigate func(string)) {
-	rowOf := func() (TopicRow, bool) {
-		code := selected.Get()
-		if code == "" {
-			return TopicRow{}, false
-		}
-		for _, row := range view().Rows {
-			if row.Code == code {
-				return row, true
-			}
-		}
-		return TopicRow{}, false
-	}
-	ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(260), shellCardStyle)).Children(func() {
-		ui.Text(func() string {
-			if row, ok := rowOf(); ok {
-				return fmt.Sprintf("%s %s · 上榜原因", row.Code, row.Name)
-			}
-			return "上榜原因"
-		}).Style(shellSectionTitle)
-		ui.Show(func() bool { _, ok := rowOf(); return !ok }, func() {
-			ui.Text("在榜单中选中一行，查看它因哪些资讯上榜。").Style(shellMutedText)
-		})
-		ui.Show(func() bool { _, ok := rowOf(); return ok }, func() {
-			ui.Text(func() string {
-				row, _ := rowOf()
-				return fmt.Sprintf("提及 %d 次 · 热度 %d · 来源 %s", row.Mentions, row.HotScore, orDash(row.Sources))
-			}).Style(shellMutedText)
-			ui.Show(func() bool {
-				row, _ := rowOf()
-				return len(row.Headlines) == 0
-			}, func() {
-				ui.Text("这一天没有可展示的代表新闻。").Style(shellMutedText)
-			})
-			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
-				ui.For(func() []TopicHeadline {
-					row, ok := rowOf()
-					if !ok {
-						return nil
-					}
-					return row.Headlines
-				}, func(h TopicHeadline) string { return h.Time + "|" + h.Title }, func(h TopicHeadline) {
-					topicHeadlineCard(h)
-				})
-			})
-			if navigate != nil {
-				ui.Button("查看个股").OnClick(func() {
-					if row, ok := rowOf(); ok {
-						openStock(navigate, row.Code)
-					}
-				})
-			}
-		})
-	})
-}
-
-// topicHeadlineCard is one representative news item of a hot stock: what
-// the article said, where it came from, why it matched, and a way to read it.
-func topicHeadlineCard(h TopicHeadline) {
+// feedRowCard is one news item: where it came from, what it said, and the
+// stocks it touched. The stocks and the original article are one click away.
+func feedRowCard(r FeedRow, navigate func(string)) {
 	ui.Column().Style(style.Of(
-		style.Width(style.Fill), style.Padding(6, 8), style.Gap(2), style.Radius(6),
-		style.Background(shell.Surface),
+		style.Width(style.Fill), style.Gap(4), style.Padding(8, 10),
+		style.Background(shell.Surface), style.BorderColor(shell.Border),
+		style.BorderWidth(1), style.Radius(shell.Radius10),
 	)).Children(func() {
-		ui.Text(h.Title).Style(style.Of(
+		ui.Text(r.Title).Style(style.Of(
 			style.FontSize(shell.FontBody), style.FontWeight(style.Bold), style.TextColor(shell.Text),
 		))
-		ui.Text(fmt.Sprintf("%s · %s%s", orDash(h.Time), orDash(h.Source), topicMatchSuffix(h.Match))).Style(shellMutedText)
-		if strings.TrimSpace(h.Summary) != "" {
-			ui.Text(h.Summary).Style(shellBodyText)
+		ui.Text(fmt.Sprintf("%s · %s · 热度 %d", orDash(r.Source), orDash(r.Time), r.Hot)).Style(shellMutedText)
+		if strings.TrimSpace(r.Summary) != "" {
+			ui.Text(r.Summary).Style(shellBodyText)
 		}
-		if strings.TrimSpace(h.URL) != "" {
-			url := h.URL
-			ui.Button("打开原文").OnClick(func() { _ = mygo.Shell.OpenExternal(url) })
-		}
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
+			for _, code := range r.Stocks {
+				c := code
+				if c != "" {
+					ui.Button("个股 " + c).OnClick(func() { openStock(navigate, c) })
+				}
+			}
+			if u := strings.TrimSpace(r.URL); u != "" {
+				ui.Button("打开原文").Tooltip("在浏览器中打开原文").OnClick(func() { _ = mygo.Shell.OpenExternal(u) })
+			}
+		})
 	})
 }
 
-// topicMatchSuffix is the "关联 …" part of a headline's meta line, empty
-// when the kernel did not say how the news matched the stock.
-func topicMatchSuffix(match string) string {
-	match = strings.TrimSpace(match)
-	if match == "" {
-		return ""
-	}
-	return " · 关联 " + match
-}
-
-// topicMetaText is what the head of the page says: the day it shows and
-// the state of the data.
-func topicMetaText(v TopicView) string {
-	line := fmt.Sprintf("日期 %s · 统计交易日 %s · 状态 %s", v.Date, v.TradingDate, deskNewsStatusLabel(v.Status))
-	if v.Fallback {
-		line += "（已回溯到最近交易日）"
-	}
-	if v.SyncedCount > 0 {
-		line += fmt.Sprintf(" · 本次抓取 %d 条", v.SyncedCount)
-	}
-	if v.Message != "" {
-		line += " · " + v.Message
-	}
-	return line
-}
-
-// topicPageRows are the rows of the 新闻热点 table.
-func topicPageRows(v TopicView) []PageRow {
-	out := make([]PageRow, 0, len(v.Rows))
-	for _, row := range v.Rows {
-		out = append(out, pageRow(map[string]string{
-			"rank": fmt.Sprintf("%d", row.Rank), "code": row.Code, "name": row.Name,
-			"mentions": fmt.Sprintf("%d", row.Mentions),
-			"hot":      fmt.Sprintf("%d", row.HotScore), "sources": row.Sources,
-		}))
-	}
-	return out
+// hotStockCard is the supporting content: the day's hot stocks aggregated
+// from the stream above. Each tile opens the stock itself.
+func hotStockCard(view *ui.Async[NewsPageView], navigate func(string)) {
+	SectionCard("今日热点股票", "由上面的资讯聚合而来；点股票进个股详情。", func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
+			ui.For(func() []TopicRow { return view.Get().Topics.Rows }, func(r TopicRow) string {
+				return r.Code
+			}, func(r TopicRow) {
+				ui.Column().Style(style.Of(
+					style.Width(180), style.Gap(2), style.Padding(10),
+					style.Background(shell.Surface), style.BorderColor(shell.Border),
+					style.BorderWidth(1), style.Radius(shell.Radius10),
+				)).Children(func() {
+					ui.Text(fmt.Sprintf("%d. %s", r.Rank, r.Name)).Style(shellBodyText)
+					ui.Text(r.Code).Style(shellMutedText)
+					ui.Text(fmt.Sprintf("提及 %d · 热度 %d", r.Mentions, r.HotScore)).Style(shellMutedText)
+					if navigate != nil {
+						code := r.Code
+						ui.Button("查看个股").OnClick(func() { openStock(navigate, code) })
+					}
+				})
+			})
+		})
+		ui.Show(func() bool { return len(view.Get().Topics.Rows) == 0 }, func() {
+			ui.Text("这一天没有热点股票。").Style(shellMutedText)
+		})
+	})
 }
 
 // topicSourceFirstLimit caps the first source of a short label, so even a
-// long name like 21世纪经济报道 cannot crowd the 128px sources column.
+// long name like 21世纪经济报道 cannot crowd a narrow column.
 const topicSourceFirstLimit = 4
 
-// topicSourcesLabel is the short form of the sources cell: one source shows
-// its name, several show a capped first name and the count, so a long list
-// never crowds the narrow column. The full list stays on hover.
+// topicSourcesLabel is the short form of a source list: one source shows its
+// name, several show a capped first name and the count.
 func topicSourcesLabel(joined string) string {
 	joined = strings.TrimSpace(joined)
 	if joined == "" {
@@ -269,41 +224,36 @@ func topicSourcesLabel(joined string) string {
 	return fmt.Sprintf("%s… 等 %d 个", string(first), len(parts))
 }
 
-// topicCell renders the cells of the 新闻热点 table. Only the sources cell
-// is special: it shows a short label and keeps the full list on hover. Every
-// other cell keeps the table's default look. Cells carry no drill click, so
-// clicking a row selects it and the detail pane explains why it is hot; the
-// way into the stock itself is the button in the detail pane.
-func topicCell() func(PageRow, PageColumn) {
-	return func(row PageRow, col PageColumn) {
-		if col.Key == "sources" {
-			joined := strings.TrimSpace(row.Cells["sources"])
-			if joined == "" {
-				deskCell(deskRow{row: row}, col, "", nil)
-				return
-			}
-			cell := ui.Text(topicSourcesLabel(joined)).Style(style.Of(
-				style.FontSize(shell.FontBody),
-				style.TextColor(shell.Text),
-			))
-			cell.Tooltip(joined)
-			return
-		}
-		deskCell(deskRow{row: row}, col, "", nil)
+// newsPageMetaText is the head line: when the data was refreshed, how much
+// there is, and the state of the read.
+func newsPageMetaText(v NewsPageView) string {
+	line := "进入页面已自动加载"
+	if v.UpdatedAt != "" {
+		line = "更新于 " + v.UpdatedAt
 	}
+	line += fmt.Sprintf(" · 资讯 %d 条", v.Feed.Total)
+	if v.Topics.TradingDate != "" {
+		line += " · 热点交易日 " + v.Topics.TradingDate
+	}
+	if v.Status != "" {
+		line += " · 状态 " + v.Status
+	}
+	return line
 }
 
-// newsOpsHelpLines say what each refresh-like action does. The page has a
-// header "刷新" and a maintenance card that also fetches news; without these
-// lines a reader cannot tell reading the list from fetching new data.
+// newsOpsHelpLines say what each refresh-like action does. The page has no
+// manual refresh in the header now (the shell reloads on data changes), so
+// these lines explain why the maintenance buttons are rarely needed.
 var newsOpsHelpLines = []string{
-	"页首「刷新」= 按当前日期重新读库、重算榜单，不抓取新资讯；改了日期也要用它。",
-	"「抓取最新资讯」= 联网抓取快讯入库；抓完再点「刷新」，榜单才会包含新数据。",
+	"进入页面已自动读取资讯与榜单；抓取或重建完成后会自动重新加载。",
+	"「抓取最新资讯」= 联网抓取快讯入库，完成后自动重新加载。",
 	"「重建关联」= 用当前实体规则重做新闻与股票的对应，只在识别规则变化后需要。",
 }
 
-// newsOpsCard fetches the news feed now and rebuilds the associations.
-func newsOpsCard(ops NewsOps) {
+// newsOpsCard is the news maintenance controls used by the ops page. done
+// runs after a fetch or reindex so that page reloads its diagnostics.
+// It is kept here (not renamed) because ops_page.go calls it by this name.
+func newsOpsCard(ops NewsOps, done func()) {
 	message := ui.NewSignal("")
 	running := ui.NewSignal(false)
 	run := func(name string, fn func(context.Context) (ActionResult, error)) {
@@ -319,10 +269,13 @@ func newsOpsCard(ops NewsOps) {
 					return
 				}
 				message.Set(out.Summary + "　" + out.Detail)
+				if done != nil {
+					done()
+				}
 			})
 		}()
 	}
-	SectionCard("资讯维护", "抓取新资讯入库、重建新闻与股票的关联；两者都不会自动更新榜单。", func() {
+	SectionCard("资讯维护", "抓取全局快讯入库，或用当前实体规则重建新闻与股票的关联。", func() {
 		ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(4))).Children(func() {
 			for _, line := range newsOpsHelpLines {
 				ui.Text(line).Style(shellMutedText)
@@ -330,7 +283,47 @@ func newsOpsCard(ops NewsOps) {
 		})
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
 			ui.Button("抓取最新资讯").
-				Tooltip("联网抓取全局快讯入库；抓完点页首「刷新」才会更新榜单。").
+				Tooltip("联网抓取全局快讯入库；完成后自动重新加载。").
+				Disabled(func() bool { return running.Get() }).
+				OnClick(func() { run("正在抓取最新资讯", ops.FetchNews) })
+			ui.Button("重建关联").
+				Tooltip("用当前实体规则重做新闻与股票的对应，不抓取新资讯。").
+				Disabled(func() bool { return running.Get() }).
+				OnClick(func() { run("正在重建关联", ops.ReindexNews) })
+		})
+		ui.Text(func() string { return message.Get() }).Style(shellMutedText)
+	})
+}
+
+// newsOpsBody is the folded maintenance controls: fetch new news and rebuild
+// the news→stock associations. Both are rare, so they stay out of the way.
+func newsOpsBody(ops NewsOps, refresh func()) {
+	message := ui.NewSignal("")
+	running := ui.NewSignal(false)
+	run := func(name string, fn func(context.Context) (ActionResult, error)) {
+		running.Set(true)
+		message.Set(name + "…")
+		c := ui.Current()
+		go func() {
+			out, err := fn(context.Background())
+			c.Post(func() {
+				running.Set(false)
+				if err != nil {
+					message.Set("失败：" + err.Error())
+					return
+				}
+				message.Set(out.Summary + "　" + out.Detail)
+				refresh()
+			})
+		}()
+	}
+	ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(4))).Children(func() {
+		for _, line := range newsOpsHelpLines {
+			ui.Text(line).Style(shellMutedText)
+		}
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
+			ui.Button("抓取最新资讯").
+				Tooltip("联网抓取全局快讯入库；完成后自动重新加载。").
 				Disabled(func() bool { return running.Get() }).
 				OnClick(func() { run("正在抓取最新资讯", ops.FetchNews) })
 			ui.Button("重建关联").

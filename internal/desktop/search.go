@@ -89,6 +89,21 @@ func (s searchStocks) stockSuggestions(ctx context.Context, query string) ([]Sto
 	return nil, fmt.Errorf("未找到匹配的股票：%s", q)
 }
 
+// searchOf is the search shared by the sidebar and the chart page: the
+// securities master when the service has one, the watchlist as a fallback.
+// Both entries must resolve a name the same way; wiring only one of them
+// makes a stock in the master look missing from the other.
+func searchOf(svc any) searchStocks {
+	search := searchStocks{}
+	if pages, ok := svc.(PageService); ok {
+		search.pages = pages
+	}
+	if stocks, ok := svc.(stockMasterSearcher); ok {
+		search.stocks = stocks
+	}
+	return search
+}
+
 // SearchStocks reads the local securities master and ranks its matches.
 // This is the search the sidebar and the command palette share.
 func (f *Facade) SearchStocks(_ context.Context, query string) ([]StockSuggestion, error) {

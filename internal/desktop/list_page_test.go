@@ -105,13 +105,13 @@ func countText(texts []string, want string) int {
 	return n
 }
 
-func TestTheListPageShowsTheColumnsTheRowsAndTheRefresh(t *testing.T) {
+func TestTheListPageShowsTheColumnsTheRows(t *testing.T) {
 	svc := &fakePages{page: samplePage()}
 	tt := ui.NewTester(listPageView(ListPage(svc, PageMethods, nil)), 1280, 800)
 	settle(tt)
 
 	for _, want := range []string{
-		"我的选股方法", "刷新",
+		"我的选股方法",
 		"ID", "名称", "状态", "均线突破", "verified", "放量回踩",
 	} {
 		if !tt.HasText(want) {
@@ -119,9 +119,11 @@ func TestTheListPageShowsTheColumnsTheRowsAndTheRefresh(t *testing.T) {
 		}
 	}
 	// The date and status of the data belong to the shell's top bar now,
-	// once for every page; the head of a page says them no more.
-	if tt.HasText("数据日期") || tt.HasText("状态 succeeded") {
-		t.Errorf("the page still shows the data date or status; texts %q", tt.Texts())
+	// once for every page, and so does the refresh of it: the head of a
+	// page says them no more, and the rows follow the shell's data on
+	// their own.
+	if tt.HasText("数据日期") || tt.HasText("状态 succeeded") || tt.HasText("刷新") {
+		t.Errorf("the page still shows the data date, the status or a refresh button; texts %q", tt.Texts())
 	}
 }
 

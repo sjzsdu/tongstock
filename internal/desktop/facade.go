@@ -427,7 +427,7 @@ func (c *SyncController) Start(codes []string) (<-chan SyncProgress, error) {
 		// pages have an input without anyone opening 市场快照.
 		summary, snapErr := c.ensureSnapshot()
 		if snapErr != nil {
-			progress <- SyncProgress{Done: len(codes), Total: len(codes), Message: "同步完成，但今日快照未更新：" + snapErr.Error(), Err: snapErr.Error(), Ended: true}
+			progress <- SyncProgress{Done: len(codes), Total: len(codes), Message: "同步完成，但行情基准未更新：" + snapErr.Error(), Err: snapErr.Error(), Ended: true}
 			return
 		}
 		progress <- SyncProgress{Done: len(codes), Total: len(codes), Message: "同步完成；" + summary, Ended: true}
@@ -508,10 +508,10 @@ func (c *SyncController) StartAll() (<-chan SyncProgress, error) {
 			})
 		}
 
-		send(SyncProgress{Done: len(codes), Total: len(codes), Message: "更新今日快照…"})
+		send(SyncProgress{Done: len(codes), Total: len(codes), Message: "准备选股用的行情基准…"})
 		summary, err := c.ensureSnapshot()
 		if err != nil {
-			send(SyncProgress{Done: len(codes), Total: len(codes), Message: "快照更新失败：" + err.Error(), Err: err.Error(), Ended: true})
+			send(SyncProgress{Done: len(codes), Total: len(codes), Message: "行情基准更新失败：" + err.Error(), Err: err.Error(), Ended: true})
 			return
 		}
 		send(SyncProgress{Done: len(codes), Total: len(codes), Message: "初始化完成：" + summary, Ended: true})
@@ -651,17 +651,17 @@ func (c *SyncController) ensureSnapshot() (string, error) {
 			continue
 		}
 		if !existing.IsReady() {
-			return fmt.Sprintf("快照 %s 已封存但覆盖不足（%s），未重建", existing.ID, existing.ReadinessReason), nil
+			return fmt.Sprintf("最新交易日 %s 的行情覆盖不足（%s），本次未更新行情基准", existing.SnapshotDate, existing.ReadinessReason), nil
 		}
 		ms, err := repo.LoadMarketSnapshot(existing.ID, true)
 		if err != nil {
 			return "", err
 		}
 		if err := c.ensureFeatureSnapshot(ms, repo); err != nil {
-			return fmt.Sprintf("快照 %s 已封存，但特征未生成：%v", ms.ID, err), nil
+			return fmt.Sprintf("行情基准已是最新（%s），但选股指标未生成：%v", ms.SnapshotDate, err), nil
 		}
-		return fmt.Sprintf("快照 %s 已封存（覆盖 %.1f%%，%d/%d 只就绪），无需重建",
-			existing.ID, existing.CoveragePct*100,
+		return fmt.Sprintf("行情基准已是最新（%s，覆盖 %.1f%%，%d/%d 只有日线）",
+			existing.SnapshotDate, existing.CoveragePct*100,
 			existing.ReadyKlineCodes, existing.ExpectedKlineCodes), nil
 	}
 	builder := marketsnapshot.NewBuilder(
@@ -674,24 +674,24 @@ func (c *SyncController) ensureSnapshot() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// 未就绪的快照不落库：它只会在列表里制造失败行，用户该看到的是
+	//「行情没同步」，而不是一个叫快照的内部概念。
+	if snapshot.Status != marketsnapshot.StatusReady {
+		return fmt.Sprintf("最新交易日的日线不完整（%d/%d 只），本次未更新行情基准",
+			snapshot.ReadyKlineCodes, snapshot.ExpectedKlineCodes), nil
+	}
 	// 同一交易日的快照 ID 稳定，未封存的那份按幂等覆盖重写。
 	if err := repo.SaveMarketSnapshot(snapshot); err != nil {
 		return "", err
-	}
-	// 刚构建出来的快照还没冻结，不能用 IsReady（它要求 Frozen=true）。
-	if snapshot.Status != marketsnapshot.StatusReady {
-		return fmt.Sprintf("快照 %s 已生成但未就绪：%s（覆盖 %.1f%%，%d/%d 只就绪）",
-			snapshot.ID, snapshot.ReadinessReason, snapshot.CoveragePct*100,
-			snapshot.ReadyKlineCodes, snapshot.ExpectedKlineCodes), nil
 	}
 	if err := repo.FreezeMarketSnapshot(snapshot.ID); err != nil {
 		return "", err
 	}
 	if err := c.ensureFeatureSnapshot(snapshot, repo); err != nil {
-		return fmt.Sprintf("快照 %s 已封存，但特征未生成：%v", snapshot.ID, err), nil
+		return fmt.Sprintf("行情基准已更新（%s），但选股指标未生成：%v", snapshot.SnapshotDate, err), nil
 	}
-	return fmt.Sprintf("快照 %s 已封存（覆盖 %.1f%%，%d/%d 只就绪）",
-		snapshot.ID, snapshot.CoveragePct*100, snapshot.ReadyKlineCodes, snapshot.ExpectedKlineCodes), nil
+	return fmt.Sprintf("行情基准已更新（%s，覆盖 %.1f%%，%d/%d 只有日线）",
+		snapshot.SnapshotDate, snapshot.CoveragePct*100, snapshot.ReadyKlineCodes, snapshot.ExpectedKlineCodes), nil
 }
 
 // ensureFeatureSnapshot materialises the feature values of a frozen, ready

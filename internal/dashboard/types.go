@@ -133,6 +133,20 @@ type Health struct {
 	Signals []Signal `json:"signals"`
 }
 
+// Brief 是首屏那块概览：今天是什么状态、下一步做什么。它的每个字都来自已有
+// 的事实，它只负责把它们说清楚，所以用户不必自己把数据、方法与持仓拼起来读。
+type Brief struct {
+	// Title 是今天的状态，一句话。
+	Title string `json:"title"`
+	// Detail 是它的依据：站在哪一天的数据上、扫了多少、缺什么。
+	Detail string `json:"detail"`
+	// Tone 是它的语气：ok / attention / blocked / neutral。
+	// neutral 是「今天确实没有事要做」，不是故障。
+	Tone string `json:"tone"`
+	// Actions 是它带上的下一步，每一种在桌面端都有它的去处。
+	Actions []Action `json:"actions"`
+}
+
 // Today 是 GET /api/dashboard/today 的响应。
 type Today struct {
 	AsOf      time.Time        `json:"as_of"`
@@ -143,4 +157,5 @@ type Today struct {
 	Empty     EmptyState       `json:"empty_state"`
 	WorkLog   WorkLog          `json:"work_log"`
 	Health    Health           `json:"health"`
+	Brief     Brief            `json:"brief"`
 }

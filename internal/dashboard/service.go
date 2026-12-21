@@ -97,6 +97,7 @@ func (s *Service) Today(ctx context.Context) (*Today, error) {
 	out.WorkLog = buildWorkLog(sel, methods)
 	out.Empty = decideEmptyState(data, methods, sel)
 	out.Health = buildHealth(data, methods, sel, pos)
+	out.Brief = buildBrief(sel, out.Empty)
 	return out, nil
 }
 
@@ -382,6 +383,49 @@ func decideEmptyState(data DataStatus, methods MethodStatus, sel *SelectionStatu
 			{Kind: ActionSeedMethods, Label: "载入内置示例方法"},
 		},
 	}
+}
+
+// 概览的语气。neutral 与 blocked 是两件事：neutral 是今天确实没有事要做
+// （这是正常结果），blocked 是今天给不出东西（这要有人动手）。
+const (
+	// BriefOK 是今天有可以直接照着做的候选。
+	BriefOK = "ok"
+	// BriefAttention 是今天要用户动手才有候选。
+	BriefAttention = "attention"
+	// BriefBlocked 是今天给不出候选：数据或方法还差一截。
+	BriefBlocked = "blocked"
+	// BriefNeutral 是今天确实没有事要做。
+	BriefNeutral = "neutral"
+)
+
+// buildBrief 把今天的事实说清楚：今天是什么状态、下一步做什么。它的口径与
+// 空榜分诊一致，不产生新的事实。
+func buildBrief(sel *SelectionStatus, empty EmptyState) Brief {
+	c := Brief{Tone: BriefNeutral, Actions: empty.Actions}
+	switch {
+	case sel != nil && sel.CandidateCount > 0:
+		c.Tone = BriefOK
+		c.Title = fmt.Sprintf("今天有 %d 个候选，其中 %d 个可买入", sel.CandidateCount, sel.BuyCount)
+		c.Detail = fmt.Sprintf("数据日期 %s：扫描 %d 只股票，%d 个方法通过资格检查。",
+			sel.SnapshotDate, sel.ScannedStocks, sel.EligibleMethods)
+	case empty.Reason == ReasonDataNotSynced:
+		c.Tone = BriefBlocked
+		c.Title = "行情数据未就绪"
+		c.Detail = empty.Message
+	case empty.Reason == ReasonNoVerifiedMethods:
+		c.Tone = BriefAttention
+		c.Title = "还没有通过验证的方法"
+		c.Detail = empty.Message
+	case empty.Reason == ReasonSelectionNotRun:
+		c.Tone = BriefAttention
+		c.Title = "今天还没跑选股"
+		c.Detail = empty.Message
+	default:
+		c.Tone = BriefNeutral
+		c.Title = empty.Title
+		c.Detail = empty.Message
+	}
+	return c
 }
 
 func buildHealth(data DataStatus, methods MethodStatus, sel *SelectionStatus, pos PositionStatus) Health {

@@ -295,9 +295,8 @@ func MarketPage(svc MarketService) shell.Page {
 		// The page fills the window, so that the header stays and the
 		// body under it is the only thing that scrolls.
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
-			PageHeader("市场快照", func() string { return meta.Get() }, func() {
-				ui.Button("刷新").OnClick(refresh)
-			})
+			followData(refresh)
+			PageHeader("市场快照", func() string { return meta.Get() })
 			// The header stays; only the body scrolls, so the page has a
 			// way down to its last row in a short window.
 			ui.ScrollView().Style(style.Of(

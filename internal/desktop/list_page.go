@@ -27,10 +27,11 @@ func MountListPages(sh *shell.Shell, svc ListPageService) {
 }
 
 // ListPage renders one migrated list page in the shell: the head with the
-// title and the refresh, then the table of the read model (desktop-shell
-// spec §3). Empty, error and loading are explicit, as states.md asks.
-// The date and status of the data are the shell's business now: the top
-// bar shows them once for every page.
+// title, then the table of the read model (desktop-shell spec §3). Empty,
+// error and loading are explicit, as states.md asks. The date and status
+// of the data are the shell's business: the top bar shows them once for
+// every page, and the rows follow the shell's data instead of a刷新 button
+// in the head of the page.
 func ListPage(svc ListPageService, pageID string, navigate func(string)) shell.Page {
 	return func(string) {
 		revision := ui.NewSignal(0)
@@ -40,9 +41,8 @@ func ListPage(svc ListPageService, pageID string, navigate func(string)) shell.P
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			PageHeader(pageTitle(pageID), nil, func() {
-				ui.Button("刷新").OnClick(refresh)
-			})
+			followData(refresh)
+			PageHeader(pageTitle(pageID), nil)
 			OfflineBanner(svc)
 			ui.Errored(func(err error, reset func()) {
 				ErrorState(err, reset)

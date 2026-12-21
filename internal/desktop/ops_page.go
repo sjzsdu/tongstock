@@ -115,6 +115,9 @@ func OpsPage(svc OpsService) shell.Page {
 		// The page fills the window: the head with the refresh stays
 		// put, and the groups of cards under it scroll.
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
+			// The diagnosis follows the data as well as the button: a
+			// sync that ended reads it again on its own.
+			followData(loadDiagnostics)
 			PageHeader("质量与验收", func() string {
 				return "质量门、快速验证、每日闭环、对账与验收链路"
 			}, func() {
@@ -217,7 +220,7 @@ func OpsPage(svc OpsService) shell.Page {
 				}
 				if news, ok := svc.(NewsOps); ok {
 					collapsibleCard("资讯维护", "抓取全局快讯入库，或用当前实体规则重建新闻与股票的关联。", openNews, func() {
-						newsOpsCard(news)
+						newsOpsCard(news, loadDiagnostics)
 					})
 				}
 			})

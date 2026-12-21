@@ -188,6 +188,117 @@ func (f *Facade) HotTopics(ctx context.Context, date string) (TopicView, error) 
 	return out, nil
 }
 
+// FeedRow is one item of the global media stream: what every outlet said
+// recently, regardless of whether it mentioned a stock.
+type FeedRow struct {
+	Time    string   `json:"time"`
+	Source  string   `json:"source"`
+	Type    string   `json:"type"`
+	Title   string   `json:"title"`
+	Summary string   `json:"summary"`
+	Hot     int      `json:"hot"`
+	Stocks  []string `json:"stocks"` // related stock codes, clickable into a stock
+	URL     string   `json:"url"`
+}
+
+// NewsFeedQuery selects one page of the media stream. Page is 1-based and
+// "load more" asks for the next one; the facade returns the accumulated rows.
+type NewsFeedQuery struct {
+	SortBy string `json:"sort_by"` // hot | time
+	Source string `json:"source"`  // empty means all outlets
+	Page   int    `json:"page"`
+}
+
+// NewsFeedView is the accumulated media stream plus paging state.
+type NewsFeedView struct {
+	Rows    []FeedRow `json:"rows"`
+	Total   int       `json:"total"`
+	HasMore bool      `json:"has_more"`
+}
+
+// NewsPageView is everything the 新闻热点 page needs in one load. Keeping the
+// stream and the hot list in one read model means entering the page prepares
+// the data once: the hot-list query syncs when stale, then the stream reads
+// the freshly written store.
+type NewsPageView struct {
+	Feed      NewsFeedView `json:"feed"`
+	Topics    TopicView    `json:"topics"`
+	Sources   []string     `json:"sources"`
+	UpdatedAt string       `json:"updated_at"`
+	Status    string       `json:"status"`
+	Message   string       `json:"message"`
+}
+
+// feedPageSize is how many news items each "load more" step adds.
+const feedPageSize = 30
+
+// NewsPage reads the media stream and the hot stock list together. Entering
+// the page calls this once: the hot-list query refreshes stale data, so the
+// stream that follows reads a ready store with no manual fetch needed.
+func (f *Facade) NewsPage(ctx context.Context, q NewsFeedQuery) (NewsPageView, error) {
+	// The news service must be there before the page reads anything:
+	// without it the stream below has no store to read from.
+	if _, err := f.newsService(); err != nil {
+		return NewsPageView{}, err
+	}
+	// The hot-list query carries the freshness sync; do it first so the
+	// stream below reads whatever that sync just wrote.
+	topics, err := f.HotTopics(ctx, "")
+	if err != nil {
+		return NewsPageView{}, err
+	}
+	store, err := newsfeed.NewStoreWithStorage(f.engine.Storage)
+	if err != nil {
+		return NewsPageView{}, fmt.Errorf("初始化资讯流失败: %w", err)
+	}
+	page := q.Page
+	if page < 1 {
+		page = 1
+	}
+	sortBy := q.SortBy
+	if sortBy != "hot" {
+		sortBy = "time"
+	}
+	// Return rows 1..page*size so a "load more" request replaces the list
+	// with its accumulated prefix instead of only the next slice.
+	filter := newsfeed.FeedFilter{SortBy: sortBy, PageSize: feedPageSize * page, PageNum: 1}
+	if src := strings.TrimSpace(q.Source); src != "" {
+		filter.Sources = []newsfeed.SourceType{newsfeed.SourceType(src)}
+	}
+	result, err := store.FilterNews(ctx, filter)
+	if err != nil {
+		return NewsPageView{}, fmt.Errorf("读取资讯流失败: %w", err)
+	}
+	out := NewsPageView{Topics: topics, Status: topics.Status, Message: topics.Message}
+	for _, item := range result.Items {
+		out.Feed.Rows = append(out.Feed.Rows, FeedRow{
+			Time: item.PublishTime.Format(dateTimeLayout), Source: string(item.Source),
+			Type: string(item.NewsType), Title: item.Title, Summary: item.Summary,
+			Hot: item.HotScore, Stocks: append([]string(nil), item.RelatedStocks...), URL: item.URL,
+		})
+	}
+	out.Feed.Total = result.Total
+	out.Feed.HasMore = len(out.Feed.Rows) < result.Total
+	if len(result.Items) > 0 {
+		out.UpdatedAt = result.Items[0].PublishTime.Format(dateTimeLayout)
+	}
+	seen := make(map[string]bool)
+	for _, src := range sources.NewAllSources() {
+		if src == nil {
+			continue
+		}
+		name := string(src.Name())
+		if name != "" && !seen[name] {
+			seen[name] = true
+			out.Sources = append(out.Sources, name)
+		}
+	}
+	if len(out.Feed.Rows) == 0 && out.Message == "" {
+		out.Message = "还没有资讯，展开「数据管理」抓取一次。"
+	}
+	return out, nil
+}
+
 // FetchNews syncs the global news feed now, the CLI's `news fetch`.
 func (f *Facade) FetchNews(ctx context.Context) (ActionResult, error) {
 	svc, err := f.newsService()

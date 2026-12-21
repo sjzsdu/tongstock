@@ -232,9 +232,8 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 		}
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			PageHeader("AI 研究工作台", nil, func() {
-				ui.Button("刷新").OnClick(refresh)
-			})
+			followData(refresh)
+			PageHeader("AI 研究工作台", nil)
 
 			if !cfg.Available {
 				configGateCard(cfg, openSettings)

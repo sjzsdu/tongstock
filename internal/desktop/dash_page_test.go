@@ -13,6 +13,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
+	"github.com/sjzsdu/tongstock/internal/selection"
 	"github.com/sjzsdu/tongstock/pkg/stockpool"
 	"github.com/sjzsdu/tongstock/pkg/trading"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
@@ -114,7 +115,11 @@ func (f *fakeExtra) BlocksOfStock(string) ([]BlockMemberRow, error) { return nil
 
 func (f *fakeExtra) Universe(string, string) (UniverseView, error) { return UniverseView{}, nil }
 
-func (f *fakeExtra) HotTopics(context.Context, string) (TopicView, error) { return TopicView{}, nil }
+// NewsPage is the media stream of the 新闻热点 page: the fake answers with
+// an empty stream, which is what the page renders as its empty state.
+func (f *fakeExtra) NewsPage(context.Context, NewsFeedQuery) (NewsPageView, error) {
+	return NewsPageView{}, nil
+}
 
 func (f *fakeExtra) QualityVerify(context.Context) ([]GateRow, error)    { return nil, nil }
 func (f *fakeExtra) Acceptance(context.Context) ([]AcceptanceRow, error) { return nil, nil }
@@ -156,15 +161,25 @@ func TestTheDefaultRouteIsTheTodayPage(t *testing.T) {
 	}
 }
 
-func TestTheTodayPageShowsTheSummaryCardsAndTheCandidates(t *testing.T) {
+// TestTheTodayPageLeadsWithTheStateOfTheDay pins what the first screen
+// says: the state of the day in one line, then the data, the methods, the
+// candidates and the positions, and then the table of the candidates. The
+// page is read from top to bottom, so the order matters as much as the words.
+func TestTheTodayPageLeadsWithTheStateOfTheDay(t *testing.T) {
 	tt := ui.NewTester(func() { TodayPage(&fakeData{today: sampleToday()}, &fakeSync{}, nil)("") }, 1280, 800)
 	settle(tt)
 
 	for _, want := range []string{
-		"方法健康", "验证 3 · 观察 2 · 系统健康 正常",
-		"持仓概览", "选股概览",
+		"今天有 1 个候选，其中 1 个可买入",
+		"数据日期 2026-12-16",
+		"正常",
+		"数据", "2026-12-16",
+		"方法", "3 验证 · 2 观察",
+		"候选", "1 个",
+		"持仓", "2 只",
+		"今日候选 · 1 个（1 个可买入）",
 		"排名", "代码", "动作", "得分", "买入窗口", "仓位上限", "数据日期",
-		"#1", "000001", "买入",
+		"#1", "000001",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the today page does not show %q; texts %q", want, tt.Texts())
@@ -172,15 +187,135 @@ func TestTheTodayPageShowsTheSummaryCardsAndTheCandidates(t *testing.T) {
 	}
 }
 
-func TestTheTodayPageSaysWhyTheListIsEmpty(t *testing.T) {
+// TestTheTodayPageSaysWhyItHasNothingToShow checks that a day with
+// nothing to show says why in the first band itself, and offers the next
+// step: the user must not have to read three tiles to find out what is
+// missing.
+func TestTheTodayPageSaysWhyItHasNothingToShow(t *testing.T) {
 	today := sampleToday()
 	today.Selection = nil
-	today.Empty = dashboard.EmptyState{Reason: "no_methods", Title: "还没有选股方法", Message: "方法由自动研究/挖掘生成后在列表中展示。"}
+	today.Empty = dashboard.EmptyState{
+		Reason:  dashboard.ReasonNoVerifiedMethods,
+		Title:   "还没有通过验证的方法",
+		Message: "方法库里有 3 个方法，但没有一个通过验证门槛（其中 3 个被拒绝）。",
+		Actions: []dashboard.Action{{Kind: dashboard.ActionSeedMethods, Label: "载入内置示例方法", Primary: true}},
+	}
+	today.Brief = dashboard.Brief{
+		Title:   "还没有通过验证的方法",
+		Detail:  today.Empty.Message,
+		Tone:    dashboard.BriefAttention,
+		Actions: today.Empty.Actions,
+	}
 	tt := ui.NewTester(func() { TodayPage(&fakeData{today: today}, &fakeSync{}, nil)("") }, 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("还没有选股方法") || !tt.HasText("方法由自动研究/挖掘生成后在列表中展示。") {
-		t.Fatalf("the empty-reason card is missing; texts %q", tt.Texts())
+	if !tt.HasText("还没有通过验证的方法") {
+		t.Fatalf("the page does not lead with the state; texts %q", tt.Texts())
+	}
+	if !tt.HasText("方法库里有 3 个方法，但没有一个通过验证门槛（其中 3 个被拒绝）。") {
+		t.Fatalf("the page does not say what is missing; texts %q", tt.Texts())
+	}
+	if !tt.HasText("载入内置示例方法") {
+		t.Fatalf("the page does not offer the next step; texts %q", tt.Texts())
+	}
+}
+
+// TestTheTodayPageStartsTheSyncTheBriefAsksFor checks that the button
+// the read model names really starts the work: a day that says
+// 「现在同步行情」 must not leave the user with a button that does nothing.
+func TestTheTodayPageStartsTheSyncTheBriefAsksFor(t *testing.T) {
+	today := sampleToday()
+	today.Selection = nil
+	today.Empty = dashboard.EmptyState{
+		Reason:  dashboard.ReasonDataNotSynced,
+		Title:   "行情数据尚未就绪",
+		Message: "库内最新交易日 2026-12-21 尚未构建快照（最近快照 2026-12-18）",
+		Actions: []dashboard.Action{
+			{Kind: dashboard.ActionSync, Label: "现在同步行情", Primary: true},
+			{Kind: dashboard.ActionResearch, Label: "先了解方法机制"},
+		},
+	}
+	today.Brief = dashboard.Brief{
+		Title:   "行情数据未就绪",
+		Detail:  today.Empty.Message,
+		Tone:    dashboard.BriefBlocked,
+		Actions: today.Empty.Actions,
+	}
+	tt := ui.NewTester(func() { TodayPage(&fakeData{today: today}, &fakeSync{}, nil)("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("未就绪") {
+		t.Fatalf("a day that is not ready does not say so; texts %q", tt.Texts())
+	}
+	if !tt.HasText("库内最新交易日 2026-12-21 尚未构建快照") {
+		t.Fatalf("the page does not say what the data lacks; texts %q", tt.Texts())
+	}
+	if err := tt.Click("现在同步行情"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("同步：1/1 初始化完成") {
+		t.Fatalf("the next step did not start the sync; texts %q", tt.Texts())
+	}
+}
+
+// TestTheTodayPageSaysWhatNeedsDoingWhenAPositionMustBeSold checks that a
+// position that has to be sold is the first thing the page asks of the
+// user, and that its button takes them there.
+func TestTheTodayPageSaysWhatNeedsDoingWhenAPositionMustBeSold(t *testing.T) {
+	today := sampleToday()
+	today.Positions = dashboard.PositionStatus{HoldingCount: 3, UrgentActions: 2, LatestRunDate: "2026-12-16"}
+	var route string
+	tt := ui.NewTester(func() {
+		TodayPage(&fakeData{today: today}, &fakeSync{}, func(p string) { route = p })("")
+	}, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("今日待办") {
+		t.Fatalf("the page does not ask for what has to be done; texts %q", tt.Texts())
+	}
+	if !tt.HasText("持仓里有 2 只需要减仓或退出") {
+		t.Fatalf("the page does not say how many; texts %q", tt.Texts())
+	}
+	if err := tt.Click("查看卖出队列"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if route != shell.RoutePositions {
+		t.Fatalf("the todo went to %q, want %q", route, shell.RoutePositions)
+	}
+}
+
+// TestTheTodayPageOpensTheExclusionsWhereTheActionSays checks that
+// 「查看排除原因」 opens the card of the reasons: the action has to take the
+// user where it says.
+func TestTheTodayPageOpensTheExclusionsWhereTheActionSays(t *testing.T) {
+	today := sampleToday()
+	today.Selection.ExclusionCounts = map[string]int{"insufficient_data": 12, "method_not_eligible": 288}
+	today.Selection.SampleExclusions = []selection.Exclusion{
+		{Code: "000001", ReasonCode: "insufficient_data", Detail: "missing features: gap_pct"},
+	}
+	today.Brief = dashboard.Brief{
+		Title:   "今天没有方法通过证据门槛",
+		Detail:  "本次扫描 5200 只股票、5 个通过资格的方法，没有一只同时满足证据门槛。",
+		Tone:    dashboard.BriefNeutral,
+		Actions: []dashboard.Action{{Kind: dashboard.ActionViewExclusions, Label: "查看排除原因", Primary: true}},
+	}
+	tt := ui.NewTester(func() { TodayPage(&fakeData{today: today}, &fakeSync{}, nil)("") }, 1280, 800)
+	settle(tt)
+
+	if tt.HasText("missing features: gap_pct") {
+		t.Fatalf("the exclusions are open when the page opens; texts %q", tt.Texts())
+	}
+	if err := tt.Click("查看排除原因"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("missing features: gap_pct") {
+		t.Fatalf("the action did not open the exclusions; texts %q", tt.Texts())
+	}
+	if !tt.HasText("数据不足（缺特征）") {
+		t.Fatalf("the reason is not in the Chinese of the user; texts %q", tt.Texts())
 	}
 }
 
@@ -218,10 +353,10 @@ func TestTheTodayPageKeepsTheWorkLogClosedUntilOpened(t *testing.T) {
 	if tt.HasText("第 1 条") {
 		t.Fatalf("the work log is open when the page opens; texts %q", tt.Texts())
 	}
-	if !tt.HasText("展开工作日志") {
+	if !tt.HasText("展开运行记录") {
 		t.Fatalf("the closed work log has no way to open it; texts %q", tt.Texts())
 	}
-	if err := tt.Click("展开工作日志"); err != nil {
+	if err := tt.Click("展开运行记录"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -229,7 +364,7 @@ func TestTheTodayPageKeepsTheWorkLogClosedUntilOpened(t *testing.T) {
 	if !tt.HasText("第 1 条") || !tt.HasText("第 7 条") {
 		t.Fatalf("the work log does not open; texts %q", tt.Texts())
 	}
-	if err := tt.Click("收起工作日志"); err != nil {
+	if err := tt.Click("收起运行记录"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -245,6 +380,12 @@ func TestTheTodayPageStartsTheSyncAndShowsItsProgress(t *testing.T) {
 	tt := ui.NewTester(func() { TodayPage(data, syncSvc, nil)("") }, 1280, 800)
 	settle(tt)
 
+	// The sync box lives in the folded 「数据与工具」 card: the user
+	// opens it when they need it.
+	if err := tt.Click("展开数据与工具"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if err := tt.Focus("同步代码输入"); err != nil {
 		t.Fatal(err)
 	}
@@ -568,24 +709,37 @@ func TestTheSellCardShowsTheBasisIdsShortWithTheWholeOneOnHover(t *testing.T) {
 // page stays put and the body under it scrolls at 960x640, so that the
 // last card of the day is reachable in a short window.
 func TestTheTodayPageScrollsAtNarrowHeight(t *testing.T) {
-	tt := ui.NewTester(func() { TodayPage(&fakeData{today: sampleToday()}, &fakeSync{}, nil)("") }, 960, 640)
+	today := sampleToday()
+	// A day with a long run log is taller than a short window: the body
+	// under the header has to scroll to reach the last card.
+	for i := 1; i <= 8; i++ {
+		today.WorkLog.Available = true
+		today.WorkLog.Lines = append(today.WorkLog.Lines, dashboard.WorkLogLine{
+			Key: fmt.Sprintf("log-%d", i), Label: "日志", Detail: fmt.Sprintf("第 %d 条", i), Value: i,
+		})
+	}
+	tt := ui.NewTester(func() { TodayPage(&fakeData{today: today}, &fakeSync{}, nil)("") }, 960, 640)
 	settle(tt)
 
 	headerBefore, ok := tt.Find("今日决策")
 	if !ok {
 		t.Fatal("the header is not on the page")
 	}
-	bottomBefore, ok := tt.Find("同步进度：空闲")
-	if !ok {
-		t.Fatalf("the sync card is not on the page; texts %q", tt.Texts())
+	if err := tt.Click("展开运行记录"); err != nil {
+		t.Fatal(err)
 	}
-	clickAfterScrollProbe(t, tt, "同步进度：空闲", 640)
+	settle(tt)
+	bottomBefore, ok := tt.Find("展开数据与工具")
+	if !ok {
+		t.Fatalf("the last card is not on the page; texts %q", tt.Texts())
+	}
+	clickAfterScrollProbe(t, tt, "展开数据与工具", 640)
 
 	headerAfter, ok := tt.Find("今日决策")
 	if !ok || headerAfter != headerBefore {
 		t.Fatalf("the header scrolled with the body: before %v after %v (found=%v)", headerBefore, headerAfter, ok)
 	}
-	bottomAfter, ok := tt.Find("同步进度：空闲")
+	bottomAfter, ok := tt.Find("展开数据与工具")
 	if !ok || bottomAfter.Y >= bottomBefore.Y {
 		t.Fatalf("the body did not scroll: bottom before %v after %v (found=%v)", bottomBefore, bottomAfter, ok)
 	}

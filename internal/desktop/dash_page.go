@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -10,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
-	"github.com/sjzsdu/tongstock/internal/selection"
 )
 
 // DashboardService is what the 决策 pages and the settings page read: the
@@ -50,15 +50,19 @@ func TodayPage(svc DashboardService, sync SyncService, navigate func(string)) sh
 func todayPage(svc DashboardService, sync SyncService, navigate func(string), refreshShell func()) shell.Page {
 	return func(string) {
 		codes := ui.NewSignal("")
-		progress := ui.NewSignal("")
+		task := ui.NewSignal("")
 		running := ui.NewSignal(false)
 		revision := ui.NewSignal(0)
+		// exclusionsOpen is opened by the 「查看排除原因」 of the conclusion,
+		// so that the action really takes the user where it says.
+		exclusionsOpen := ui.NewSignal(false)
 
-		// follow keeps the progress line of one sync task, and refreshes the
-		// page (and the shell) when it ends.
-		follow := func(ch <-chan SyncProgress, err error) {
+		// follow keeps the line of one background task: its progress while
+		// it runs, and what it did when it ends. The page (and the shell)
+		// reads the day again when it ends.
+		follow := func(prefix string, ch <-chan SyncProgress, err error) {
 			if err != nil {
-				progress.Set(err.Error())
+				task.Set(prefix + err.Error())
 				return
 			}
 			running.Set(true)
@@ -71,7 +75,7 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 					}
 					update := p
 					c.Post(func() {
-						progress.Set(fmt.Sprintf("%d/%d %s", update.Done, update.Total, msg))
+						task.Set(fmt.Sprintf("%s%d/%d %s", prefix, update.Done, update.Total, msg))
 						if update.Ended {
 							running.Set(false)
 							revision.Update(func(n int) int { return n + 1 })
@@ -89,7 +93,7 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 		// 今日决策 in the sidebar follows it.
 		startSync := func() {
 			ch, err := sync.Start(syncCodes(codes))
-			follow(ch, err)
+			follow("同步：", ch, err)
 		}
 
 		// startAll is the one-click bootstrap: securities master → full
@@ -99,11 +103,11 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 		startAll := func() {
 			bulk, ok := sync.(BulkSyncService)
 			if !ok {
-				progress.Set("当前内核不支持一键初始化")
+				task.Set("当前内核不支持一键初始化")
 				return
 			}
 			ch, err := bulk.StartAll()
-			follow(ch, err)
+			follow("同步：", ch, err)
 		}
 
 		today := ui.NewAsync(func() int { return revision.Get() }, func(ctx context.Context, _ int) (*dashboard.Today, error) {
@@ -111,13 +115,83 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 		})
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
+		actionSvc := todayActionService(svc)
+		posRunner := todayPositionRunner(svc)
+
+		// seedMethods loads the built-in example methods: it backtests them
+		// on the real tables, so it is a long task that runs in the
+		// background and says what it did on the line of the task.
+		seedMethods := func() {
+			if actionSvc == nil {
+				return
+			}
+			ch, err := actionSvc.SeedMethods()
+			follow("载入方法：", ch, err)
+		}
+
+		// runSelection runs the daily selection on the newest frozen ready
+		// snapshot; the page reads the day again when it ends.
+		runSelection := func() {
+			if actionSvc == nil {
+				return
+			}
+			running.Set(true)
+			task.Set("选股：正在运行…")
+			c := ui.Current()
+			go func() {
+				out, err := actionSvc.RunSelection(context.Background())
+				c.Post(func() {
+					running.Set(false)
+					if err != nil {
+						task.Set("选股失败：" + err.Error())
+						return
+					}
+					task.Set("选股完成：" + out.Summary)
+					refresh()
+				})
+			}()
+		}
+
+		// runPositionDecision runs the sell-side decision on the same
+		// snapshot, for the holdings the user already has.
+		runPositionDecision := func() {
+			if posRunner == nil {
+				return
+			}
+			running.Set(true)
+			task.Set("持仓判断：正在运行…")
+			c := ui.Current()
+			go func() {
+				out, err := posRunner.RunPositionDecision(context.Background())
+				c.Post(func() {
+					running.Set(false)
+					if err != nil {
+						task.Set("持仓判断失败：" + err.Error())
+						return
+					}
+					task.Set("持仓判断完成：" + out.Summary)
+					refresh()
+				})
+			}()
+		}
+
+		handlers := todayHandlers{
+			sync:                sync,
+			startSync:           startSync,
+			startAll:            startAll,
+			navigate:            navigate,
+			seedMethods:         seedMethods,
+			runSelection:        runSelection,
+			runPositionDecision: runPositionDecision,
+			openExclusions:      func() { exclusionsOpen.Set(true) },
+		}
+
 		// The page fills the window: the header with its actions stays
 		// and the body under it is the only thing that scrolls, so that
 		// a window of 960×640 still reaches the last card.
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
-			PageHeader("今日决策", nil, func() {
-				ui.Button("刷新").OnClick(refresh)
-			})
+			followData(refresh)
+			PageHeader("今日决策", nil)
 			ui.ScrollView().Style(style.Of(
 				style.Width(style.Fill),
 				style.Grow(1),
@@ -131,19 +205,28 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 					ui.Loading(func() {
 						LoadingRows(3)
 					}, func() {
-						ui.Show(func() bool { return today.Get() != nil }, func() {
-							todaySummaryCards(today)
-						})
-						todayEmptyCard(today)
-						todayCandidates(today, navigate)
-						todayWorkLog(today)
+						todayBody(today.Get, handlers, task, codes, running, exclusionsOpen)
 					})
 				})
-				todayActionCards(svc, refresh)
-				todaySyncCard(codes, progress, running, sync, startSync, startAll)
 			})
 		})
 	}
+}
+
+// todayBody is what the today page shows under its header: the state of
+// the day, what the user has to do, the candidates, the run's details and the
+// data tools. It takes the read model as a function, so that the page
+// follows the day as it is read again.
+func todayBody(today func() *dashboard.Today, h todayHandlers, task *ui.Signal[string],
+	codes *ui.Signal[string], running *ui.Signal[bool], exclusionsOpen *ui.Signal[bool]) {
+	ui.Show(func() bool { return today() != nil }, func() {
+		todayBrief(today, h, task)
+		todayTodo(today, h)
+		todayCandidates(today, h.navigate)
+	})
+	todayRunDetails(today)
+	todayExclusions(today, exclusionsOpen)
+	todayDataTools(today, h, codes, running)
 }
 
 // syncCodes splits the text of the sync input into the codes to sync.
@@ -153,89 +236,361 @@ func syncCodes(codes *ui.Signal[string]) []string {
 	})
 }
 
-// todaySummaryCards is the line of the three summary cards: 方法健康 /
-// 持仓概览 / 选股概览. In a narrow window the line wraps and the cards
-// stack (desktop-shell states.md).
-func todaySummaryCards(today *ui.Async[*dashboard.Today]) {
-	ui.Row().Style(style.Of(
+// todayHandlers 是今日决策页上各个动作的入口：内核算出来的下一步、同步、
+// 运行与跳转都从这里来，页面只负责把它们画出来。
+type todayHandlers struct {
+	sync                SyncService
+	startSync           func()
+	startAll            func()
+	navigate            func(string)
+	seedMethods         func()
+	runSelection        func()
+	runPositionDecision func()
+	openExclusions      func()
+}
+
+// todayActionService 是页面上那些一次性动作的服务：内核没有它们时，页面只读。
+func todayActionService(svc DashboardService) ActionService {
+	if a, ok := svc.(ActionService); ok {
+		return a
+	}
+	return nil
+}
+
+// todayPositionRunner 是持仓判断的服务：内核没有它时，页面不提供重跑。
+func todayPositionRunner(svc DashboardService) PositionRunner {
+	if p, ok := svc.(PositionRunner); ok {
+		return p
+	}
+	return nil
+}
+
+// 概览与现状的语气：ok 绿、attention 黄、blocked 红、neutral 灰。
+// neutral 是「今天确实没有事要做」，它不是故障，所以它不穿红。
+const (
+	todayToneOK        = "ok"
+	todayToneAttention = "attention"
+	todayToneBlocked   = "blocked"
+	todayToneNeutral   = "neutral"
+)
+
+// todayToneColor 是一个语气的颜色。
+func todayToneColor(tone string) style.Color {
+	switch tone {
+	case todayToneOK:
+		return shell.StatusOK
+	case todayToneAttention:
+		return shell.StatusAttention
+	case todayToneBlocked:
+		return shell.StatusBlocked
+	default:
+		return shell.TextMuted
+	}
+}
+
+// todayToneLabel 是一个语气的名字：首屏那一枚徽标上的字。
+func todayToneLabel(tone string) string {
+	switch tone {
+	case todayToneOK:
+		return "正常"
+	case todayToneAttention:
+		return "待处理"
+	case todayToneBlocked:
+		return "未就绪"
+	default:
+		return "无待办"
+	}
+}
+
+// todayBrief 是首屏那块概览：今天是什么状态、下一步做什么，再把数据、
+// 方法、候选与持仓的数字摆成一行。打开软件第一眼看到的就是它，用户不必先
+// 看懂几个指标块，才知道今天该做什么。
+func todayBrief(today func() *dashboard.Today, h todayHandlers, task *ui.Signal[string]) {
+	ui.Column().Style(style.Of(
 		style.Width(style.Fill),
-		style.Gap(12),
-		style.Wrap(true),
+		style.Background(shell.Surface),
+		style.BorderColor(shell.Border),
+		style.BorderWidth(1),
+		style.Radius(shell.Radius12),
+		style.Padding(shell.Space16),
+		style.Gap(shell.Space12),
 	)).Children(func() {
-		StatTile("方法健康", func() string {
-			t := today.Get()
-			if t == nil {
-				return ""
-			}
-			return fmt.Sprintf("验证 %d · 观察 %d · 系统健康 %s", t.Methods.Verified, t.Methods.Observing, deskHealthLabel(t.Health.Overall))
-		}(), func() string { return "ok" })
-		StatTile("持仓概览", func() string {
-			t := today.Get()
-			if t == nil {
-				return ""
-			}
-			return fmt.Sprintf("持仓 %d 只 · 紧急动作 %d · 最近决策 %s",
-				t.Positions.HoldingCount, t.Positions.UrgentActions, orDash(t.Positions.LatestRunDate))
-		}(), func() string {
-			t := today.Get()
-			if t != nil && t.Positions.UrgentActions > 0 {
-				return "attention"
-			}
-			return "ok"
+		ui.Row().Style(style.Of(
+			style.Width(style.Fill),
+			style.Gap(shell.Space12),
+			style.Align(style.Center),
+			style.Wrap(true),
+		)).Children(func() {
+			ui.Text(func() string { return todayToneLabel(today().Brief.Tone) }).Style(style.Of(
+				style.FontSize(shell.FontSizeMuted),
+				style.FontWeight(style.Bold),
+				style.TextColor(style.Hex("#0b1220")),
+				style.Background(func() style.Color { return todayToneColor(today().Brief.Tone) }),
+				style.Radius(999),
+				style.Padding(2, 8),
+			))
+			ui.Text(func() string { return todayBriefTitle(today()) }).Style(style.Of(
+				style.FontSize(20),
+				style.FontWeight(style.Bold),
+				style.TextColor(shell.Text),
+			))
 		})
-		StatTile("选股概览", func() string {
-			t := today.Get()
-			if t == nil {
-				return ""
-			}
-			if t.Selection == nil {
-				return "暂无选股结果"
-			}
-			return fmt.Sprintf("%s · 候选 %d · 买入 %d",
-				t.Selection.SnapshotDate, t.Selection.CandidateCount, t.Selection.BuyCount)
-		}(), func() string { return "ok" })
+		ui.Text(func() string { return todayBriefDetail(today()) }).Style(shellMutedText)
+		ui.Show(func() bool { return len(today().Brief.Actions) > 0 }, func() {
+			ui.Row().Style(style.Of(style.Gap(shell.Space8), style.Align(style.Center), style.Wrap(true))).Children(func() {
+				todayActionButtons(today, h)
+			})
+		})
+		ui.Show(func() bool { return task.Get() != "" }, func() {
+			ui.Text(task.Get).Style(shellMutedText)
+		})
+		todayStatusChips(today)
 	})
 }
 
-// todayCard is one summary card: its title and one line of facts, which
-// follows the read model as it refreshes.
-func todayCard(today *ui.Async[*dashboard.Today], title string, facts func(*dashboard.Today) string) {
-	ui.Column().Style(shellCardStyle).Children(func() {
-		ui.Text(title).Style(style.Of(
+// todayBriefTitle 是概览的标题：读模型给了就用它的，没有（旧的读模型）就
+// 退回空榜状态的那一句，首屏不留白。
+func todayBriefTitle(t *dashboard.Today) string {
+	if t == nil {
+		return ""
+	}
+	if t.Brief.Title != "" {
+		return t.Brief.Title
+	}
+	return t.Empty.Title
+}
+
+// todayBriefDetail 是概览的依据：它站在哪一天的数据上、为什么。
+func todayBriefDetail(t *dashboard.Today) string {
+	if t == nil {
+		return ""
+	}
+	if t.Brief.Detail != "" {
+		return t.Brief.Detail
+	}
+	return t.Empty.Message
+}
+
+// todaySecondaryKinds 是概览带上的次行动：内核可能给其中任意几个，页面按
+// 固定顺序摆出来，主行动永远只有一个。
+var todaySecondaryKinds = []string{
+	dashboard.ActionSeedMethods,
+	dashboard.ActionRunSelection,
+	dashboard.ActionViewExclusions,
+	dashboard.ActionResearch,
+}
+
+// todayActionButtons 是内核算出来的下一步：主行动一个，次行动若干。
+// 每一种行动在桌面端都有自己的去处，页面只把内核的措辞摆出来。
+func todayActionButtons(today func() *dashboard.Today, h todayHandlers) {
+	ui.Show(func() bool { return todayPrimaryAction(today()) != nil }, func() {
+		ui.PrimaryButton(func() string {
+			a := todayPrimaryAction(today())
+			if a == nil {
+				return ""
+			}
+			return a.Label
+		}).OnClick(func() { todayRunAction(todayPrimaryAction(today()), h) })
+	})
+	for _, kind := range todaySecondaryKinds {
+		ui.Show(func() bool {
+			a := todayActionOfKind(today(), kind)
+			return a != nil && !a.Primary
+		}, func() {
+			ui.Button(func() string {
+				a := todayActionOfKind(today(), kind)
+				if a == nil {
+					return ""
+				}
+				return a.Label
+			}).OnClick(func() { todayRunAction(todayActionOfKind(today(), kind), h) })
+		})
+	}
+}
+
+// todayPrimaryAction 是内核标为主行动的那一步。
+func todayPrimaryAction(t *dashboard.Today) *dashboard.Action {
+	if t == nil {
+		return nil
+	}
+	for i := range t.Brief.Actions {
+		if t.Brief.Actions[i].Primary {
+			return &t.Brief.Actions[i]
+		}
+	}
+	return nil
+}
+
+// todayActionOfKind 是内核给的某一步，没有就是没有。
+func todayActionOfKind(t *dashboard.Today, kind string) *dashboard.Action {
+	if t == nil {
+		return nil
+	}
+	for i := range t.Brief.Actions {
+		if t.Brief.Actions[i].Kind == kind {
+			return &t.Brief.Actions[i]
+		}
+	}
+	return nil
+}
+
+// todayRunAction 是内核的下一步在桌面端的去处：同步、载入方法、跑选股、
+// 看排除原因或去研究。内核只说做什么，桌面端决定怎么做。
+func todayRunAction(a *dashboard.Action, h todayHandlers) {
+	if a == nil {
+		return
+	}
+	switch a.Kind {
+	case dashboard.ActionSync:
+		h.startAll()
+	case dashboard.ActionSeedMethods:
+		h.seedMethods()
+	case dashboard.ActionRunSelection:
+		h.runSelection()
+	case dashboard.ActionViewExclusions:
+		h.openExclusions()
+	case dashboard.ActionResearch:
+		if h.navigate != nil {
+			h.navigate(shell.RouteResearch)
+		}
+	}
+}
+
+// todayStatusChips 是概览下面的一行现状：数据、方法、候选与持仓。
+// 每个数字带着它自己的颜色，坏了就是坏了，不再用绿色装成正常。
+func todayStatusChips(today func() *dashboard.Today) {
+	ui.Row().Style(style.Of(
+		style.Width(style.Fill),
+		style.Gap(shell.Space20),
+		style.Align(style.Center),
+		style.Wrap(true),
+	)).Children(func() {
+		todayChip("数据", func() string { return todayDataValue(today()) }, func() string { return todayDataTone(today()) })
+		todayChip("方法", func() string { return todayMethodValue(today()) }, func() string { return todayMethodTone(today()) })
+		todayChip("候选", func() string { return todayCandidateValue(today()) }, func() string { return todayCandidateTone(today()) })
+		todayChip("持仓", func() string { return todayPositionValue(today()) }, func() string { return todayPositionTone(today()) })
+	})
+}
+
+// todayChip 是一个现状：状态点、名字与它的值。
+func todayChip(label string, value func() string, tone func() string) {
+	ui.Row().Style(style.Of(style.Gap(shell.Space4), style.Align(style.Center))).Children(func() {
+		ui.Text("●").Style(style.Of(
+			style.FontSize(shell.FontSizeMuted),
+			style.TextColor(func() style.Color { return todayToneColor(tone()) }),
+		))
+		ui.Text(label).Style(shellMutedText)
+		ui.Text(value).Style(style.Of(
 			style.FontSize(shell.FontBody),
 			style.FontWeight(style.Bold),
 			style.TextColor(shell.Text),
 		))
-		ui.Text(func() string {
-			t := today.Get()
-			if t == nil {
-				return ""
-			}
-			return facts(t)
-		}).Style(shellMutedText)
 	})
 }
 
-// todayEmptyCard is the card that says why the candidate list is empty,
-// with the words of the read model. It only shows when the read model
-// names a reason that is not「有候选」.
-func todayEmptyCard(today *ui.Async[*dashboard.Today]) {
-	ui.Show(func() bool {
-		t := today.Get()
-		return t != nil && t.Empty.Reason != "" && t.Empty.Reason != dashboard.ReasonHasCandidates
-	}, func() {
+// todayDataValue 是数据现状的值：决策站在哪一天的数据上。
+func todayDataValue(t *dashboard.Today) string {
+	if t == nil || t.Data.LatestSnapshotDate == "" {
+		return "无快照"
+	}
+	return t.Data.LatestSnapshotDate
+}
+
+// todayDataTone 是数据现状的颜色：新鲜是绿的，落后是黄的，没有快照是红的。
+func todayDataTone(t *dashboard.Today) string {
+	if t == nil || t.Data.LatestSnapshotID == "" {
+		return todayToneBlocked
+	}
+	if !t.Data.Fresh {
+		return todayToneAttention
+	}
+	return todayToneOK
+}
+
+// todayMethodValue 是方法现状的值：验证了几个、观察了几个。
+func todayMethodValue(t *dashboard.Today) string {
+	if t == nil {
+		return "0 验证 · 0 观察"
+	}
+	return fmt.Sprintf("%d 验证 · %d 观察", t.Methods.Verified, t.Methods.Observing)
+}
+
+// todayMethodTone 是方法现状的颜色：一个能用的方法都没有，是红的。
+func todayMethodTone(t *dashboard.Today) string {
+	if t == nil {
+		return todayToneBlocked
+	}
+	switch {
+	case t.Methods.Verified > 0:
+		return todayToneOK
+	case t.Methods.Observing > 0:
+		return todayToneAttention
+	default:
+		return todayToneBlocked
+	}
+}
+
+// todayCandidateValue 是今日候选的值。
+func todayCandidateValue(t *dashboard.Today) string {
+	if t == nil || t.Selection == nil {
+		return "未跑选股"
+	}
+	return fmt.Sprintf("%d 个", t.Selection.CandidateCount)
+}
+
+// todayCandidateTone 是候选现状的颜色：没有候选不是故障，是没有事要做。
+func todayCandidateTone(t *dashboard.Today) string {
+	if t == nil || t.Selection == nil {
+		return todayToneAttention
+	}
+	if t.Selection.CandidateCount > 0 {
+		return todayToneOK
+	}
+	return todayToneNeutral
+}
+
+// todayPositionValue 是持仓现状的值。
+func todayPositionValue(t *dashboard.Today) string {
+	if t == nil {
+		return "0 只"
+	}
+	return fmt.Sprintf("%d 只", t.Positions.HoldingCount)
+}
+
+// todayPositionTone 是持仓现状的颜色：有要处理的卖出就是黄的。
+func todayPositionTone(t *dashboard.Today) string {
+	if t != nil && t.Positions.UrgentActions > 0 {
+		return todayToneAttention
+	}
+	return todayToneNeutral
+}
+
+// todayTodo 是「今日待办」：只有真的有事要用户动手时才有这一块。
+// 没有事的时候它整个不出现，页面上不留空卡片。
+func todayTodo(today func() *dashboard.Today, h todayHandlers) {
+	ui.Show(func() bool { return today().Positions.UrgentActions > 0 }, func() {
 		ui.Column().Style(shellCardStyle).Children(func() {
-			ui.Text(func() string { return today.Get().Empty.Title }).Style(shellBodyText)
-			ui.Text(func() string { return today.Get().Empty.Message }).Style(shellMutedText)
+			ui.Text("今日待办").Style(shellSectionTitle)
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Align(style.Center), style.Wrap(true))).Children(func() {
+				ui.Text(func() string {
+					t := today()
+					return fmt.Sprintf("持仓里有 %d 只需要减仓或退出，最近一次判断在 %s",
+						t.Positions.UrgentActions, orDash(t.Positions.LatestRunDate))
+				}).Style(shellBodyText)
+				ui.Spacer()
+				ui.PrimaryButton("查看卖出队列").OnClick(func() {
+					if h.navigate != nil {
+						h.navigate(shell.RoutePositions)
+					}
+				})
+			})
 		})
 	})
 }
 
-// todayColumn is one column of the candidate table.
-type todayColumn struct{ key, label string }
-
 // todayCandidateColumns are the columns of the candidate table, in order.
-var todayCandidateColumns = []todayColumn{
+// The table of the page and the test of it share this one list.
+var todayCandidateColumns = []PageColumn{
 	{"rank", "排名"},
 	{"code", "代码"},
 	{"action", "动作"},
@@ -245,33 +600,27 @@ var todayCandidateColumns = []todayColumn{
 	{"date", "数据日期"},
 }
 
-// todayVisibleColumns drops the data-date column in a narrow window
-// (desktop-shell states.md).
-func todayVisibleColumns() []todayColumn {
-	if windowWidth() >= shell.NarrowWidth {
-		return todayCandidateColumns
-	}
-	out := make([]todayColumn, 0, len(todayCandidateColumns)-1)
-	for _, c := range todayCandidateColumns {
-		if c.key != "date" {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-// todayCandidates is the table of the candidates of the day: a header row,
-// then one row per candidate. A row goes to the detail page of its stock.
-func todayCandidates(today *ui.Async[*dashboard.Today], navigate func(string)) {
+// todayCandidates is the table of the candidates of the day: the title with
+// the count, a header row, then one row per candidate. A row goes to the
+// detail page of its stock.
+func todayCandidates(today func() *dashboard.Today, navigate func(string)) {
 	ui.Show(func() bool {
-		t := today.Get()
+		t := today()
 		return t != nil && t.Selection != nil && len(t.Selection.Candidates) > 0
 	}, func() {
 		ui.Column().Style(shellCardStyle).Children(func() {
-			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Align(style.Center), style.Wrap(true))).Children(func() {
+				ui.Text(func() string {
+					t := today()
+					if t.Selection == nil {
+						return "今日候选"
+					}
+					return fmt.Sprintf("今日候选 · %d 个（%d 个可买入）",
+						t.Selection.CandidateCount, t.Selection.BuyCount)
+				}).Style(shellSectionTitle)
 				ui.Spacer()
 				ui.Button("复制候选代码").OnClick(func() {
-					t := today.Get()
+					t := today()
 					if t == nil || t.Selection == nil {
 						return
 					}
@@ -287,13 +636,10 @@ func todayCandidates(today *ui.Async[*dashboard.Today], navigate func(string)) {
 			// height of its rows (desktop-shell spec §3).
 			deskTableArea(func() {
 				DeskTable(DeskTableOptions{
-					PageID: PageSelection,
-					Columns: []PageColumn{
-						{"rank", "排名"}, {"code", "代码"}, {"action", "动作"}, {"score", "得分"},
-						{"buy_window", "买入窗口"}, {"position_cap", "仓位上限"}, {"date", "数据日期"},
-					},
+					PageID:  PageSelection,
+					Columns: todayCandidateColumns,
 					Rows: func() []PageRow {
-						t := today.Get()
+						t := today()
 						if t == nil || t.Selection == nil {
 							return nil
 						}
@@ -320,7 +666,7 @@ func todayCandidates(today *ui.Async[*dashboard.Today], navigate func(string)) {
 					// other cell keeps the click that opens the stock.
 					Cell: func(row PageRow, col PageColumn) {
 						if col.Key == "action" {
-							actionBadge(deskActionLabel(row.Cells["action"]), deskActionTone(row.Cells["action"]))
+							actionBadge(deskCandidateActionLabel(row.Cells["action"]), deskCandidateActionTone(row.Cells["action"]))
 							return
 						}
 						deskCell(deskRow{row: row}, col, "code", func(r PageRow) {
@@ -333,92 +679,175 @@ func todayCandidates(today *ui.Async[*dashboard.Today], navigate func(string)) {
 	})
 }
 
-// todayCandidateRow is one candidate: 排名 / 代码 / 动作 / 得分 / 买入
-// 窗口 / 仓位上限 / 数据日期. A click goes to the detail page of the
-// stock.
-func todayCandidateRow(c selection.Candidate, navigate func(string)) {
-	r := ui.Row().Style(style.Of(
-		style.Width(style.Fill),
-		style.Gap(12),
-		style.Padding(4, 8),
-	))
-	if navigate != nil && c.Code != "" {
-		r = r.OnClick(func() { navigate(shell.StockPath(c.Code)) })
-	}
-	positionCap := "—"
-	if c.PositionCapPct > 0 {
-		positionCap = fmt.Sprintf("%.0f%%", c.PositionCapPct)
-	}
-	r.Children(func() {
-		ui.Text(fmt.Sprintf("#%d", c.Rank)).Style(style.Of(shellBodyText, style.Font(monoFont)))
-		ui.Text(c.Code).Style(shellMonoText)
-		ui.Text(deskActionLabel(c.Action)).Style(shellBodyText)
-		ui.Text(fmt.Sprintf("%.1f", c.Score)).Style(shellMonoText)
-		ui.Text(orDash(c.BuyWindow)).Style(shellBodyText)
-		ui.Text(positionCap).Style(style.Of(shellBodyText, style.Font(monoFont)))
-		if windowWidth() >= shell.NarrowWidth {
-			ui.Text(c.DataDate).Style(shellMutedText)
-		}
+// todayRunDetails is the work log of the day: every line says how many
+// stocks were scanned and why the others were left out, with the number
+// and the saying apart. It is closed when the page opens: the log is the
+// detail of a day the user asks for, not its summary.
+func todayRunDetails(today func() *dashboard.Today) {
+	open := ui.NewSignal(false)
+	ui.Show(func() bool {
+		t := today()
+		return t != nil && t.WorkLog.Available && len(t.WorkLog.Lines) > 0
+	}, func() {
+		collapsibleCard("运行记录", "上一次选股扫了多少只、各因为什么被排除。", open, func() {
+			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8))).Children(func() {
+				ui.For(func() []dashboard.WorkLogLine { return today().WorkLog.Lines },
+					func(l dashboard.WorkLogLine) string { return l.Key },
+					func(l dashboard.WorkLogLine) {
+						ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Align(style.Center))).Children(func() {
+							ui.Text(l.Label).Style(style.Of(
+								style.Width(120),
+								style.FontSize(shell.FontBody),
+								style.TextColor(shell.Text),
+							))
+							ui.Text(strconv.Itoa(l.Value)).Style(style.Of(
+								style.FontSize(shell.FontBody),
+								style.Font(monoFont),
+								style.TextColor(todayLogToneColor(l.Tone)),
+							))
+							ui.Text(l.Detail).Style(shellMutedText)
+						})
+					})
+			})
+		})
 	})
 }
 
-// todayWorkLog is the work log of the day. It is closed when the page
-// opens: the log is the detail of a day the user asks for, not its
-// summary, so it takes a click to read (desktop-shell spec §3).
-func todayWorkLog(today *ui.Async[*dashboard.Today]) {
-	open := ui.NewSignal(false)
+// todayLogToneColor is the colour of a number of the work log: a positive
+// count is green, a warning one is amber.
+func todayLogToneColor(tone string) style.Color {
+	switch tone {
+	case "positive":
+		return shell.StatusOK
+	case "warning":
+		return shell.StatusAttention
+	default:
+		return shell.Text
+	}
+}
+
+// todayExclusionCount is one reason and how many stocks it left out.
+type todayExclusionCount struct {
+	key   string
+	label string
+	count int
+}
+
+// todayExclusionCounts are the reasons of this run, most first.
+func todayExclusionCounts(t *dashboard.Today) []todayExclusionCount {
+	if t == nil || t.Selection == nil {
+		return nil
+	}
+	out := make([]todayExclusionCount, 0, len(t.Selection.ExclusionCounts))
+	for code, count := range t.Selection.ExclusionCounts {
+		out = append(out, todayExclusionCount{key: code, label: deskExclusionReasonLabel(code), count: count})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].count != out[j].count {
+			return out[i].count > out[j].count
+		}
+		return out[i].key < out[j].key
+	})
+	return out
+}
+
+// todayLine is one line of a list: its key and its text.
+type todayLine struct {
+	key  string
+	text string
+}
+
+// todayExclusionSamples are a few of the stocks that were left out, with the
+// reason and what the kernel said about it.
+func todayExclusionSamples(t *dashboard.Today) []todayLine {
+	if t == nil || t.Selection == nil {
+		return nil
+	}
+	out := make([]todayLine, 0, len(t.Selection.SampleExclusions))
+	for i, x := range t.Selection.SampleExclusions {
+		out = append(out, todayLine{
+			key: strconv.Itoa(i),
+			text: fmt.Sprintf("%s %s：%s", orDash(x.Code),
+				deskExclusionReasonLabel(x.ReasonCode), x.Detail),
+		})
+	}
+	return out
+}
+
+// todayExclusions is what the run left out: how many per reason and a few
+// samples. The 「查看排除原因」 of the conclusion opens this card, so that
+// the action really takes the user where it says.
+func todayExclusions(today func() *dashboard.Today, open *ui.Signal[bool]) {
 	ui.Show(func() bool {
-		t := today.Get()
-		return t != nil && t.WorkLog.Available && len(t.WorkLog.Lines) > 0
+		t := today()
+		return t != nil && t.Selection != nil && len(t.Selection.ExclusionCounts) > 0
 	}, func() {
-		ui.Column().Style(shellCardStyle).Children(func() {
-			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
-				ui.Text("工作日志").Style(shellSectionTitle)
-				ui.Spacer()
-				ui.Button(func() string {
-					if open.Get() {
-						return "收起工作日志"
-					}
-					return "展开工作日志"
-				}).OnClick(func() { open.Set(!open.Peek()) })
-			})
-			ui.Show(func() bool { return open.Get() }, func() {
-				ui.For(func() []dashboard.WorkLogLine {
-					t := today.Get()
-					if t == nil {
-						return nil
-					}
-					return t.WorkLog.Lines
-				}, func(l dashboard.WorkLogLine) string { return l.Key }, func(l dashboard.WorkLogLine) {
-					ui.Text(func() string {
-						return fmt.Sprintf("%s %s: %d", l.Label, l.Detail, l.Value)
-					}).Style(shellMutedText)
+		collapsibleCard("排除原因", "没有进候选的股票，各因为什么被排除。", open, func() {
+			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8))).Children(func() {
+				ui.For(func() []todayExclusionCount { return todayExclusionCounts(today()) },
+					func(e todayExclusionCount) string { return e.key },
+					func(e todayExclusionCount) {
+						ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Align(style.Center))).Children(func() {
+							ui.Text(e.label).Style(style.Of(
+								style.Width(180),
+								style.FontSize(shell.FontBody),
+								style.TextColor(shell.Text),
+							))
+							ui.Text(strconv.Itoa(e.count)).Style(style.Of(
+								style.FontSize(shell.FontBody),
+								style.Font(monoFont),
+								style.TextColor(shell.Text),
+							))
+						})
+					})
+				ui.Show(func() bool { return len(todayExclusionSamples(today())) > 0 }, func() {
+					ui.Text("样本").Style(shellBodyText)
+					ui.For(func() []todayLine { return todayExclusionSamples(today()) },
+						func(l todayLine) string { return l.key },
+						func(l todayLine) {
+							ui.Text(l.text).Style(shellMutedText)
+						})
 				})
 			})
 		})
 	})
 }
 
-// todaySyncCard is the card of the sync task: the codes to sync, the
-// button that starts it, the way out, and the progress line (desktop-shell
-// spec §3).
-func todaySyncCard(codes, progress *ui.Signal[string], running *ui.Signal[bool], sync SyncService, startSync, startAll func()) {
-	ui.Column().Style(shellCardStyle).Children(func() {
-		ui.Text("同步数据").Style(shellSectionTitle)
-		ui.Text("同步日线后会自动更新今日快照；首次使用请点「一键初始化」：证券主数据 → 全市场日线 → 今日快照。").Style(shellMutedText)
-		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
-			ui.TextInput(codes).Placeholder("000001,600519").Label("同步代码输入")
-			ui.PrimaryButton("同步数据").Disabled(func() bool { return running.Get() }).OnClick(startSync)
-			ui.PrimaryButton("一键初始化").Disabled(func() bool { return running.Get() }).OnClick(startAll)
-			ui.Button("取消同步").Disabled(func() bool { return !running.Get() }).OnClick(func() { sync.Cancel() })
+// todayDataTools is the data and the tools: syncing the quotes, loading the
+// example methods, running the selection and the sell-side decision by hand.
+// It is closed when the page opens: daily work does not need it, and a day
+// that needs it says so in the conclusion above.
+func todayDataTools(today func() *dashboard.Today, h todayHandlers, codes *ui.Signal[string], running *ui.Signal[bool]) {
+	open := ui.NewSignal(false)
+	collapsibleCard("数据与工具", "同步行情、载入示例方法、手动重跑选股与持仓判断。", open, func() {
+		ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12))).Children(func() {
+			ui.Text("同步数据").Style(shellBodyText)
+			ui.Text("同步日线后会自动更新今日快照；首次使用请点「一键初始化」：证券主数据 → 全市场日线 → 今日快照。").Style(shellMutedText)
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center), style.Wrap(true))).Children(func() {
+				ui.TextInput(codes).Placeholder("000001,600519").Label("同步代码输入")
+				ui.PrimaryButton("同步数据").Disabled(func() bool { return running.Get() }).OnClick(h.startSync)
+				ui.PrimaryButton("一键初始化").Disabled(func() bool { return running.Get() }).OnClick(h.startAll)
+				ui.Button("取消同步").Disabled(func() bool { return !running.Get() }).OnClick(func() {
+					if h.sync != nil {
+						h.sync.Cancel()
+					}
+				})
+			})
+			ui.Text("手动运行").Style(shellBodyText)
+			todayRunRow("运行选股", "在最新 frozen + ready 快照上运行全部可信方法。", "运行选股", h.runSelection)
+			todayRunRow("运行持仓判断", "基于真实持仓与最新 frozen 快照生成不可变卖出决策。", "运行持仓判断", h.runPositionDecision)
 		})
-		ui.Text(func() string {
-			v := progress.Get()
-			if v == "" {
-				return "同步进度：空闲"
-			}
-			return "同步进度：" + v
-		}).Style(shellMutedText)
+	})
+}
+
+// todayRunRow is one run the user starts by hand: what it is, the button
+// that starts it, and where it says what it did.
+func todayRunRow(title, hint, button string, run func()) {
+	ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Align(style.Center), style.Wrap(true))).Children(func() {
+		ui.Text(title).Style(shellBodyText)
+		ui.Text(hint).Style(shellMutedText)
+		ui.Spacer()
+		ui.PrimaryButton(button).OnClick(run)
 	})
 }
 
@@ -444,9 +873,8 @@ func sellQueuePage(svc DashboardService, runner PositionRunner) shell.Page {
 		// and the decisions under it scroll, so that a short window
 		// reaches the last one.
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
-			PageHeader("持仓卖出", nil, func() {
-				ui.Button("刷新").OnClick(refresh)
-			})
+			followData(refresh)
+			PageHeader("持仓卖出", nil)
 			ui.ScrollView().Style(style.Of(
 				style.Width(style.Fill),
 				style.Grow(1),
@@ -496,7 +924,7 @@ func sellQueueMeta(queue *ui.Async[SellQueue]) {
 		if !q.CreatedAt.IsZero() {
 			created = q.CreatedAt.Format(dateLayout)
 		}
-		return fmt.Sprintf("决策运行 %s · 快照 %s · 引擎 %s · 决策 %d 条 · %s",
+		return fmt.Sprintf("决策运行 %s · 行情日 %s · 引擎 %s · 决策 %d 条 · %s",
 			q.ID, q.SnapshotDate, q.EngineVersion, len(q.Decisions), created)
 	}).Style(shellMutedText)
 }
@@ -676,7 +1104,7 @@ type sellDecisionBasis struct{ label, id string }
 // in the order the run writes them.
 func sellDecisionBases(d SellDecision) []sellDecisionBasis {
 	all := []sellDecisionBasis{
-		{"快照", d.SnapshotID},
+		{"行情基准", d.SnapshotID},
 		{"方法", d.MethodID},
 		{"版本", d.MethodVersionID},
 		{"选股", d.SelectionRunID},
@@ -727,36 +1155,6 @@ func sellDecisionJoinedLine(label string, parts func() []string) {
 	ui.Show(func() bool { return len(parts()) > 0 }, func() {
 		ui.Text(func() string { return label + ": " + strings.Join(parts(), "；") }).Style(shellMutedText)
 	})
-}
-
-// todayActionCards offers the one-shot runs of the daily chain on the today
-// page, when the service supports them.
-func todayActionCards(svc DashboardService, refresh func()) {
-	if actionSvc, ok := svc.(ActionService); ok {
-		running := ui.NewSignal(false)
-		result := ui.NewSignal("")
-		run := func() {
-			running.Set(true)
-			result.Set("正在运行选股…")
-			c := ui.Current()
-			go func() {
-				out, err := actionSvc.RunSelection(context.Background())
-				c.Post(func() {
-					running.Set(false)
-					if err != nil {
-						result.Set("选股失败：" + err.Error())
-						return
-					}
-					result.Set(out.Summary + "　" + out.Detail)
-					refresh()
-				})
-			}()
-		}
-		actionCard("运行选股", "在最新 frozen + ready 快照上运行全部可信方法。", "运行选股", running, result, run)
-	}
-	if posRunner, ok := svc.(PositionRunner); ok {
-		positionActionCard(posRunner, nil)
-	}
 }
 
 // sortedSellDecisions orders decisions by action then priority.

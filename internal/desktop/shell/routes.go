@@ -70,7 +70,6 @@ var navGroups = []NavGroup{
 		{Path: RouteWatchlist, Title: "自选股", Icon: iconWatchlist},
 		{Path: RoutePools, Title: "股票池", Icon: iconPools},
 		{Path: RouteChart, Title: "K 线与指标", Icon: iconChart},
-		{Path: RouteMarket, Title: "市场快照", Icon: iconMarket},
 		{Path: RouteBlocks, Title: "板块", Icon: iconBlocks},
 		{Path: RouteUniverse, Title: "证券主数据", Icon: iconUniverse},
 	}},

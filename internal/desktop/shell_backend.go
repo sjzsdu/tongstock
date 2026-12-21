@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
+	"github.com/sjzsdu/tongstock/pkg/tdx"
 )
 
 // ShellBackend adapts the facade and the sync service to the shell's
@@ -38,6 +39,7 @@ func (b *ShellBackend) Status(ctx context.Context) (shell.Status, error) {
 	}
 	return shell.Status{
 		DataDate:      today.Data.LatestKlineDate,
+		DataTime:      b.facade.LatestDataTime(today.Data.LatestKlineDate),
 		Freshness:     shellFreshness(today),
 		UrgentActions: today.Positions.UrgentActions,
 		RefreshedAt:   refreshLabel(b.sync.lastRefresh()),
@@ -129,6 +131,26 @@ func (f *Facade) SetLastRefresh(at string) {
 	if err != nil {
 		log.Printf("写入上次刷新时间失败，忽略：%v", err)
 	}
+}
+
+// LatestDataTime returns when the bars of the given trading day were last
+// written to the local store, as the top bar's 数据日期 shows it: the
+// clock of that write ("15:04"). It is "" when the store does not know —
+// no daily bars yet, or nothing has written that date.
+func (f *Facade) LatestDataTime(date string) string {
+	if f == nil || f.engine == nil || f.engine.Storage == nil || date == "" {
+		return ""
+	}
+	var at int64
+	err := f.engine.Storage.DB().QueryRow(
+		`SELECT COALESCE(MAX(last_sync_at), 0) FROM kline_sync_state
+		 WHERE ktype = ? AND last_date = ?`,
+		int(tdx.ParseKlineType("day")), date,
+	).Scan(&at)
+	if err != nil || at <= 0 {
+		return ""
+	}
+	return time.Unix(at, 0).Format("15:04")
 }
 
 // shellFreshness is the state of the data the chrome shows: blocked when

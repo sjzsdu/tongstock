@@ -61,7 +61,7 @@ func selectionCell(row PageRow, col PageColumn) {
 		actionBadge(label, tone)
 		return
 	case "action":
-		actionBadge(deskActionLabel(row.Cells["action"]), deskActionTone(row.Cells["action"]))
+		actionBadge(deskCandidateActionLabel(row.Cells["action"]), deskCandidateActionTone(row.Cells["action"]))
 		return
 	}
 	deskCell(deskRow{row: row}, col, "", nil)
@@ -118,11 +118,10 @@ func SelectionPage(svc ActionService) shell.Page {
 		}
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			PageHeader("信号筛选 / 选股结果", nil, func() {
-				ui.Button("刷新").OnClick(refresh)
-			})
+			followData(refresh)
+			PageHeader("信号筛选 / 选股结果", nil)
 			OfflineBanner(svc)
-			actionCard("运行选股", "在最新 frozen + ready 快照上运行全部可信方法。", "运行选股", running, result, run)
+			actionCard("运行选股", "运行前自动准备最新行情；然后在这份行情上跑全部可信方法。", "运行选股", running, result, run)
 			if screener, ok := svc.(ScreenService); ok {
 				screenCard(screener)
 			}
@@ -479,8 +478,8 @@ func MethodsPage(svc ActionService) shell.Page {
 		}
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
+			followData(refresh)
 			PageHeader("我的选股方法", nil, func() {
-				ui.Button("刷新").Disabled(func() bool { return busy.Get() }).OnClick(refresh)
 				ui.PrimaryButton("新增方法").
 					Disabled(func() bool { return busy.Get() || addRunning.Get() }).
 					OnClick(func() { addOpen.Set(true) })
@@ -703,7 +702,7 @@ func positionActionCard(runner PositionRunner, refresh func()) {
 			})
 		}()
 	}
-	actionCard("运行持仓判断", "基于真实持仓与最新 frozen 快照生成不可变卖出决策。", "运行持仓判断", running, result, run)
+	actionCard("运行持仓判断", "基于真实持仓与最新行情生成不可变卖出决策。", "运行持仓判断", running, result, run)
 }
 
 func mustFloat(s string) float64 { v, _ := strconv.ParseFloat(s, 64); return v }

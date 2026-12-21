@@ -122,9 +122,58 @@ func (f *fakeUniverse) Universe(query, exchange string) (UniverseView, error) {
 // fakeTopics is the news service of the 新闻热点 page.
 type fakeTopics struct {
 	view TopicView
+	feed []FeedRow
+	// queries records the feed queries the page made, so tests can assert
+	// that sort, source and "load more" reach the facade.
+	queries []NewsFeedQuery
 }
 
 func (f *fakeTopics) HotTopics(context.Context, string) (TopicView, error) { return f.view, nil }
+
+func (f *fakeTopics) NewsPage(_ context.Context, q NewsFeedQuery) (NewsPageView, error) {
+	f.queries = append(f.queries, q)
+	rows := f.feed
+	if rows == nil {
+		rows = []FeedRow{}
+	}
+	// Honor the requested source filter, as the real facade does.
+	if q.Source != "" {
+		filtered := make([]FeedRow, 0, len(rows))
+		for _, r := range rows {
+			if r.Source == q.Source {
+				filtered = append(filtered, r)
+			}
+		}
+		rows = filtered
+	}
+	// "Load more" asks for a bigger prefix; with a fixed stub the visible
+	// rows do not grow, but the query is still recorded.
+	hasMore := len(rows) > 30
+	message := ""
+	if len(rows) == 0 {
+		message = "还没有资讯，展开「数据管理」抓取一次。"
+	}
+	return NewsPageView{
+		Feed:      NewsFeedView{Rows: rows, Total: len(rows), HasMore: hasMore},
+		Topics:    f.view,
+		UpdatedAt: f.view.TradingDate + " 09:00",
+		Status:    f.view.Status,
+		Message:   message,
+	}, nil
+}
+
+// manyFeedRows builds a stream long enough to exercise "load more".
+func manyFeedRows(n int) []FeedRow {
+	rows := make([]FeedRow, 0, n)
+	for i := 1; i <= n; i++ {
+		rows = append(rows, FeedRow{
+			Time:   fmt.Sprintf("2026-12-18 %02d:%02d", 9+(i/60), i%60),
+			Source: "财联社", Title: fmt.Sprintf("媒体快讯%d", i),
+			Summary: "一条重要的市场消息。", Hot: n - i + 1,
+		})
+	}
+	return rows
+}
 
 // sampleTopicHeadlines are the representative news that put a stock on the
 // list: the evidence the detail pane shows when a row is chosen.
@@ -314,6 +363,54 @@ func TestTheBlockTableHasNoBareTypeCode(t *testing.T) {
 	}
 }
 
+// TestTheBlockDetailTilesShareOneRow checks that the overview tiles of a
+// block sit side by side in one row, sharing the room of the card, instead
+// of each taking a whole line of its own.
+func TestTheBlockDetailTilesShareOneRow(t *testing.T) {
+	svc := &fakeBlocks{
+		summaries: []BlockSummary{{Name: "银行", Count: 5}},
+		detail: BlockDetail{
+			Name: "银行", Count: 5,
+			LiuCap: 308872.67, TotalCap: 396086.03,
+			AvgChange: -0.36, Up: 2, Down: 3,
+			Members: []BlockMember{{Code: "600519", Name: "贵州茅台"}},
+		},
+	}
+	tt := ui.NewTester(func() { BlocksPage(svc, nil)("") }, 1280, 800)
+	settle(tt)
+	if err := tt.Click("银行"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	labels := []string{"成分股", "流通市值合计", "总市值合计", "平均涨跌", "上涨 / 下跌"}
+	rects := make([]ui.Rect, 0, len(labels))
+	for _, label := range labels {
+		r, ok := tt.Find("stat:" + label)
+		if !ok {
+			t.Fatalf("the tile %q is not on the detail page; texts %q", label, tt.Texts())
+		}
+		rects = append(rects, r)
+	}
+	for i, r := range rects {
+		if i == 0 {
+			continue
+		}
+		prev := rects[i-1]
+		if r.Y >= prev.Y+prev.H || prev.Y >= r.Y+r.H {
+			t.Errorf("tile %q is on another line: %v then %v; the tiles should share one row", labels[i], prev, r)
+			continue
+		}
+		if r.X < prev.X+prev.W {
+			t.Errorf("tile %q overlaps the previous one: %v then %v", labels[i], prev, r)
+		}
+	}
+	last := rects[len(rects)-1]
+	if span := last.X + last.W - rects[0].X; span < 900 {
+		t.Errorf("the tiles span only %v DIPs; they should fill the row: %v", span, rects)
+	}
+}
+
 // TestTheLeaderColumnKeepsTheLongValueOnHover checks that the leader column
 // is a long column: the whole value shows on hover when the window narrows.
 func TestTheLeaderColumnKeepsTheLongValueOnHover(t *testing.T) {
@@ -444,44 +541,88 @@ func TestTheUniversePageSaysHowManyRowsItShows(t *testing.T) {
 	}
 }
 
-// TestTheTopicsPageSortsByTheMentions checks the table of the 新闻热点
-// page: the mentions are numbers, and the rows follow them.
-func TestTheTopicsPageSortsByTheMentions(t *testing.T) {
+// TestTheTopicsPageShowsTheNewsStream checks that entering the page shows
+// the media stream first: each item carries its outlet, time and heat, and
+// its related stock is one click into that stock.
+func TestTheTopicsPageShowsTheNewsStream(t *testing.T) {
+	svc := &fakeTopics{
+		view: TopicView{Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok"},
+		feed: []FeedRow{
+			{Time: "2026-12-18 09:42", Source: "财联社", Title: "央行宣布降准", Summary: "释放长期资金约 1 万亿。", Hot: 98, Stocks: []string{"601398"}, URL: "https://example.com/a"},
+			{Time: "2026-12-18 09:31", Source: "东方财富", Title: "中国移动中标 AI 集采", Hot: 92, Stocks: []string{"600941"}},
+		},
+	}
+	var path string
+	tt := ui.NewTester(func() { TopicsPage(svc, func(p string) { path = p })("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("各家媒体最新消息") {
+		t.Fatalf("the media stream is missing; texts %q", tt.Texts())
+	}
+	for _, want := range []string{
+		"央行宣布降准", "财联社 · 2026-12-18 09:42 · 热度 98",
+		"释放长期资金约 1 万亿。", "中国移动中标 AI 集采",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("the stream lost %q; texts %q", want, tt.Texts())
+		}
+	}
+	// A related stock in a news item opens that stock.
+	if err := tt.Click("个股 601398"); err != nil {
+		t.Fatal(err)
+	}
+	if path != "/stock/601398" {
+		t.Fatalf("the stock chip went to %q, want %q", path, "/stock/601398")
+	}
+}
+
+// TestTheTopicsPageSortsAndFiltersTheStream checks that switching between
+// heat and time, and choosing an outlet, reach the facade as feed queries.
+func TestTheTopicsPageSortsAndFiltersTheStream(t *testing.T) {
+	svc := &fakeTopics{
+		view: TopicView{Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok"},
+		feed: []FeedRow{
+			{Time: "2026-12-18 09:42", Source: "财联社", Title: "降准", Hot: 98},
+			{Time: "2026-12-18 09:31", Source: "东方财富", Title: "中标", Hot: 92},
+		},
+	}
+	tt := ui.NewTester(func() { TopicsPage(svc, nil)("") }, 1280, 800)
+	settle(tt)
+
+	if len(svc.queries) == 0 {
+		t.Fatal("entering the page did not load the stream")
+	}
+	if got := svc.queries[0].SortBy; got != "hot" {
+		t.Fatalf("the default sort is %q, want hot", got)
+	}
+	if err := tt.Click("按最新"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	last := svc.queries[len(svc.queries)-1]
+	if last.SortBy != "time" {
+		t.Fatalf("after 按最新 the sort is %q, want time", last.SortBy)
+	}
+}
+
+// TestAHotStockTileOpensTheStock checks that the supporting hot-stock cards
+// are clickable into the stock itself.
+func TestAHotStockTileOpensTheStock(t *testing.T) {
 	svc := &fakeTopics{view: TopicView{
 		Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok",
 		Rows: []TopicRow{
 			{Rank: 1, Code: "600519", Name: "贵州茅台", Mentions: 100, HotScore: 9},
-			{Rank: 2, Code: "000001", Name: "平安银行", Mentions: 9, HotScore: 100},
-			{Rank: 3, Code: "600036", Name: "招商银行", Mentions: 10, HotScore: 50},
 		},
 	}}
 	var path string
 	tt := ui.NewTester(func() { TopicsPage(svc, func(p string) { path = p })("") }, 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("留空为今天") {
-		t.Fatalf("the page does not say what an empty date means; texts %q", tt.Texts())
-	}
-	if err := tt.Click("提及"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
-	assertRowsAreInOrder(t, tt, "000001", "600036", "600519")
-
-	// A row is chosen first (to read why it is hot); the stock is then
-	// one click away in the detail pane.
-	if err := tt.Click("600519"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
-	if !tt.HasText("上榜原因") {
-		t.Fatalf("the row did not open the detail pane; texts %q", tt.Texts())
-	}
 	if err := tt.Click("查看个股"); err != nil {
 		t.Fatal(err)
 	}
 	if path != "/stock/600519" {
-		t.Fatalf("the detail went to %q, want %q", path, "/stock/600519")
+		t.Fatalf("the tile went to %q, want %q", path, "/stock/600519")
 	}
 }
 
@@ -581,12 +722,13 @@ func manyTopicRows(n int) []TopicRow {
 }
 
 // TestTheTopicsPageScrollsAtNarrowHeight checks that the header of the
-// 新闻热点 page stays put while a long hot list scrolls in a short window.
+// 新闻热点 page stays put while the long media stream scrolls in a short
+// window.
 func TestTheTopicsPageScrollsAtNarrowHeight(t *testing.T) {
-	svc := &fakeTopics{view: TopicView{
-		Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok",
-		Rows: manyTopicRows(40),
-	}}
+	svc := &fakeTopics{
+		view: TopicView{Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok"},
+		feed: manyFeedRows(40),
+	}
 	tt := ui.NewTester(func() { TopicsPage(svc, nil)("") }, 960, 640)
 	settle(tt)
 
@@ -594,16 +736,16 @@ func TestTheTopicsPageScrollsAtNarrowHeight(t *testing.T) {
 	if !ok {
 		t.Fatal("the page has no header")
 	}
-	firstBefore, ok := tt.Find("热点股1")
+	anchor, ok := tt.Find("媒体快讯1")
 	if !ok {
-		t.Fatalf("the first row is not on the page; texts %q", tt.Texts())
+		t.Fatalf("the first news item is not on the page; texts %q", tt.Texts())
 	}
-	// Scroll inside the list until the last row comes into view.
+	// Scroll inside the stream until a later item comes into view.
 	for i := 0; i < 40; i++ {
-		if _, ok := tt.Find("热点股40"); ok {
+		if _, ok := tt.Find("媒体快讯40"); ok {
 			break
 		}
-		tt.Scroll(ui.Point{X: 300, Y: firstBefore.Y + 60}, 0, 400)
+		tt.Scroll(ui.Point{X: 300, Y: anchor.Y + 60}, 0, 400)
 		settle(tt)
 	}
 
@@ -611,8 +753,8 @@ func TestTheTopicsPageScrollsAtNarrowHeight(t *testing.T) {
 	if !ok || headerAfter != headerBefore {
 		t.Fatalf("the header scrolled with the body: before %v after %v (found=%v)", headerBefore, headerAfter, ok)
 	}
-	if _, ok := tt.Find("热点股40"); !ok {
-		t.Fatalf("the list cannot scroll to its last row; texts %q", tt.Texts())
+	if _, ok := tt.Find("媒体快讯40"); !ok {
+		t.Fatalf("the stream cannot scroll to a later item; texts %q", tt.Texts())
 	}
 }
 
@@ -681,10 +823,9 @@ func TestTopicSourcesLabelKeepsTheLongListShort(t *testing.T) {
 	}
 }
 
-// TestTheTopicsPageExplainsTheRefreshActions checks that the page says what
-// the header refresh and the two maintenance buttons each do, so a reader
-// can tell reading the list from fetching new data.
-func TestTheTopicsPageExplainsTheRefreshActions(t *testing.T) {
+// TestTheTopicsPageExplainsTheMaintenance checks that the folded 数据管理
+// section, once opened, says what each maintenance button does.
+func TestTheTopicsPageExplainsTheMaintenance(t *testing.T) {
 	svc := &topicOpsStub{view: TopicView{
 		Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok",
 		Rows: []TopicRow{{Rank: 1, Code: "600519", Name: "贵州茅台", Mentions: 3, HotScore: 9, Sources: "财联社"}},
@@ -692,10 +833,26 @@ func TestTheTopicsPageExplainsTheRefreshActions(t *testing.T) {
 	tt := ui.NewTester(func() { TopicsPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
+	opened := false
+	for _, h := range tt.Texts() {
+		if strings.Contains(h, "数据管理") {
+			opened = true
+		}
+	}
+	if !opened {
+		t.Fatalf("the page has no folded 数据管理 section; texts %q", tt.Texts())
+	}
+	if err := tt.Click("数据管理（抓取资讯 / 重建关联，通常无需手动操作）"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	for _, line := range newsOpsHelpLines {
 		if !tt.HasText(line) {
 			t.Fatalf("the page does not explain %q; texts %q", line, tt.Texts())
 		}
+	}
+	if !tt.HasText("抓取最新资讯") || !tt.HasText("重建关联") {
+		t.Fatalf("the maintenance buttons are missing; texts %q", tt.Texts())
 	}
 }
 
@@ -716,70 +873,42 @@ func (f *topicOpsStub) ReindexNews(context.Context) (ActionResult, error) {
 	return ActionResult{Title: "关联重建完成", Summary: "修改 2 条"}, nil
 }
 
-// TestTheTopicsPageShowsWhyAStockIsHot checks that choosing a row opens the
-// representative news behind the rank: the page is worthless without it.
-func TestTheTopicsPageShowsWhyAStockIsHot(t *testing.T) {
-	svc := &fakeTopics{view: TopicView{
-		Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok",
-		Rows: []TopicRow{
-			{Rank: 1, Code: "600519", Name: "贵州茅台", Mentions: 12, HotScore: 130, Sources: "财联社、东方财富", Headlines: sampleTopicHeadlines()},
-			{Rank: 2, Code: "000001", Name: "平安银行", Mentions: 3, HotScore: 40, Sources: "财联社"},
+// TestTheTopicsPageOffersTheOriginalArticle checks that a news item with a
+// URL offers a way to read the original, and one without does not. The click
+// itself is not tested: opening a URL calls the OS browser.
+func TestTheTopicsPageOffersTheOriginalArticle(t *testing.T) {
+	svc := &fakeTopics{
+		view: TopicView{Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok"},
+		feed: []FeedRow{
+			{Time: "2026-12-18 09:42", Source: "财联社", Title: "有原文的新闻", Hot: 90, URL: "https://example.com/a"},
+			{Time: "2026-12-18 09:31", Source: "东方财富", Title: "没有原文的新闻", Hot: 80},
 		},
-	}}
-	var path string
-	tt := ui.NewTester(func() { TopicsPage(svc, func(p string) { path = p })("") }, 1280, 800)
+	}
+	tt := ui.NewTester(func() { TopicsPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("在榜单中选中一行") {
-		t.Fatalf("the detail pane does not say how to use it; texts %q", tt.Texts())
+	if !tt.HasText("有原文的新闻") || !tt.HasText("没有原文的新闻") {
+		t.Fatalf("the stream lost an item; texts %q", tt.Texts())
 	}
-	if tt.HasText("茅台发布三季报超预期") {
-		t.Fatalf("the detail pane shows news before a row is chosen; texts %q", tt.Texts())
-	}
-
-	if err := tt.Click("贵州茅台"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
-
-	for _, want := range []string{"上榜原因", "茅台发布三季报超预期", "营收与净利双增", "数据源原生关联", "白酒板块集体走强"} {
-		if !tt.HasText(want) {
-			t.Fatalf("the detail pane lost %q; texts %q", want, tt.Texts())
-		}
-	}
-	// Each headline with an article offers the way to read it. We check
-	// the button, not the click: opening a real URL calls the OS browser.
-	if n := countExactText(tt.Texts(), "打开原文"); n != 2 {
-		t.Fatalf("the pane has %d open-article buttons, want 2; texts %q", n, tt.Texts())
-	}
-
-	// The stock itself is still one click away from the detail pane.
-	if err := tt.Click("查看个股"); err != nil {
-		t.Fatal(err)
-	}
-	if path != "/stock/600519" {
-		t.Fatalf("the detail went to %q, want %q", path, "/stock/600519")
+	if n := countExactText(tt.Texts(), "打开原文"); n != 1 {
+		t.Fatalf("there are %d open-article buttons, want 1; texts %q", n, tt.Texts())
 	}
 }
 
-// TestTheTopicsPageSaysWhenAStockHasNoHeadlines checks the empty state of
-// the detail pane: a row with no representative news says so, not blank.
-func TestTheTopicsPageSaysWhenAStockHasNoHeadlines(t *testing.T) {
+// TestTheTopicsPageShowsAnEmptyStreamState checks that an empty stream says
+// so, instead of showing a blank area.
+func TestTheTopicsPageShowsAnEmptyStreamState(t *testing.T) {
 	svc := &fakeTopics{view: TopicView{
 		Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok",
-		Rows: []TopicRow{
-			{Rank: 1, Code: "000001", Name: "平安银行", Mentions: 3, HotScore: 40, Sources: "财联社"},
-		},
 	}}
 	tt := ui.NewTester(func() { TopicsPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
-	if err := tt.Click("平安银行"); err != nil {
-		t.Fatal(err)
+	if !tt.HasText("还没有资讯") {
+		t.Fatalf("the empty stream says nothing; texts %q", tt.Texts())
 	}
-	settle(tt)
-	if !tt.HasText("没有可展示的代表新闻") {
-		t.Fatalf("the empty detail pane says nothing; texts %q", tt.Texts())
+	if !tt.HasText("这一天没有热点股票") {
+		t.Fatalf("the empty hot list says nothing; texts %q", tt.Texts())
 	}
 }
 

@@ -183,8 +183,8 @@ func HoldingsPage(svc HoldingsService) shell.Page {
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			// The header stays put while the body scrolls.
+			followData(refresh)
 			PageHeader("持仓与交易", nil, func() {
-				ui.Button("刷新").OnClick(refresh)
 				ui.PrimaryButton("记录成交").
 					Disabled(func() bool { return running.Get() || deleting.Get() }).
 					OnClick(func() { tradeOpen.Set(true) })

@@ -17,14 +17,74 @@ import (
 	"github.com/sjzsdu/tongstock/internal/adapter/validationrepo"
 	"github.com/sjzsdu/tongstock/internal/marketsnapshot"
 	"github.com/sjzsdu/tongstock/internal/methodregistry"
-	"github.com/sjzsdu/tongstock/internal/methodseed"
 	"github.com/sjzsdu/tongstock/internal/methods"
+	"github.com/sjzsdu/tongstock/internal/methodseed"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/internal/selection"
 )
 
-// RunSelection runs every trusted method on the newest frozen ready
-// snapshot, which is what `tongstock select run` produces.
+// prepareRunSnapshot makes the newest daily bar usable for a run: it builds,
+// freezes and materialises that day's snapshot when there is none yet, and
+// returns its ID. The user never sees the snapshot itself — a data problem
+// is reported as a data problem, not as a snapshot.
+func (f *Facade) prepareRunSnapshot(ctx context.Context) (string, error) {
+	dates, err := dashboardrepo.NewKlineDateReader(f.engine.Storage)
+	if err != nil {
+		return "", fmt.Errorf("读取日线失败: %w", err)
+	}
+	date, err := dates.LatestKlineDate()
+	if err != nil {
+		return "", fmt.Errorf("读取日线失败: %w", err)
+	}
+	if date == "" {
+		return "", fmt.Errorf("本地还没有日线，先在今日决策同步行情")
+	}
+	var id string
+	err = f.withWriteLock(ctx, func() error {
+		items, err := f.snapshots.ListMarketSnapshots(date, date, "ready")
+		if err != nil {
+			return fmt.Errorf("读取行情基准失败: %w", err)
+		}
+		for _, item := range items {
+			if item != nil && item.Frozen {
+				id = item.ID
+				return nil
+			}
+		}
+		builder := marketsnapshot.NewBuilder(
+			marketsnapshotrepo.NewSQLiteUniverseProvider(f.engine.Storage),
+			marketsnapshotrepo.NewSQLiteWatermarkProvider(f.engine.Storage),
+			marketsnapshotrepo.NewSQLiteTradingCalendar(f.engine.Storage),
+		)
+		builder.CoverageThreshold = 0.99
+		builder.MaxGappedCodes = 50
+		builder.PriceAdjustment = "forward"
+		snapshot, err := builder.Build(date, marketsnapshot.DefaultUniverseUsable())
+		if err != nil {
+			return fmt.Errorf("准备 %s 的行情数据失败: %w", date, err)
+		}
+		if snapshot.Status != marketsnapshot.StatusReady {
+			return fmt.Errorf("%s 的日线只有 %d/%d 只，数据不完整；先在今日决策同步全市场日线再运行",
+				date, snapshot.ReadyKlineCodes, snapshot.ExpectedKlineCodes)
+		}
+		if err := f.snapshots.SaveMarketSnapshot(snapshot); err != nil {
+			return fmt.Errorf("保存行情基准失败: %w", err)
+		}
+		if err := f.snapshots.FreezeMarketSnapshot(snapshot.ID); err != nil {
+			return fmt.Errorf("锁定行情基准失败: %w", err)
+		}
+		snapshot.Frozen = true
+		if _, err := f.buildFeatures(snapshot); err != nil {
+			return fmt.Errorf("计算特征失败: %w", err)
+		}
+		id = snapshot.ID
+		return nil
+	})
+	return id, err
+}
+
+// RunSelection runs every trusted method on the newest daily bar, preparing
+// that day's data first, which is what `tongstock select run` produces.
 func (f *Facade) RunSelection(ctx context.Context) (ActionResult, error) {
 	engine, err := selection.NewEngine(f.snapshots, f.methodRepo, f.selectionRepo)
 	if err != nil {
@@ -34,7 +94,7 @@ func (f *Facade) RunSelection(ctx context.Context) (ActionResult, error) {
 		Builder: &marketsnapshot.Builder{}, Snapshots: f.snapshots,
 		Features: marketsnapshotrepo.NewSQLiteFeatureEngine(f.engine.Storage),
 	})
-	id, err := f.latestFrozenReady()
+	id, err := f.prepareRunSnapshot(ctx)
 	if err != nil {
 		return ActionResult{}, err
 	}
@@ -49,21 +109,22 @@ func (f *Facade) RunSelection(ctx context.Context) (ActionResult, error) {
 	}
 	return ActionResult{
 		Title: "选股完成",
-		Summary: fmt.Sprintf("选股运行 %s：候选 %d，买入 %d（快照 %s）",
+		Summary: fmt.Sprintf("选股运行 %s：候选 %d，买入 %d（行情日 %s）",
 			run.ID, run.CandidateCount, run.BuyCount, run.SnapshotDate),
 		Detail: fmt.Sprintf("方法 %d 个 · 扫描 %d 只 · 状态 %s",
 			run.EligibleMethods, run.ScannedStocks, deskSelectionStatusLabel(run.Status)),
 	}, nil
 }
 
-// RunPositionDecision runs the sell-side decision on the newest frozen ready
-// snapshot, which is what `tongstock position decide` produces.
+// RunPositionDecision runs the sell-side decision on the newest daily bar,
+// preparing that day's data first, which is what `tongstock position decide`
+// produces.
 func (f *Facade) RunPositionDecision(ctx context.Context) (ActionResult, error) {
 	engine, err := positiondecision.NewEngine(f.snapshots, f.holdings, f.methodRepo, f.positions)
 	if err != nil {
 		return ActionResult{}, fmt.Errorf("初始化持仓判断引擎失败: %w", err)
 	}
-	id, err := f.latestFrozenReady()
+	id, err := f.prepareRunSnapshot(ctx)
 	if err != nil {
 		return ActionResult{}, err
 	}
@@ -78,7 +139,7 @@ func (f *Facade) RunPositionDecision(ctx context.Context) (ActionResult, error) 
 	}
 	return ActionResult{
 		Title:   "持仓判断完成",
-		Summary: fmt.Sprintf("决策运行 %s：决策 %d 条（快照 %s）", run.ID, len(run.Decisions), run.SnapshotDate),
+		Summary: fmt.Sprintf("决策运行 %s：决策 %d 条（行情日 %s）", run.ID, len(run.Decisions), run.SnapshotDate),
 		Detail:  fmt.Sprintf("引擎 %s", run.EngineVersion),
 	}, nil
 }

@@ -178,11 +178,11 @@ func BlocksPage(svc BlockService, navigate func(string)) shell.Page {
 		}
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
+			followData(refresh)
 			PageHeader("板块", func() string { return meta.Get() }, func() {
 				ui.Show(func() bool { return view.Get() != blockViewList }, func() {
 					ui.Button("返回板块列表").OnClick(backToList)
 				})
-				ui.Button("刷新").Tooltip("重新读取板块归属与本地主数据统计。").OnClick(refresh)
 			})
 			ui.Column().Style(style.Of(
 				style.Width(style.Fill),

@@ -63,6 +63,48 @@ func TestTheSearchOfTheSidebarGoesToTheDetailPageOfTheStock(t *testing.T) {
 	}
 }
 
+// searchMasterService is a shell service that also carries the securities
+// master, as the facade does in the desktop app.
+type searchMasterService struct {
+	*fakeShellService
+	search *fakeStockSearch
+}
+
+func (s *searchMasterService) SearchStocks(ctx context.Context, query string) ([]StockSuggestion, error) {
+	return s.search.SearchStocks(ctx, query)
+}
+
+func TestTheSearchOfTheSidebarFindsAStockOnlyInTheMaster(t *testing.T) {
+	master := &fakeStockSearch{items: []StockSuggestion{
+		{Code: "300418", Name: "昆仑万维", Exchange: "sz"},
+	}}
+	svc := &searchMasterService{
+		fakeShellService: &fakeShellService{stock: sampleStock(), pages: &fakePages{page: watchlistPage()}},
+		search:           master,
+	}
+	sh := shell.New(shell.Options{})
+	MountShellPages(sh, svc, &fakeOpener{})
+	tt := ui.NewTester(sh.View(), 1280, 800)
+	settle(tt)
+
+	if err := tt.Focus("搜索股票"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("昆仑万维")
+	tt.KeyPress(0, ui.KeyEnter)
+	settle(tt)
+
+	if got := sh.Router().Path(); got != "/stock/300418" {
+		t.Fatalf("the sidebar did not find the stock of the master: route %q; texts %q", got, tt.Texts())
+	}
+	if tt.HasText("未找到匹配的股票") {
+		t.Fatalf("the sidebar says the stock is missing; texts %q", tt.Texts())
+	}
+	if master.calls != 1 {
+		t.Fatalf("the master was read %d times, want 1", master.calls)
+	}
+}
+
 // multiMatchPage is the watchlist the search reads when two stocks share the
 // name the user types.
 func multiMatchPage() PageData {

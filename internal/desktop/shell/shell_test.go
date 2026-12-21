@@ -43,7 +43,7 @@ func settle(tt *ui.Tester) {
 	}
 }
 
-func TestSidebarHasFourGroupsAndSixteenEntries(t *testing.T) {
+func TestSidebarHasFourGroupsAndFifteenEntries(t *testing.T) {
 	want := []struct {
 		group, path, title string
 	}{
@@ -58,7 +58,6 @@ func TestSidebarHasFourGroupsAndSixteenEntries(t *testing.T) {
 		{"行情", RouteWatchlist, "自选股"},
 		{"行情", RoutePools, "股票池"},
 		{"行情", RouteChart, "K 线与指标"},
-		{"行情", RouteMarket, "市场快照"},
 		{"行情", RouteBlocks, "板块"},
 		{"行情", RouteUniverse, "证券主数据"},
 		{"系统", RouteOps, "质量与验收"},
@@ -128,7 +127,7 @@ func TestShellShowsTheSidebarAndTheTopBar(t *testing.T) {
 	for _, want := range []string{
 		"TongStock", "搜索股票",
 		"今日决策", "持仓卖出", "持仓与交易", "我的选股方法", "范式库", "信号筛选", "新闻热点",
-		"AI 研究工作台", "自选股", "股票池", "K 线与指标", "市场快照", "板块", "证券主数据",
+		"AI 研究工作台", "自选股", "股票池", "K 线与指标", "板块", "证券主数据",
 		"质量与验收", "配置",
 		"数据日期 2026-12-18", "新鲜",
 	} {
@@ -549,6 +548,41 @@ func TestTheTopBarOffersTheRefreshAndTheLastRefreshTime(t *testing.T) {
 	settle(tt)
 	if backend.refreshCalls != 1 {
 		t.Fatalf("刷新数据 started %d refreshes, want 1", backend.refreshCalls)
+	}
+}
+
+// TestTheTopBarDatesTheDataWithTheTimeItWasWritten checks that the data
+// date carries the time its bars were last written — on a trading day the
+// clock beside the date is what says how fresh the data is — and that the
+// bar never says one time twice.
+func TestTheTopBarDatesTheDataWithTheTimeItWasWritten(t *testing.T) {
+	backend := newFakeBackend()
+	backend.status = Status{
+		DataDate: "2026-12-18", DataTime: "15:04",
+		Freshness: FreshnessOK, RefreshedAt: "15:04",
+	}
+	s := New(Options{Backend: backend})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("数据日期 2026-12-18 15:04") {
+		t.Fatalf("the top bar does not date the data with its time; texts %q", tt.Texts())
+	}
+	// The last refresh is the very clock the date carries, so the bar
+	// keeps quiet about it instead of showing one time twice.
+	if tt.HasText("上次刷新") {
+		t.Fatalf("the top bar says the same time twice; texts %q", tt.Texts())
+	}
+
+	// A refresh later than the data is news of its own, and is said.
+	backend.status = Status{
+		DataDate: "2026-12-18", DataTime: "15:04",
+		Freshness: FreshnessOK, RefreshedAt: "15:20",
+	}
+	s.Refresh()
+	settle(tt)
+	if !tt.HasText("上次刷新 15:20") {
+		t.Fatalf("the top bar does not say the refresh the date does not carry; texts %q", tt.Texts())
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -21,6 +22,10 @@ const chartHintText = "滚轮缩放 · 拖动平移 · 悬停查看十字光标 
 // chartHelpIcon is a question mark in a circle: the tip of the mouse and
 // the keys shows as its tooltip, which takes no line of the toolbar.
 var chartHelpIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.4 2.4 0 1 1 3.4 2.2c-.7.4-1 1-1 1.8"/><circle cx="12" cy="17" r="0.9" fill="#ffffff" stroke="none"/></svg>`))
+
+// chartArrowIcon is the arrow of a card of a stock viewed lately: it says
+// the card opens.
+var chartArrowIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>`))
 
 // ChartService is what the K-line page reads.
 type ChartService interface {
@@ -104,13 +109,7 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 		})
 		// resolve is the search of the page: the read models the sidebar's
 		// box reads, so that a code and a name are both understood.
-		resolve := searchStocks{}
-		if pages, ok := svc.(PageService); ok {
-			resolve.pages = pages
-		}
-		if stocks, ok := svc.(stockMasterSearcher); ok {
-			resolve.stocks = stocks
-		}
+		resolve := searchOf(svc)
 		goTo := func(target string) {
 			target = strings.TrimSpace(target)
 			hint.Set("")
@@ -144,30 +143,30 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 				navigate(path)
 			}
 		}
+		// recent are the stocks the user viewed lately, newest first:
+		// what the page without a code offers before anything else.
+		recent := chartRecentStocks()
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			PageHeader("K 线与指标", func() string {
 				if code == "" {
-					return "输入代码或简称查看 K 线"
+					return "查看个股走势与指标"
 				}
 				return "代码 " + code
 			})
 			OfflineBanner(svc)
+			// The search is the first thing the page offers: the user
+			// comes here to type a stock, so its box takes the width of
+			// the row and stands above everything else.
 			ui.Row().Style(style.Of(
 				style.Width(style.Fill),
 				style.Gap(shell.Space8),
 				style.Align(style.Center),
 			)).Children(func() {
-				ui.TextInput(input).Placeholder("股票代码或简称，如 600519 / 贵州茅台").
-					OnSubmit(func() { goTo(input.Peek()) }).Label("K线代码")
+				ui.TextInput(input).Placeholder("代码或简称，如 600519 / 贵州茅台").
+					OnSubmit(func() { goTo(input.Peek()) }).Label("K线代码").
+					Style(style.Width(style.Fill))
 				ui.PrimaryButton("查看 K 线").OnClick(func() { goTo(input.Peek()) })
-				ui.Spacer()
-				if opener != nil && code != "" {
-					ui.Button("在独立窗口打开").OnClick(func() { opener.OpenChart(code) })
-				}
-				if code != "" {
-					ui.Button("复制代码").OnClick(func() { ui.Current().Clipboard().SetText(code) })
-				}
 			})
 			ui.Show(func() bool { return hint.Get() != "" }, func() {
 				ui.Text(func() string { return hint.Get() }).Style(shellMutedText)
@@ -197,32 +196,43 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 				})
 			})
 			if code == "" {
-				// The empty state is a way out as well: the user who has
-				// no code to type can go to the watchlist or to today's
-				// decisions and pick one there.
-				ui.Column().Style(style.Of(
-					style.Grow(1),
-					style.MinHeight(0),
-					style.Justify(style.Center),
-				)).Children(func() {
-					EmptyState("输入代码或简称查看 K 线", "在上面的搜索框里填一个代码或简称，图表会画出它的 K 线与指标；也可以从下面的最近查看进入。", func() {
-						ui.Row().Style(style.Of(
-							style.Width(style.Fill),
-							style.Gap(shell.Space8),
-							style.Align(style.Center),
-							style.Justify(style.Center),
-						)).Children(func() {
-							ui.Button("去自选股").OnClick(func() { goRoute(shell.RouteWatchlist) })
-							ui.Button("回到今日决策").OnClick(func() { goRoute(shell.RouteToday) })
+				// The page of a route without a code is the stocks viewed
+				// lately when there are some: they are what the user is
+				// most likely to want back. Without one, it is a short
+				// note that says what the page is for and where else to
+				// pick a stock, not a dead end.
+				if len(recent) > 0 {
+					chartRecentRow(navigate, recent)
+				} else {
+					ui.Column().Style(style.Of(
+						style.Grow(1),
+						style.MinHeight(0),
+						style.Justify(style.Center),
+					)).Children(func() {
+						EmptyState("还没有查看过个股 K 线", "在上面的搜索框输入代码或简称；也可以从自选股挑一只。", func() {
+							ui.Row().Style(style.Of(
+								style.Width(style.Fill),
+								style.Gap(shell.Space8),
+								style.Align(style.Center),
+								style.Justify(style.Center),
+							)).Children(func() {
+								ui.Button("去自选股").OnClick(func() { goRoute(shell.RouteWatchlist) })
+							})
 						})
 					})
-				})
+				}
 			} else {
 				// The card and the chart in it share what the page has left:
 				// the chart is as tall as the window leaves it, so that the
 				// sub chart under it stays in view rather than below the edge.
 				ui.Column().Style(style.Of(shellCardStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
-					klineToolbar(zoom)
+					// What belongs to the chart stands in its toolbar: the
+					// window of its own, beside the settings of the bars.
+					klineToolbar(zoom, func() {
+						if opener != nil {
+							ui.Button("在独立窗口打开").OnClick(func() { opener.OpenChart(code) })
+						}
+					})
 					ui.Errored(func(err error, reset func()) {
 						ErrorState(err, reset)
 						// The bars the last read gave stay drawn: only the
@@ -238,21 +248,28 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 						})
 					})
 				})
+				chartRecentRow(navigate, recent)
 			}
-			chartRecentRow(navigate)
 		})
 	}
+}
+
+// chartRecent is a stock the user viewed on a K-line page lately, and
+// when: the card of the page says both.
+type chartRecent struct {
+	Code string
+	At   time.Time
 }
 
 // chartRecentMax is how many of the stocks viewed lately the K-line page
 // offers: enough to go back to a few, few enough to stay a row.
 const chartRecentMax = 8
 
-// chartRecentCodes returns the codes of the stocks the user viewed on a
-// K-line page lately, newest first, each once.
-func chartRecentCodes() []string {
+// chartRecentStocks returns the stocks the user viewed on a K-line page
+// lately, newest first, each once.
+func chartRecentStocks() []chartRecent {
 	seen := map[string]bool{}
-	codes := make([]string, 0, chartRecentMax)
+	stocks := make([]chartRecent, 0, chartRecentMax)
 	for _, visit := range recentVisits() {
 		if visit.Route != shell.RouteChartOf {
 			continue
@@ -262,19 +279,19 @@ func chartRecentCodes() []string {
 			continue
 		}
 		seen[code] = true
-		codes = append(codes, code)
-		if len(codes) == chartRecentMax {
+		stocks = append(stocks, chartRecent{Code: code, At: visit.At})
+		if len(stocks) == chartRecentMax {
 			break
 		}
 	}
-	return codes
+	return stocks
 }
 
 // chartRecentRow is the row of the stocks viewed lately: a card each,
-// which opens its K-line page. It says nothing when there is none.
-func chartRecentRow(navigate func(string)) {
-	codes := chartRecentCodes()
-	if len(codes) == 0 {
+// which opens its K-line page and says when it was viewed. It is given
+// what it shows, so that a page reads the visits once.
+func chartRecentRow(navigate func(string), stocks []chartRecent) {
+	if len(stocks) == 0 {
 		return
 	}
 	ui.Column().Style(style.Of(
@@ -292,29 +309,43 @@ func chartRecentRow(navigate func(string)) {
 			style.Align(style.Center),
 			style.Wrap(true),
 		)).Children(func() {
-			for _, code := range codes {
-				stock := code
+			for _, stock := range stocks {
+				recent := stock
 				ui.Column().Style(style.Of(
-					style.Width(150),
+					style.Width(176),
 					style.Background(shell.Surface),
 					style.BorderColor(shell.Border),
 					style.BorderWidth(1),
-					style.Radius(shell.Radius10),
+					style.Radius(shell.Radius12),
 					style.Padding(shell.Space12),
-					style.Gap(2),
+					style.Gap(shell.Space4),
 					style.Cursor(style.CursorPointer),
-				)).OnClick(func() {
+					// The card says it opens on hover: its border takes the
+					// color of the links of the shell.
+					style.Hover(style.BorderColor(shell.Primary)),
+				)).Label("最近查看 " + recent.Code).OnClick(func() {
 					if navigate != nil {
-						navigate(shell.ChartPath(stock))
+						navigate(shell.ChartPath(recent.Code))
 					}
 				}).Children(func() {
-					ui.Text(stock).Style(style.Of(
-						style.FontSize(shell.FontSizeBody),
-						style.FontWeight(style.Bold),
-						style.TextColor(shell.Text),
-						style.Font(monoFont),
-					))
-					ui.Text("查看 K 线").Style(style.Of(
+					ui.Row().Style(style.Of(
+						style.Width(style.Fill),
+						style.Gap(shell.Space8),
+						style.Align(style.Center),
+					)).Children(func() {
+						ui.Text(recent.Code).Style(style.Of(
+							style.FontSize(16),
+							style.FontWeight(style.Bold),
+							style.TextColor(shell.Text),
+							style.Font(monoFont),
+						))
+						ui.Spacer()
+						ui.Icon(chartArrowIcon).Style(style.Of(
+							style.FontSize(14),
+							style.TextColor(shell.TextMuted),
+						))
+					})
+					ui.Text(chartRecentTime(recent.At)).Style(style.Of(
 						style.FontSize(shell.FontSizeMuted),
 						style.TextColor(shell.TextMuted),
 					))
@@ -322,6 +353,15 @@ func chartRecentRow(navigate func(string)) {
 			}
 		})
 	})
+}
+
+// chartRecentTime is when a stock was viewed: the day and the minute, or
+// what the card is for when the visit was never stamped.
+func chartRecentTime(at time.Time) string {
+	if at.IsZero() {
+		return "查看 K 线"
+	}
+	return at.Format("01-02 15:04")
 }
 
 // chartPeriod is one chip of the period row.
@@ -408,8 +448,9 @@ func chartSubLabel(kind string) string {
 // and the tip for the mouse and the keys, which shows as its tooltip so
 // that it takes no line of its own. The page and the window of a code
 // share it, and with it the period, the sub chart and the bars they
-// show.
-func klineToolbar(zoom func() *chartZoom) {
+// show. Actions, when given, stand at its end: what belongs to the chart
+// rather than to the page around it.
+func klineToolbar(zoom func() *chartZoom, actions ...func()) {
 	ui.Row().Style(style.Of(
 		style.Width(style.Fill),
 		style.Gap(8),
@@ -463,6 +504,12 @@ func klineToolbar(zoom func() *chartZoom) {
 			style.TextColor(shell.TextMuted),
 			style.Cursor(style.CursorPointer),
 		)).Label("操作提示").Tooltip(chartHintText)
+		ui.Spacer()
+		for _, action := range actions {
+			if action != nil {
+				action()
+			}
+		}
 	})
 }
 

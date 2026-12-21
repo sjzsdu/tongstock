@@ -22,11 +22,14 @@ func MountShellPages(sh *shell.Shell, svc ShellService, opener ChartWindowOpener
 	sh.Register(shell.RouteStock, StockDetailPage(svc, sh.Navigate))
 	sh.Register(shell.RouteChart, ChartPage(svc, opener, sh.Navigate))
 	sh.Register(shell.RouteChartOf, ChartPage(svc, opener, sh.Navigate))
+	// resolve is the search of the sidebar: the same master and watchlist
+	// the chart page reads, so a stock in the master is found here too.
+	resolve := searchOf(svc)
 	sh.OnSearch(func(query string) {
 		// The error of the previous search goes before the new one runs:
 		// what the box says always belongs to the last query.
 		sh.SetSearchError("")
-		code, err := searchStocks{pages: svc}.SearchStock(context.Background(), query)
+		code, err := resolve.SearchStock(context.Background(), query)
 		if err != nil {
 			sh.SetSearchError(err.Error())
 			return

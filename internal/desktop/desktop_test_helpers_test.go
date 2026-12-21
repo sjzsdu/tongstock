@@ -4,6 +4,7 @@ import (
 	"context"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -64,6 +65,17 @@ func (f *fakeSync) Start(codes []string) (<-chan SyncProgress, error) {
 	}
 	return ch, nil
 }
+
+// StartAll is the one-click bootstrap of the fake sync: the same chain
+// the kernel runs — securities master → full-market daily bars → today's
+// frozen snapshot.
+func (f *fakeSync) StartAll() (<-chan SyncProgress, error) {
+	ch := make(chan SyncProgress, 2)
+	ch <- SyncProgress{Done: 1, Total: 1, Message: "初始化完成", Ended: true}
+	close(ch)
+	return ch, nil
+}
+
 func (f *fakeSync) Cancel() {
 	f.mu.Lock()
 	f.cancel++
@@ -91,13 +103,22 @@ func settle(tt *ui.Tester) {
 
 func sampleToday() *dashboard.Today {
 	return &dashboard.Today{
-		Data:    dashboard.DataStatus{LatestKlineDate: "2026-12-16", LatestSnapshotID: "snap-1", SnapshotStatus: "ready"},
+		Data: dashboard.DataStatus{
+			LatestKlineDate: "2026-12-16", LatestSnapshotDate: "2026-12-16",
+			LatestSnapshotID: "snap-1", SnapshotStatus: "ready", Fresh: true,
+		},
 		Methods: dashboard.MethodStatus{Verified: 3, Observing: 2},
 		Selection: &dashboard.SelectionStatus{
 			SnapshotDate: "2026-12-16", CandidateCount: 1, BuyCount: 1,
 			Candidates: []selection.Candidate{{Rank: 1, Code: "000001", Action: "buy", Score: 88.5, DataDate: "2026-12-16"}},
 		},
-		Health: dashboard.Health{Overall: "ok"},
+		Positions: dashboard.PositionStatus{HoldingCount: 2},
+		Health:    dashboard.Health{Overall: "ok"},
+		Brief: dashboard.Brief{
+			Title:  "今天有 1 个候选，其中 1 个可买入",
+			Detail: "数据日期 2026-12-16：扫描 5200 只股票，5 个方法通过资格检查。",
+			Tone:   dashboard.BriefOK,
+		},
 	}
 }
 
@@ -116,9 +137,15 @@ type fakePages struct {
 	klines   KlineSeries
 	pageErr  error
 	klineErr error
+	// calls counts the reads of the page, so a test can see that a page
+	// read its rows again when the shell heard the data changed.
+	calls atomic.Int32
 }
 
-func (f *fakePages) Page(context.Context, string) (PageData, error) { return f.page, f.pageErr }
+func (f *fakePages) Page(context.Context, string) (PageData, error) {
+	f.calls.Add(1)
+	return f.page, f.pageErr
+}
 func (f *fakePages) DailyKlines(context.Context, string) (KlineSeries, error) {
 	return f.klines, f.klineErr
 }

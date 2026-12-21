@@ -27,13 +27,13 @@ type ActionResult struct {
 }
 
 // RunAutomation runs the daily closed loop (selection → position decision →
-// reminders) on the newest frozen ready snapshot, the CLI's
-// `automation run`.
+// reminders) on the newest daily bar, preparing that day's data first, the
+// CLI's `automation run`.
 func (f *Facade) RunAutomation(ctx context.Context) (ActionResult, error) {
 	if f.background == nil || f.background.Automation == nil {
 		return ActionResult{}, fmt.Errorf("后台任务服务未启动")
 	}
-	id, err := f.latestFrozenReady()
+	id, err := f.prepareRunSnapshot(ctx)
 	if err != nil {
 		return ActionResult{}, err
 	}
