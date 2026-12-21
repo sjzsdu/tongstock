@@ -59,10 +59,15 @@ func (p *autoSyncProbe) syncer() *autoSyncer {
 	}
 }
 
+// chinaTime is the clock the trading window is defined on. The tests build
+// their moments in it instead of time.Local so they read the same on a
+// machine anywhere — a CI runner on UTC included.
+var chinaTime = time.FixedZone("CST", 8*3600)
+
 // inWindow is a moment the periodic sync is allowed to run in: a weekday
 // inside 09:15–15:15, China time.
 func inWindow() time.Time {
-	return time.Date(2026, 12, 18, 10, 0, 0, 0, time.Local)
+	return time.Date(2026, 12, 18, 10, 0, 0, 0, chinaTime)
 }
 
 // TestTheAutoSyncerOnlyRunsInTheTradingWindow checks the clock gate: the
@@ -75,13 +80,13 @@ func TestTheAutoSyncerOnlyRunsInTheTradingWindow(t *testing.T) {
 		at   time.Time
 		want bool
 	}{
-		{"盘中", time.Date(2026, 12, 18, 10, 0, 0, 0, time.Local), true},
-		{"午休", time.Date(2026, 12, 18, 12, 30, 0, 0, time.Local), true},
-		{"窗口前", time.Date(2026, 12, 18, 9, 0, 0, 0, time.Local), false},
-		{"窗口后", time.Date(2026, 12, 18, 16, 0, 0, 0, time.Local), false},
-		{"深夜", time.Date(2026, 12, 18, 3, 0, 0, 0, time.Local), false},
-		{"周六", time.Date(2026, 12, 19, 10, 0, 0, 0, time.Local), false},
-		{"周日", time.Date(2026, 12, 20, 10, 0, 0, 0, time.Local), false},
+		{"盘中", time.Date(2026, 12, 18, 10, 0, 0, 0, chinaTime), true},
+		{"午休", time.Date(2026, 12, 18, 12, 30, 0, 0, chinaTime), true},
+		{"窗口前", time.Date(2026, 12, 18, 9, 0, 0, 0, chinaTime), false},
+		{"窗口后", time.Date(2026, 12, 18, 16, 0, 0, 0, chinaTime), false},
+		{"深夜", time.Date(2026, 12, 18, 3, 0, 0, 0, chinaTime), false},
+		{"周六", time.Date(2026, 12, 19, 10, 0, 0, 0, chinaTime), false},
+		{"周日", time.Date(2026, 12, 20, 10, 0, 0, 0, chinaTime), false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
