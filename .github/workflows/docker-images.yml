@@ -5,9 +5,8 @@ name: Build and Push Docker Images
 #   sjzsdu/tongstock-site  官网静态站点镜像（落地页 + 文档 + 下载页，nginx 托管；构建上下文 site/）
 #
 # 触发方式(与 multica 的 selfhost-images.yml 一致):
-#   1. 推送 master 分支 → latest + sha-<短SHA>
-#   2. 推送 v* 标签 → latest + v0.2.8
-#   3. Actions 页面手动触发(workflow_dispatch),可自定义版本号
+#   1. 推送 v* 标签 → latest + v0.2.8(只在标签上构建，master 推送不触发)
+#   2. Actions 页面手动触发(workflow_dispatch),可自定义版本号
 #
 # 必需的仓库 Secrets(sjzsdu/tongstock → Settings → Secrets and variables → Actions):
 #   DOCKERHUB_USERNAME  Docker Hub 用户名(sjzsdu)
@@ -15,8 +14,6 @@ name: Build and Push Docker Images
 
 on:
   push:
-    branches:
-      - master
     tags:
       - "v*"
   workflow_dispatch:

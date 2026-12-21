@@ -4,9 +4,11 @@ name: Pages
 # The Web UI and its /app/ route are gone; users run the CLI or the native
 # desktop app, neither of which is served from the web.
 
+# 只在推送 v* 标签时发布，master 的日常推送不部署站点。
 on:
   push:
-    branches: [main, master]
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
