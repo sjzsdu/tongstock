@@ -68,7 +68,15 @@ export default defineConfig({
           href: process.env.REPO_URL?.trim() || 'https://github.com/sjzsdu/tongstock',
         },
       ],
-      customCss: ['./src/styles/starlight-theme.css'],
+      /**
+       * 顶栏换成与落地页同一个组件（src/components/SiteNav.astro），
+       * 避免从 / 切到 /docs/ 时头部换一套高度与样式；
+       * chrome.css 是两处共用的顶栏/按钮/页脚样式。
+       */
+      components: {
+        Header: './src/components/Header.astro',
+      },
+      customCss: ['./src/styles/chrome.css', './src/styles/starlight-theme.css'],
       editLink: {
         baseUrl: `${(process.env.REPO_URL?.trim() || 'https://github.com/sjzsdu/tongstock').replace(/\/+$/, '')}/edit/master/site/`,
       },

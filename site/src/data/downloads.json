@@ -1,14 +1,68 @@
 {
-  "snapshotDate": "2026-12-17",
+  "snapshotDate": "2026-12-21",
   "cli": {
-    "tag": "",
-    "releaseUrl": "https://github.com/sjzsdu/tongstock/releases",
-    "assets": []
+    "tag": "v0.3.3",
+    "releaseUrl": "https://github.com/sjzsdu/tongstock/releases/tag/v0.3.3",
+    "assets": [
+      {
+        "os": "Linux (x86_64)",
+        "goosarch": "linux-amd64",
+        "file": "tongstock-v0.3.3-linux-amd64.tar.gz",
+        "size": "12.8 MB",
+        "url": "https://github.com/sjzsdu/tongstock/releases/download/v0.3.3/tongstock-v0.3.3-linux-amd64.tar.gz"
+      },
+      {
+        "os": "Linux (ARM64)",
+        "goosarch": "linux-arm64",
+        "file": "tongstock-v0.3.3-linux-arm64.tar.gz",
+        "size": "12.3 MB",
+        "url": "https://github.com/sjzsdu/tongstock/releases/download/v0.3.3/tongstock-v0.3.3-linux-arm64.tar.gz"
+      },
+      {
+        "os": "macOS (Apple Silicon)",
+        "goosarch": "darwin-arm64",
+        "file": "tongstock-v0.3.3-darwin-arm64.tar.gz",
+        "size": "12.6 MB",
+        "url": "https://github.com/sjzsdu/tongstock/releases/download/v0.3.3/tongstock-v0.3.3-darwin-arm64.tar.gz"
+      },
+      {
+        "os": "Windows (x86_64)",
+        "goosarch": "windows-amd64",
+        "file": "tongstock-v0.3.3-windows-amd64.zip",
+        "size": "12.1 MB",
+        "url": "https://github.com/sjzsdu/tongstock/releases/download/v0.3.3/tongstock-v0.3.3-windows-amd64.zip"
+      }
+    ]
   },
   "desktop": {
-    "tag": "",
-    "releaseUrl": "https://github.com/sjzsdu/tongstock/releases",
-    "available": false,
-    "assets": []
+    "tag": "v0.3.3",
+    "releaseUrl": "https://github.com/sjzsdu/tongstock/releases/tag/v0.3.3",
+    "available": true,
+    "assets": [
+      {
+        "os": "Linux",
+        "file": "tongstock-0.3.3-1.x86_64.rpm",
+        "size": "18.3 MB",
+        "url": "https://github.com/sjzsdu/tongstock/releases/download/v0.3.3/tongstock-0.3.3-1.x86_64.rpm"
+      },
+      {
+        "os": "macOS",
+        "file": "tongstock-0.3.3-arm64.dmg",
+        "size": "13.0 MB",
+        "url": "https://github.com/sjzsdu/tongstock/releases/download/v0.3.3/tongstock-0.3.3-arm64.dmg"
+      },
+      {
+        "os": "Windows",
+        "file": "tongstock-setup-0.3.3-amd64.exe",
+        "size": "13.4 MB",
+        "url": "https://github.com/sjzsdu/tongstock/releases/download/v0.3.3/tongstock-setup-0.3.3-amd64.exe"
+      },
+      {
+        "os": "Linux",
+        "file": "tongstock_0.3.3_amd64.deb",
+        "size": "18.3 MB",
+        "url": "https://github.com/sjzsdu/tongstock/releases/download/v0.3.3/tongstock_0.3.3_amd64.deb"
+      }
+    ]
   }
 }

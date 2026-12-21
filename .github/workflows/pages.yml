@@ -5,10 +5,17 @@ name: Pages
 # desktop app, neither of which is served from the web.
 
 # 只在推送 v* 标签时发布，master 的日常推送不部署站点。
+# 站点快照里的下载清单来自 GitHub Releases（gen-downloads.mjs），所以必须在
+# release 真正「发布」之后再生成：只挂在 tag 推送上的话，构建那一刻 release
+# 还是 draft，清单会停在上一个版本（官网下载地址落后于实际版本的根因）。
+# 两个触发都保留：tag 推送先发一版（内容可能还是旧的），release published 再
+# 覆盖成正确的一版；下载页在浏览器里还会自行核对最新版本作为兜底。
 on:
   push:
     tags:
       - "v*"
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:

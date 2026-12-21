@@ -58,6 +58,8 @@ cp ~/.tongstock/cache/tongstock.db ~/tongstock-$(date +%F).db
 
 `site/dist` 由 `.github/workflows/pages.yml` 部署，纯静态、无后端进程，也不嵌进任何二进制。Web UI 的 `/app/` 已随传输层删除。
 
+站点里的下载清单（`src/data/downloads.json`）是构建期从 GitHub Releases 生成的快照，所以 `pages.yml` 同时挂在 `v*` 标签推送和 `release: published` 上：标签推送那一刻 release 还是 draft，清单会停在上一版；等 `publish` job 把 draft 转正后再重建一次才准确。自托管的 `sjzsdu/tongstock-site` 镜像（`docker-images.yml`）同理，release 发布时只重建站点镜像。即便某次重建没跑到，下载页也会在浏览器里用同一份规则（`site/src/lib/downloads.mjs`）核对最新发布并就地更新版本号、文件名、大小与链接，取不到数据时保持静态快照不变。
+
 部署位置不写死在代码里，全部来自构建期变量：
 
 | 变量 | 默认值 | 作用 |

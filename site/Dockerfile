@@ -24,8 +24,11 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-# gen-downloads 拿不到 GitHub Releases 时会写空清单，不会阻塞构建。
-RUN pnpm build
+# gen-downloads 需要读 GitHub Releases：CI 通过 BuildKit secret 注入 token
+# （构建机出口 IP 共享，匿名 60 次/小时很容易被打满）。
+# 拿不到 token 或请求失败时脚本会写空清单，不会阻塞构建。
+RUN --mount=type=secret,id=github_token \
+    GH_TOKEN=$(cat /run/secrets/github_token 2>/dev/null || true) pnpm build
 
 FROM nginx:1.27-alpine
 

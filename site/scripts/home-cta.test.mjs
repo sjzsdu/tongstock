@@ -17,6 +17,8 @@ const read = (rel) => readFileSync(resolve(SITE, rel), 'utf8');
 
 const home = read('src/pages/index.astro');
 const install = read('src/content/docs/docs/getting-started/install.md');
+/** 顶栏与文档站（Starlight Header 覆盖）共用同一个组件，导航断言读组件本身。 */
+const nav = read('src/components/SiteNav.astro');
 
 /** 只扫文本文件，跳过 png 等二进制资源。 */
 const TEXT_EXT = new Set(['.astro', '.md', '.ts', '.mjs', '.css', '.json', '.txt']);
@@ -34,9 +36,12 @@ test('下载页 URL 在首页统一定义', () => {
 });
 
 test('导航：链接含「下载」且 nav CTA 指向下载页', () => {
-  const nav = home.match(/<nav class="nav-links">([\s\S]*?)<\/nav>/)?.[1] ?? '';
-  assert.match(nav, /href=\{downloadUrl\}>下载<\/a>/);
-  assert.match(home, /class="btn btn-primary btn-sm" href=\{downloadUrl\}>下载<\/a>/);
+  // 首页/下载页/文档站必须共用同一个顶栏组件，否则切页时头部会换一套外观。
+  assert.match(home, /<SiteNav current="home" \/>/);
+  const links = nav.match(/<nav class="nav-links"[\s\S]*?<\/nav>/)?.[0] ?? '';
+  assert.match(links, /href=\{downloadUrl\}/);
+  assert.match(links, />\s*下载<\/a/);
+  assert.match(nav, /class="btn btn-primary btn-sm nav-cta" href=\{downloadUrl\}>下载<\/a>/);
 });
 
 test('Hero：主按钮改为下载 TongStock，cta-note 列出三平台', () => {

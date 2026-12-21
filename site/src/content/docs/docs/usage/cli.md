@@ -3,7 +3,7 @@ title: CLI 指南
 description: 行情、指标、板块、公司信息的命令行用法。
 ---
 
-CLI 覆盖行情、K 线、分时、分笔、除权除息、财务、指数 K 线、F10 等全部数据查询；桌面端调用同一套内核，只是把结果渲染成原生窗口。
+CLI 覆盖行情、K 线、分时、分笔、除权除息、财务、指数 K 线、F10、自选股等全部数据查询；桌面端调用同一套内核，只是把结果渲染成原生页面。
 
 完整的命令与参数表见[CLI 命令与参数参考](/docs/usage/cli-reference/)，本页讲用法。
 
@@ -39,6 +39,20 @@ CLI 覆盖行情、K 线、分时、分笔、除权除息、财务、指数 K �
 
 ./tongstock auction 000001              # 集合竞价数据
 ```
+
+## 自选股
+
+```bash
+./tongstock watchlist                          # 列出全部自选股
+./tongstock watchlist add 600519 002714        # 添加（名称从本地 stockinfo 补全）
+./tongstock watchlist add 300750 --group 行业 --note "长线观察"
+./tongstock watchlist remove 600519
+./tongstock watchlist group 600519 custom      # 改分组
+./tongstock watchlist note 600519 "止损位 15.00"
+./tongstock watchlist -g 行业 --json
+```
+
+自选股与桌面端「自选股」页面读写同一张表，`--group` 缺省是 `default`。
 
 ## 板块
 
@@ -115,11 +129,53 @@ CLI 覆盖行情、K 线、分时、分笔、除权除息、财务、指数 K �
 ## 资讯
 
 ```bash
-./tongstock news                       # 个股相关新闻
-./tongstock topic                      # 当日热点
+./tongstock news query 000001       # 某只股票的最新资讯
+./tongstock news fetch              # 手动抓取入库
+./tongstock news reindex            # 用当前实体识别规则重建新闻-股票关联
+./tongstock news summarize 000001   # 交给 AI 简报员输出一份简报
+
+./tongstock topic                   # 当日热点，默认今天
+./tongstock topic 2026-03-27 -n 20 --wide
 ```
 
-资讯来源见[数据来源](/docs/data/sources/)。
+`news query` 默认只保留标题命中或数据源原生关联的强相关资讯，`--all-mentions` 才包含正文提及。资讯来源见[数据来源](/docs/data/sources/)。
+
+## 市场快照
+
+```bash
+./tongstock market build 2026-03-27          # 构建当日 MarketSnapshot（可带 FeatureSnapshot）
+./tongstock market freeze <snapshot_id>      # 冻结，之后任何修改都会失败
+./tongstock market list                      # 列出快照
+./tongstock market list ready                # 按 status 过滤
+./tongstock market show <snapshot_id>        # 或 show <date> <universe>
+./tongstock market report <snapshot_id>      # 导出 JSON 报告
+./tongstock market features <snapshot_id>    # 在 ready 快照上构建 FeatureSnapshot
+```
+
+`build` 的默认口径是 `--universe universe_usable`、`--coverage 0.99`、`--max-gapped 50`、`--adj forward`；覆盖率或缺口不达标时快照不会进入 `ready`，下游选股与验证不会引用它——这是 fail-closed 在数据层的体现。
+
+## 同步、回填与对账
+
+```bash
+./tongstock stockinfo sync                     # 先补齐本地证券主数据
+./tongstock sync daily --codes 000001,600519   # 指定代码日 K
+./tongstock sync all                           # 全市场日 K（代码表来自本地 stockinfo）
+
+./tongstock backfill states                    # 按股单遍回填四维每日状态（只读本地行情）
+./tongstock backfill states --codes 000001 --verify
+
+./tongstock reconcile asof --date 2026-03-27   # 旧快照路径与 as-of 读取路径对账
+```
+
+`backfill` 只写派生状态，`reconcile` 只打印差异（退出码 `0` 一致、`1` 有差异、`2` 运行失败）；两者都不写入正式的选股与持仓结果。
+
+## 架构质量门
+
+```bash
+./tongstock arch check --root .
+```
+
+检查依赖方向、导入循环、生产代码里的死调用者、重复领域类型，以及生产路径中的 mock / 随机数 / 硬编码结果。`make check` 跑的是同一条门禁，细节见[质量门禁](/docs/ops/quality-gates/)。
 
 ## 全局参数：一致性模式
 

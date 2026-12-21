@@ -33,6 +33,10 @@
     --sl-color-gray-5: #29344a;
     --sl-color-gray-6: #161e2e;
     --sl-color-black: #0b1220;
+
+    /* 顶栏底色与落地页一致：Starlight 默认取 gray-6（#161e2e），
+       从首页切到文档时会看到头部整体换一层灰。 */
+    --sl-color-bg-nav: #0b1220;
   }
 
   /* 浅色：白/黑/灰留给 Starlight 的反转色板，这里只接管强调色 */

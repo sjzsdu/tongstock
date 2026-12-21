@@ -9,7 +9,7 @@ TongStock 不再监听任何 HTTP 端口，也不需要访问令牌。CLI 与桌
 
 ## 入口
 
-- **桌面端**：从 Release 安装 macOS / Windows / Linux 原生应用；启动后从菜单进入今日决策、个股详情、持仓卖出等窗口。
+- **桌面端**：从 Release 安装 macOS / Windows / Linux 原生应用；启动后从侧栏进入今日决策、持仓卖出、K 线与指标等页面，个股详情从全局搜索或列表行打开。
 - **CLI**：`./tongstock --help` 查看全部命令；`./tongstock quote 000001` 做一次查询。
 
 文档站由 GitHub Pages 静态托管，与上述两个入口无关，也不会被嵌进二进制。

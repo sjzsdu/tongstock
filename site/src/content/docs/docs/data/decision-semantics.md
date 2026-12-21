@@ -53,16 +53,16 @@ UI 上看到的“证据等级”就是这份 bundle 的状态，不是一个人
 ## 6. 分层重验，防止结论只在大盘股上成立
 
 ```bash
-./tongstock method stratify
+./tongstock method library stratify --method <method-id>
 ```
 
 按历史日均成交额把股票池分层，逐层重验样本外表现。任何一层崩掉都会暴露——这是对“结论只在流动性最好的那几只股票上成立”的常规防御。
 
 ## 7. 前向监控，防止方法悄悄衰减
 
-上线不是终点。前向运行记录真实表现，监控对漂移、衰减、集中度打分并产出告警；告警必须显式 `ack` 与 `resolve`，不会“刷新一下自动消失”。
+上线不是终点。桌面端启动四个后台调度器（`observation`、`automation`、`method-health`、`paradigm-alert`），持续记录真实表现，并对漂移、衰减、集中度打分产出告警；`./tongstock quality check` 把前向监控作为其中一道门，`method library stratify` 则用于逐层重验。
 
-相关命令：`forward`、`method health`、`paradigm`；CLI 参数见[CLI 命令参考](/docs/usage/cli-reference/)。
+告警状态在引擎里是显式状态机（ack / resolve），不会因为刷新页面就自动消失。
 
 ## 一句话总结
 

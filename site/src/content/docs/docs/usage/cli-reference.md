@@ -722,7 +722,7 @@ tongstock method research [flags]
 | --- | --- | --- | --- |
 | `--code` | string | — | 可选真实股票代码；存在时自动创建验证交接 |
 | `--model` | string | — | 可选 AI 模型覆盖 |
-| `--name` | string | — | 方法名称，例如：隔夜套利法 |
+| `--name` | string | — | 方法名称，例如：杨永兴隔夜套利法 |
 | `--text` | string | — | 方法自然语言描述（AI 会查找来源） |
 | `--url` | string | — | 方法资料 URL（AI 会交叉核验） |
 
@@ -1118,7 +1118,24 @@ tongstock sync [command]
 
 | 子命令 | 作用 |
 | --- | --- |
+| [`tongstock sync all`](#tongstock-sync-all) | 按本地证券主数据（stockinfo）同步全部股票的最新日线。 |
 | [`tongstock sync daily`](#tongstock-sync-daily) | 同步指定代码的日K数据 |
+
+## `tongstock sync all`
+
+按本地证券主数据（stockinfo）同步全部股票的最新日线。
+示例: tongstock stockinfo sync # 先补齐证券主数据 tongstock sync all # 再同步全市场日线 tongstock sync all --concurrency 8
+
+```bash
+tongstock sync all [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--concurrency` | int | 8 | 并发数 |
+| `--mode` | string | "auto" | 同步模式: auto/full/incremental |
 
 ## `tongstock sync daily`
 

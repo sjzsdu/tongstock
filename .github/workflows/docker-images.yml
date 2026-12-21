@@ -6,7 +6,9 @@ name: Build and Push Docker Images
 #
 # 触发方式(与 multica 的 selfhost-images.yml 一致):
 #   1. 推送 v* 标签 → latest + v0.2.8(只在标签上构建，master 推送不触发)
-#   2. Actions 页面手动触发(workflow_dispatch),可自定义版本号
+#   2. release 发布完成 → 只重建官网镜像：站点里的下载清单要等 release 真正
+#      发布后才拿得到，标签推送那一刻 release 还是 draft，清单会停在上一版
+#   3. Actions 页面手动触发(workflow_dispatch),可自定义版本号
 #
 # 必需的仓库 Secrets(sjzsdu/tongstock → Settings → Secrets and variables → Actions):
 #   DOCKERHUB_USERNAME  Docker Hub 用户名(sjzsdu)
@@ -16,6 +18,8 @@ on:
   push:
     tags:
       - "v*"
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       version:
@@ -50,6 +54,8 @@ jobs:
 
   build:
     needs: resolve
+    # release 发布只影响官网镜像（下载清单）；CLI 镜像在标签推送时已经构建过。
+    if: ${{ github.event_name != 'release' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -114,6 +120,10 @@ jobs:
           build-args: |
             SITE_URL=https://tongstock.wnbgj.com
             SITE_BASE=/
+          # gen-downloads 用这个 token 读 Releases：构建机出口 IP 与别人共享，
+          # 匿名 60 次/小时很容易被打满，那样清单会退化成空态。
+          secrets: |
+            github_token=${{ secrets.GITHUB_TOKEN }}
           cache-from: type=gha,scope=site
           cache-to: type=gha,mode=max,scope=site
           tags: |

@@ -20,8 +20,8 @@ TongStock 围绕两个问题组织产品：**今天买什么**，以及**持仓�
 
 ## 三种使用方式
 
-1. **MyGo 桌面端** —— 原生窗口（今日决策、个股详情、持仓卖出、选股方法、自选股、K 线等），无 webview、不监听端口。
-2. **CLI** —— `quote`、`indicator`、`screen`、`block` 等查询命令，加上 `method`、`select`、`position`、`automation` 完整的决策流水线。
+1. **MyGo 桌面端** —— 单窗口原生应用，左侧栏按四组排开 16 个入口：决策（今日决策、持仓卖出、持仓与交易）、研究（我的选股方法、范式库、信号筛选、新闻热点、AI 研究工作台）、行情（自选股、股票池、K 线与指标、板块、证券主数据）、系统（质量与验收、配置）。个股详情是搜索或列表进入的路由页。无 webview、不监听端口。
+2. **CLI** —— `quote`、`indicator`、`screen`、`block`、`watchlist` 等查询命令，加上 `discover`、`method`、`validate`、`market`、`select`、`position`、`automation` 完整的决策流水线。
 3. **AI 助手（Skills）** —— `npx skills add sjzsdu/tongstock` 后，在支持 Skills 的助手里直接用自然语言调用 CLI。
 
 三种方式进程内共用同一个 DB-first 数据服务与 `internal/core` 内核：先查本地 SQLite 与同步水位，数据缺失或过期时只从 TDX 同步缺失部分，再回读数据库。桌面端与 CLI 同时运行时通过文件锁串行化写操作。

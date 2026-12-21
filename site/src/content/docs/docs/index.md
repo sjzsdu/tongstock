@@ -26,7 +26,7 @@ TongStock 只有两种运行形态：**本地 CLI** 和 **MyGo 原生桌面端**
 
 ## 按使用方式
 
-- [桌面端](/docs/getting-started/overview/) —— 今日决策、个股详情、持仓卖出等原生窗口。
+- [桌面端](/docs/getting-started/overview/) —— 侧栏四组入口：决策、研究、行情、系统。
 - [CLI 指南](/docs/usage/cli/) —— 行情、指标、板块、公司信息的命令行用法。
 - [CLI 命令与参数参考](/docs/usage/cli-reference/) —— 由 `--help` 实跑输出生成，不手写。
 - [决策流水线](/docs/usage/decision-pipeline/) —— 方法编译、每日选股、持仓判断的完整链路。

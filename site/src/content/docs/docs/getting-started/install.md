@@ -67,7 +67,7 @@ make docker-push
 
 ## 装完先做什么
 
-1. 桌面端从菜单进入「今日决策」；或 `./tongstock sync` 后 `./tongstock quote 000001`。
+1. 桌面端从侧栏进入「今日决策」；或 `./tongstock sync daily --codes 000001` 后 `./tongstock quote 000001`。
 2. 想用命令行验证一下：`./tongstock --help`。
 3. 想把能力接进 AI 助手：`npx skills add sjzsdu/tongstock`，见 [AI 助手集成](/docs/usage/skills/)。
 

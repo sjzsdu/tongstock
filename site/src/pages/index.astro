@@ -2,6 +2,8 @@
 import { site } from '../config/site';
 import { withBase, absoluteUrl } from '../lib/base';
 import generated from '../data/generated.json';
+import SiteNav from '../components/SiteNav.astro';
+import '../styles/chrome.css';
 
 const stats = generated.stats;
 
@@ -52,21 +54,7 @@ const downloadUrl = withBase('download/');
   <body>
     <a class="skip" href="#main">跳到正文</a>
 
-    <header class="nav">
-      <div class="wrap nav-inner">
-        <a class="brand" href={withBase('')}>
-          <img src={withBase('favicon.png')} alt="" width="22" height="22" />
-          <span>{site.name}</span>
-        </a>
-        <nav class="nav-links">
-          <a href="#features">特性</a>
-          <a href={downloadUrl}>下载</a>
-          <a href={docsUrl}>文档</a>
-          <a href={site.repoUrl} target="_blank" rel="noreferrer">GitHub</a>
-        </nav>
-        <a class="btn btn-primary btn-sm" href={downloadUrl}>下载</a>
-      </div>
-    </header>
+    <SiteNav current="home" />
 
     <main id="main">
       <!-- 1. Hero -->
@@ -89,7 +77,7 @@ const downloadUrl = withBase('download/');
           <div class="hero-term" aria-label="终端示例">
             <div class="term-bar"><span></span><span></span><span></span><em>bash</em></div>
             <pre><code><span class="d">$</span> make cli
-<span class="d">$</span> ./tongstock sync --code 000001
+<span class="d">$</span> ./tongstock sync daily --codes 000001
 
 <span class="d">$</span> ./tongstock quote 000001
   <span class="m">000001 平安银行</span>
@@ -174,8 +162,13 @@ const downloadUrl = withBase('download/');
               <pre><code><span class="c"># 从 Release 安装原生桌面端，无 webview、无端口</span>
 open TongStock.app
 
-<span class="c"># 菜单进入：今日决策 / 个股详情 / 持仓卖出</span>
-<span class="c"># 长任务（同步、自动研究）共用内核 TaskRunner，可取消</span>
+<span class="c"># 侧栏四组 16 个入口</span>
+<span class="c">#   决策：今日决策 / 持仓卖出 / 持仓与交易</span>
+<span class="c">#   研究：我的选股方法 / 范式库 / 信号筛选 / 新闻热点 / AI 研究工作台</span>
+<span class="c">#   行情：自选股 / 股票池 / K 线与指标 / 板块 / 证券主数据</span>
+<span class="c">#   系统：质量与验收 / 配置</span>
+
+<span class="c"># 全局搜索与命令面板跳页面或个股；长任务共用内核 TaskRunner，可取消</span>
 <span class="c"># 与 CLI 同时运行时通过文件锁串行化写操作</span></code></pre>
             </div>
 
@@ -215,8 +208,8 @@ npx skills add sjzsdu/tongstock
             </div>
             <div class="mx">
               <span class="mx-num">3</span>
-              <span class="mx-label">端交付形态</span>
-              <span class="mx-desc">本地 CLI、macOS / Windows / Linux 原生桌面端</span>
+              <span class="mx-label">个桌面平台</span>
+              <span class="mx-desc">macOS / Windows / Linux 原生安装包，与 CLI 共用同一个 SQLite 数据库</span>
             </div>
             <div class="mx">
               <span class="mx-num">{stats.newsSources}</span>
@@ -242,7 +235,7 @@ npx skills add sjzsdu/tongstock
               decoding="async"
             />
             <figcaption>
-              个股详情窗口的行情概览与 K 线、技术指标区。
+              个股详情页的行情概览、K 线与技术指标区，从侧栏搜索或列表进入。
               截图取自 MyGo 原生桌面端，数据来自通达信行情服务器。
             </figcaption>
           </figure>
@@ -358,23 +351,8 @@ npx skills add sjzsdu/tongstock
     </script>
 
     <style>
-      :root {
-        --bg: #0b1220;
-        --bg-alt: #0e1727;
-        --panel: #121c2e;
-        --line: rgba(255, 255, 255, 0.08);
-        --line-strong: rgba(255, 255, 255, 0.14);
-        --text: #e8edf6;
-        --muted: #93a1b8;
-        /* 三级文字（代码注释、卡片脚注、页脚说明）：比 --muted 暗一档，
-           但仍要在最暗的 --panel(#121c2e) 上守住 4.5:1（实测 5.53:1）。 */
-        --text-dim: #8494ac;
-        --accent: #2f6fed;
-        --accent-soft: rgba(47, 111, 237, 0.16);
-        --ok: #16c39a;
-        --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-      }
-
+      /* 顶栏/按钮/页脚与色板 token 在 src/styles/chrome.css（文档站共用同一份）；
+         这里只留落地页自己的区块样式。 */
       * {
         box-sizing: border-box;
       }
@@ -393,11 +371,6 @@ npx skills add sjzsdu/tongstock
         -webkit-font-smoothing: antialiased;
       }
 
-      .wrap {
-        width: min(1120px, calc(100% - 48px));
-        margin: 0 auto;
-      }
-
       a {
         color: inherit;
         text-decoration: none;
@@ -406,90 +379,6 @@ npx skills add sjzsdu/tongstock
       code,
       pre {
         font-family: var(--mono);
-      }
-
-      .skip {
-        position: absolute;
-        left: -9999px;
-      }
-      .skip:focus {
-        left: 16px;
-        top: 16px;
-        z-index: 99;
-        background: var(--panel);
-        padding: 8px 14px;
-        border-radius: 8px;
-      }
-
-      /* nav */
-      .nav {
-        position: sticky;
-        top: 0;
-        z-index: 20;
-        backdrop-filter: blur(12px);
-        background: rgba(11, 18, 32, 0.78);
-        border-bottom: 1px solid var(--line);
-      }
-      .nav-inner {
-        display: flex;
-        align-items: center;
-        gap: 24px;
-        height: 62px;
-      }
-      .brand {
-        display: inline-flex;
-        align-items: center;
-        gap: 9px;
-        font-weight: 650;
-        letter-spacing: 0.2px;
-      }
-      .brand img {
-        border-radius: 5px;
-      }
-      .nav-links {
-        display: flex;
-        gap: 22px;
-        margin-left: auto;
-        font-size: 14px;
-        color: var(--muted);
-      }
-      .nav-links a {
-        display: inline-flex;
-        align-items: center;
-        min-height: 24px;
-      }
-      .nav-links a:hover {
-        color: var(--text);
-      }
-      .btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        padding: 11px 20px;
-        border-radius: 10px;
-        font-size: 14.5px;
-        font-weight: 600;
-        border: 1px solid transparent;
-        transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
-        white-space: nowrap;
-      }
-      .btn:hover {
-        transform: translateY(-1px);
-      }
-      .btn-primary {
-        background: linear-gradient(180deg, #3d7bf5, #2a63dc);
-        color: #fff;
-        box-shadow: 0 6px 22px rgba(47, 111, 237, 0.32);
-      }
-      .btn-ghost {
-        border-color: var(--line-strong);
-        color: var(--text);
-        background: rgba(255, 255, 255, 0.02);
-      }
-      .btn-sm {
-        padding: 8px 15px;
-        font-size: 13.5px;
       }
 
       /* hero */
@@ -879,51 +768,6 @@ npx skills add sjzsdu/tongstock
       }
 
       /* footer */
-      .footer {
-        border-top: 1px solid var(--line);
-        padding: 48px 0 32px;
-        background: var(--bg);
-      }
-      .footer-inner {
-        display: flex;
-        gap: 40px;
-        justify-content: space-between;
-        flex-wrap: wrap;
-      }
-      .footer-brand {
-        max-width: 46em;
-      }
-      .footer-brand strong {
-        font-size: 16px;
-      }
-      .footer-brand p {
-        color: var(--text-dim);
-        font-size: 13px;
-        margin: 8px 0 0;
-      }
-      .footer-links {
-        display: flex;
-        gap: 20px;
-        flex-wrap: wrap;
-        font-size: 13.6px;
-        color: var(--muted);
-      }
-      /* 文字链接只有 22px 行高，触屏上点不准；撑到 24px 的推荐最小值 */
-      .footer-links a {
-        display: inline-flex;
-        align-items: center;
-        min-height: 24px;
-      }
-      .footer-links a:hover {
-        color: var(--text);
-      }
-      .footer-note {
-        margin-top: 32px;
-        padding-top: 18px;
-        border-top: 1px solid var(--line);
-        color: var(--text-dim);
-        font-size: 12.4px;
-      }
 
       @media (max-width: 980px) {
         .hero-inner {
@@ -936,15 +780,9 @@ npx skills add sjzsdu/tongstock
         .contrast-grid {
           grid-template-columns: minmax(0, 1fr);
         }
-        .nav-links {
-          display: none;
-        }
       }
 
       @media (max-width: 560px) {
-        .wrap {
-          width: calc(100% - 32px);
-        }
         .hero {
           padding: 56px 0 48px;
         }

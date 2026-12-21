@@ -79,10 +79,10 @@ per-stock override  >  category override  >  defaults
 - 改 `indicator.yaml` 会改变**新跑出来**的指标，但不会改写已冻结的历史快照与已完成的方法验证；
 - 汇报结论时把参数一起写出来，否则无法复核。
 
-## 通过 API 修改
+## 通过配置文件修改
 
 ```bash
 ./tongstock indicator --code 000001 --type day --config ~/.tongstock/indicator.yaml
 ```
 
-对应桌面端「配置」窗口。
+桌面端在「配置」页面里改同一份 `indicator.yaml`，改完对之后新算的指标生效。

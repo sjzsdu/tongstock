@@ -35,13 +35,16 @@ description: 一份 SQLite 数据库如何同时承载业务数据、缓存与�
 # 同步指定代码的日 K
 ./tongstock sync daily --codes 000001,600519
 
+# 同步全市场日 K（代码表来自本地 stockinfo；先 stockinfo sync 补齐主数据）
+./tongstock sync all
+
 # 同步模式
 ./tongstock sync daily --codes 000001 --mode incremental   # 只补增量
 ./tongstock sync daily --codes 000001 --mode full          # 全量重拉
 ./tongstock sync daily --codes 000001 --mode auto          # 默认，按水位判断
 ```
 
-同步入口只有 CLI（`sync daily`）和桌面端的同步任务；两者共用同一个内核与水位表，不再有 HTTP 同步或健康端点。
+同步入口只有 CLI（`sync daily` / `sync all`）和桌面端的同步任务；两者共用同一个内核与水位表，不再有 HTTP 同步或健康端点。
 
 ## 与一致性模式的配合
 

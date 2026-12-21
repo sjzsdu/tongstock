@@ -1,0 +1,37 @@
+---
+/**
+ * Starlight 顶栏覆盖：把文档站的头部换成与落地页同一个 SiteNav，
+ * 右侧保留 Starlight 的搜索与主题切换（这两项是文档站必需的能力）。
+ *
+ * 外层 <header class="header"> 由 Starlight 的 PageFrame 渲染，只保留它的
+ * fixed 定位与高度；底色、边框、内边距全部交给 .nav（见 chrome.css），
+ * 这样从 / 切到 /docs/ 时顶栏不再换一套外观。
+ */
+import ThemeSelect from 'virtual:starlight/components/ThemeSelect';
+import Search from 'virtual:starlight/components/Search';
+import SiteNav from '../components/SiteNav.astro';
+---
+
+<SiteNav current="docs" variant="docs">
+  <div slot="tools" class="nav-tools-inner">
+    <Search />
+    <ThemeSelect />
+  </div>
+</SiteNav>
+
+<style>
+  .nav-tools-inner {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+</style>
+
+<style is:global>
+  /* 覆盖 Starlight 外框：定位/高度/层级沿用它的，外观交给 .nav。 */
+  header.header {
+    padding: 0;
+    background: transparent;
+    border-bottom: 0;
+  }
+</style>

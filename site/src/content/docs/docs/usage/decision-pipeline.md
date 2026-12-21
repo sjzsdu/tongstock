@@ -104,12 +104,12 @@ discover ──► method compile ──► validate run ──► market build/
 
 ```bash
 ./tongstock method library sync-discovery [research-id]   # 把发现与验证制品同步进方法库
-./tongstock method stratify                              # 按历史日均成交额分层，逐层重验样本外表现
-./tongstock method report [id]
-./tongstock method pool / seed ...                       # 方法股票池与种子候选
+./tongstock method library seed --snapshot <snapshot-id>  # 内置示例方法：真实回测后按结论注册
+./tongstock method library stratify --method <method-id>  # 按成交额分层，逐层重验样本外表现
+./tongstock method library pool --method <method-id>      # 方法当前适用的股票池（scope 判定 + 当日触发）
 ```
 
-`stratify` 是防止“结论只在大盘股上成立”的手段：分层之后逐层重验，任一层崩掉都会暴露。
+`stratify` 是防止“结论只在大盘股上成立”的手段：默认按全窗口历史日均成交额分 3 层，逐层用与正式验证相同的引擎重算样本外统计——任一层崩掉都会暴露；`--by` 可以换成市值、换手率、波动率等维度。它和 `pool` 一样是只读研究视图，不修改方法库。
 
 ## 通过 CLI 触发同样的流程
 

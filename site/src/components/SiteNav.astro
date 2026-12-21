@@ -1,0 +1,51 @@
+---
+/**
+ * 站点顶栏：落地页、下载页与文档站共用同一份 DOM。
+ *
+ * 以前三处各写一套，从 / 切到 /docs/ 时高度（56/64px vs 62px）、字号、底色、
+ * 链接组合全都会换一次，看起来就是「头部跳一下」。DOM 在这里单点定义，
+ * 样式在 src/styles/chrome.css 单点定义；文档站只是多挂搜索与主题切换。
+ *
+ * 「特性」是落地页的锚点，其它页面指回首页锚点。
+ */
+import { site } from '../config/site';
+import { withBase } from '../lib/base';
+
+interface Props {
+  /** 当前页面，用于给导航项加 is-current / aria-current。 */
+  current?: 'home' | 'download' | 'docs';
+  /** docs：文档站的顶栏（右侧多一组工具，窄屏给固定定位的菜单按钮留位）。 */
+  variant?: 'site' | 'docs';
+}
+
+const { current, variant = 'site' } = Astro.props;
+const homeUrl = withBase('');
+const downloadUrl = withBase('download/');
+const docsUrl = withBase(site.docsPath);
+const featuresHref = current === 'home' ? '#features' : `${homeUrl}#features`;
+---
+
+<header class:list={['nav', `nav-${variant}`]}>
+  <div class="wrap nav-inner">
+    <a class="brand" href={homeUrl}>
+      <img src={withBase('favicon.png')} alt="" width="22" height="22" />
+      <span>{site.name}</span>
+    </a>
+    <nav class="nav-links" aria-label="站点导航">
+      <a href={featuresHref}>特性</a>
+      <a
+        href={downloadUrl}
+        class:list={[{ 'is-current': current === 'download' }]}
+        aria-current={current === 'download' ? 'page' : undefined}>下载</a
+      >
+      <a
+        href={docsUrl}
+        class:list={[{ 'is-current': current === 'docs' }]}
+        aria-current={current === 'docs' ? 'page' : undefined}>文档</a
+      >
+      <a href={site.repoUrl} target="_blank" rel="noreferrer">GitHub</a>
+    </nav>
+    {variant === 'docs' && <div class="nav-tools"><slot name="tools" /></div>}
+    <a class="btn btn-primary btn-sm nav-cta" href={downloadUrl}>下载</a>
+  </div>
+</header>

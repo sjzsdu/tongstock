@@ -31,10 +31,15 @@ node scripts/check-links.mjs                 # 死链自检
 | 文件 | 来源 | 生成器 |
 | --- | --- | --- |
 | `src/data/generated.json` | 源码统计 + `--help` | `scripts/gen-cli-docs.mjs` |
+| `src/data/downloads.json` | GitHub Releases 的最新已发布 `v*` | `scripts/gen-downloads.mjs` |
 | `src/content/docs/docs/usage/cli-reference.md` | `tongstock <cmd> --help` 实跑输出 | `scripts/gen-cli-docs.mjs` |
 | `public/og.png` | 内联 SVG 模板 | `scripts/gen-og.mjs`（可选，产物已提交） |
 
 `pnpm gen:check` 只比对不写盘，用来抓“代码变了但 CLI 文档没重新生成”。
+
+下载清单的资产识别与版本排序只在 `src/lib/downloads.mjs` 里实现一次：构建期由
+`gen-downloads.mjs` 调用，下载页的浏览器脚本也 import 同一份模块，在页面加载后
+核对最新的已发布版本并就地更新链接（失败静默，静态快照照常可点）。
 
 ## 文档里的链接怎么写
 
