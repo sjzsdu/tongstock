@@ -505,9 +505,9 @@ func watchlistPageWithNotes() PageData {
 	}
 }
 
-// TestTheWatchlistPageEditsTheNoteOfTheRowItShows checks the inline edit:
-// the note of the row becomes an input, and the page writes it through the
-// facade.
+// TestTheWatchlistPageEditsTheNoteOfTheRowItShows checks the edit dialog:
+// the note of the chosen row is edited in a dialog over the list, and the
+// page writes it through the facade.
 func TestTheWatchlistPageEditsTheNoteOfTheRowItShows(t *testing.T) {
 	svc := newFakeWatchlist()
 	svc.page = watchlistPageWithNotes()

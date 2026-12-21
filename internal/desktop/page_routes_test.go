@@ -68,6 +68,7 @@ func TestTheHoldingsPageRecordsATrade(t *testing.T) {
 	tt := ui.NewTester(func() { HoldingsPage(svc)("") }, 1280, 800)
 	settle(tt)
 
+	openTradeForm(t, tt)
 	if err := tt.Focus("代码"); err != nil {
 		t.Fatalf("the trade form has no code field: %v", err)
 	}

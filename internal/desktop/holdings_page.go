@@ -91,6 +91,7 @@ func HoldingsPage(svc HoldingsService) shell.Page {
 		deleting := ui.NewSignal(false)
 		deleteID := ui.NewSignal[int64](0)
 		deleteOpen := ui.NewSignal(false)
+		tradeOpen := ui.NewSignal(false)
 
 		// The writes hold the data file lock, so they run on a worker
 		// and everything they have to say comes back to the window
@@ -184,6 +185,9 @@ func HoldingsPage(svc HoldingsService) shell.Page {
 			// The header stays put while the body scrolls.
 			PageHeader("持仓与交易", nil, func() {
 				ui.Button("刷新").OnClick(refresh)
+				ui.PrimaryButton("记录成交").
+					Disabled(func() bool { return running.Get() || deleting.Get() }).
+					OnClick(func() { tradeOpen.Set(true) })
 			})
 			ui.ScrollView().Style(style.Of(
 				style.Width(style.Fill),
@@ -241,31 +245,6 @@ func HoldingsPage(svc HoldingsService) shell.Page {
 					})
 				})
 
-				// trade form
-				ui.Column().Style(shellCardStyle).Children(func() {
-					ui.Text("记录成交").Style(shellSectionTitle)
-					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
-						ui.TextInput(codeSig).Placeholder("600519").Label("代码")
-						ui.TextInput(nameSig).Placeholder("名称（可选）").Label("名称")
-						ui.SelectNamed(actionSig,
-							[]string{string(trading.TradeBuy), string(trading.TradeSell)},
-							tradeActionName,
-						).Label("方向")
-					})
-					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
-						ui.TextInput(priceSig).Placeholder("价格").Label("价格")
-						ui.TextInput(qtySig).Placeholder("数量").Label("数量")
-						ui.TextInput(reasonSig).Placeholder("原因").Label("原因")
-						ui.PrimaryButton(func() string {
-							if running.Get() {
-								return "记录中…"
-							}
-							return "记录"
-						}).Disabled(func() bool { return running.Get() }).OnClick(submit)
-					})
-					feedbackLine(message, errText)
-				})
-
 				// trades table
 				ui.Text("交易流水").Style(shellSectionTitle)
 				ui.Errored(func(err error, reset func()) {
@@ -304,6 +283,39 @@ func HoldingsPage(svc HoldingsService) shell.Page {
 						})
 					})
 				})
+			})
+		})
+
+		// Recording a trade happens in a dialog over the list, so the
+		// tables keep the room they have.
+		FormDialog(tradeOpen, "记录成交", "买入或卖出的一笔成交；写入本地交易流水后，持仓随之汇总。", func() {
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true), style.Align(style.Center))).Children(func() {
+				ui.TextInput(codeSig).Placeholder("600519").Label("代码")
+				ui.TextInput(nameSig).Placeholder("名称（可选）").Label("名称")
+				ui.SelectNamed(actionSig,
+					[]string{string(trading.TradeBuy), string(trading.TradeSell)},
+					tradeActionName,
+				).Label("方向")
+			})
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true), style.Align(style.Center))).Children(func() {
+				ui.TextInput(priceSig).Placeholder("价格").Label("价格")
+				ui.TextInput(qtySig).Placeholder("数量").Label("数量")
+				ui.TextInput(reasonSig).Placeholder("原因").Label("原因")
+			})
+			feedbackLine(message, errText)
+		}, func() {
+			FormDialogFoot(func() {
+				ui.Button("取消").Disabled(func() bool { return running.Get() }).OnClick(func() {
+					message.Set("")
+					errText.Set("")
+					tradeOpen.Set(false)
+				})
+				ui.PrimaryButton(func() string {
+					if running.Get() {
+						return "记录中…"
+					}
+					return "记录"
+				}).Disabled(func() bool { return running.Get() }).OnClick(submit)
 			})
 		})
 

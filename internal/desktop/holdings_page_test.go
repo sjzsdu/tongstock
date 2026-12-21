@@ -73,9 +73,19 @@ func (f *fakeHoldingsWrite) deletedIDs() []int64 {
 	return append([]int64(nil), f.deleted...)
 }
 
+// openTradeForm opens the dialog the 持仓与交易 page records a trade in.
+func openTradeForm(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click("记录成交"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+}
+
 // fillTradeForm types a trade into the form of the 持仓与交易 page.
 func fillTradeForm(t *testing.T, tt *ui.Tester, code, price, qty string) {
 	t.Helper()
+	openTradeForm(t, tt)
 	for _, field := range []struct{ label, value string }{
 		{"代码", code},
 		{"价格", price},
@@ -109,6 +119,7 @@ func TestTheHoldingsPageDoesNotPanicWithoutTheKernel(t *testing.T) {
 	if !tt.HasText("内核不可用") {
 		t.Fatalf("the page does not say the kernel is missing; texts %q", tt.Texts())
 	}
+	openTradeForm(t, tt)
 	if err := tt.Click("记录"); err != nil {
 		t.Fatal(err)
 	}
@@ -315,6 +326,7 @@ func TestTheHoldingsPageShowsChineseTradeDirections(t *testing.T) {
 	tt := ui.NewTester(func() { HoldingsPage(svc)("") }, 1280, 1800)
 	settle(tt)
 
+	openTradeForm(t, tt)
 	if !tt.HasExactText("买入") {
 		t.Fatalf("the direction select does not show a Chinese name; texts %q", tt.Texts())
 	}

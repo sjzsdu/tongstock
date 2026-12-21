@@ -73,6 +73,15 @@ func (f *fakePoolWrite) reads() int {
 	return f.pageCalls
 }
 
+// openPoolForm opens the dialog the page adds and edits a pool in.
+func openPoolForm(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click("新建 / 编辑股票池"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+}
+
 // TestThePoolPageSavesInTheBackgroundWithASnapshotOfTheForm types a pool,
 // saves it while the write is held open, and checks that the page stays
 // usable: the save keeps the values it was started with, and the list is
@@ -82,6 +91,7 @@ func TestThePoolPageSavesInTheBackgroundWithASnapshotOfTheForm(t *testing.T) {
 	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
 	settle(tt)
 
+	openPoolForm(t, tt)
 	if err := tt.Focus("ID"); err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +155,7 @@ func TestThePoolPageAsksBeforeItDeletes(t *testing.T) {
 	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
 	settle(tt)
 
+	openPoolForm(t, tt)
 	if err := tt.Focus("ID"); err != nil {
 		t.Fatal(err)
 	}
@@ -178,6 +189,7 @@ func TestThePoolPageDeletesAfterTheConfirmation(t *testing.T) {
 	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
 	settle(tt)
 
+	openPoolForm(t, tt)
 	if err := tt.Focus("ID"); err != nil {
 		t.Fatal(err)
 	}
@@ -244,6 +256,7 @@ func TestThePoolPageSaysItNeedsAnIDToDelete(t *testing.T) {
 	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
 	settle(tt)
 
+	openPoolForm(t, tt)
 	if err := tt.Click("删除"); err != nil {
 		t.Fatal(err)
 	}

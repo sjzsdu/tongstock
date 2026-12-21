@@ -35,6 +35,7 @@ func PoolPage(svc PoolFormService) shell.Page {
 		errText := ui.NewSignal("")
 		progress := ui.NewSignal("")
 		busy := ui.NewSignal(false)
+		formOpen := ui.NewSignal(false)
 		confirmDelete := ui.NewSignal(false)
 		// pendingDelete is the ID the open confirmation names, taken on the
 		// window thread when the user asks to delete.
@@ -98,33 +99,13 @@ func PoolPage(svc PoolFormService) shell.Page {
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			PageHeader("股票池", nil, func() {
 				ui.Button("刷新").OnClick(refresh)
+				ui.PrimaryButton("新建 / 编辑股票池").
+					Disabled(func() bool { return busy.Get() }).
+					OnClick(func() { formOpen.Set(true) })
 			})
 			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
 				ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(16))).Children(func() {
 					OfflineBanner(svc)
-					formCard("新建 / 编辑股票池", "ID 留空时新建；筛选条件是 JSON 数组，留空表示无条件股票池。", func() {
-						ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
-							ui.TextInput(id).Placeholder("pool-…（编辑时填）").Label("ID")
-							ui.TextInput(name).Placeholder("核心持仓").Label("名称")
-							ui.TextInput(desc).Placeholder("说明").Label("描述")
-						})
-						ui.TextInput(filters).Placeholder(`[{"field":"market_cap","operator":"gt","value":100}]`).Label("筛选条件 JSON")
-						ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(func() {
-							ui.PrimaryButton("保存").Disabled(func() bool { return busy.Get() }).OnClick(save)
-							ui.Button("删除").Disabled(func() bool { return busy.Get() }).OnClick(func() {
-								if strings.TrimSpace(id.Peek()) == "" {
-									errText.Set("请先填写要删除的股票池 ID")
-									return
-								}
-								pendingDelete = strings.TrimSpace(id.Peek())
-								confirmDelete.Set(true)
-							})
-						})
-						ui.Show(func() bool { return progress.Get() != "" }, func() {
-							ui.Text(func() string { return progress.Get() }).Style(shellMutedText)
-						})
-						feedbackLine(message, errText)
-					})
 					ui.Errored(func(err error, reset func()) {
 						ErrorState(err, reset)
 					}, func() {
@@ -137,6 +118,32 @@ func PoolPage(svc PoolFormService) shell.Page {
 								listTable(data, PageBlocks, nil)
 							})
 						})
+					})
+				})
+			})
+			// Adding and editing a pool happen in a dialog over the
+			// list, so the table keeps the room it has.
+			FormDialog(formOpen, "新建 / 编辑股票池", "ID 留空时新建；筛选条件是 JSON 数组，留空表示无条件股票池。", func() {
+				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true), style.Align(style.Center))).Children(func() {
+					ui.TextInput(id).Placeholder("pool-…（编辑时填）").Label("ID")
+					ui.TextInput(name).Placeholder("核心持仓").Label("名称")
+					ui.TextInput(desc).Placeholder("说明").Label("描述")
+				})
+				ui.TextInput(filters).Placeholder(`[{"field":"market_cap","operator":"gt","value":100}]`).Label("筛选条件 JSON")
+				ui.Show(func() bool { return progress.Get() != "" }, func() {
+					ui.Text(func() string { return progress.Get() }).Style(shellMutedText)
+				})
+				feedbackLine(message, errText)
+			}, func() {
+				FormDialogFoot(func() {
+					ui.PrimaryButton("保存").Disabled(func() bool { return busy.Get() }).OnClick(save)
+					ui.Button("删除").Disabled(func() bool { return busy.Get() }).OnClick(func() {
+						if strings.TrimSpace(id.Peek()) == "" {
+							errText.Set("请先填写要删除的股票池 ID")
+							return
+						}
+						pendingDelete = strings.TrimSpace(id.Peek())
+						confirmDelete.Set(true)
 					})
 				})
 			})

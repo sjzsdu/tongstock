@@ -127,6 +127,15 @@ func sampleConflictResult() *methodresearch.ResearchResult {
 	return result
 }
 
+// openNewResearch opens the dialog the workbench starts a run in.
+func openNewResearch(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click("新建研究"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+}
+
 // TestResearchPageNeedsAConfiguredModel is the configuration gate: the reason,
 // the way to the settings page, and a start button that takes no click.
 func TestResearchPageNeedsAConfiguredModel(t *testing.T) {
@@ -143,6 +152,10 @@ func TestResearchPageNeedsAConfiguredModel(t *testing.T) {
 	if !tt.HasText("需要先配置模型") || !tt.HasText(cfg.Reason) {
 		t.Fatalf("the gate does not explain itself; texts %q", tt.Texts())
 	}
+	openNewResearch(t, tt)
+	// Opening the dialog resets the page to /research, which the shell
+	// ignores as the page it is already on; the recorder here does not.
+	routes = nil
 	info, ok := tt.AccessNamed("开始研究")
 	if !ok {
 		t.Fatalf("the form has no start button; texts %q", tt.Texts())
@@ -156,6 +169,10 @@ func TestResearchPageNeedsAConfiguredModel(t *testing.T) {
 			t.Fatalf("a run started without a configured model")
 		}
 	}
+	if err := tt.Click("取消"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 
 	if err := tt.Click("去配置"); err != nil {
 		t.Fatal(err)
@@ -173,6 +190,7 @@ func TestResearchPageShowsTheRunAndRefusesADoubleSubmit(t *testing.T) {
 	tt := ui.NewTester(func() { page("") }, 1280, 900)
 	settle(tt)
 
+	openNewResearch(t, tt)
 	if err := tt.Focus("研究输入"); err != nil {
 		t.Fatal(err)
 	}
@@ -193,10 +211,20 @@ func TestResearchPageShowsTheRunAndRefusesADoubleSubmit(t *testing.T) {
 			t.Errorf("the running card does not show %q; texts %q", want, tt.Texts())
 		}
 	}
+	// The dialog the run was started in opens again, and it offers no
+	// second run while the first is going.
+	if err := tt.Click("新建研究"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	info, ok := tt.AccessNamed("开始研究")
 	if !ok || !info.Disabled {
 		t.Fatalf("the start button is not disabled while running (found=%v disabled=%v)", ok, info.Disabled)
 	}
+	if err := tt.Click("取消"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 
 	svc.progress <- ResearchProgress{Stage: ResearchStageRetrieve, Message: "AI 正在检索来源并抓取正文", Elapsed: 2 * time.Second}
 	settle(tt)
@@ -230,6 +258,7 @@ func TestResearchPageRendersAVerifiedResult(t *testing.T) {
 	tt := ui.NewTester(func() { page("") }, 1280, 900)
 	settle(tt)
 
+	openNewResearch(t, tt)
 	if err := tt.Focus("研究输入"); err != nil {
 		t.Fatal(err)
 	}
@@ -343,6 +372,7 @@ func TestResearchPageLeavesTheRunningStateWhenTheChannelClosesWithoutDone(t *tes
 	tt := ui.NewTester(func() { page("") }, 1280, 900)
 	settle(tt)
 
+	openNewResearch(t, tt)
 	if err := tt.Focus("研究输入"); err != nil {
 		t.Fatal(err)
 	}
@@ -362,6 +392,7 @@ func TestResearchPageLeavesTheRunningStateWhenTheChannelClosesWithoutDone(t *tes
 	if !tt.HasText(researchEndedText(ResearchStageRetrieve)) {
 		t.Fatalf("the page does not say why the run ended; texts %q", tt.Texts())
 	}
+	openNewResearch(t, tt)
 	info, ok := tt.AccessNamed("开始研究")
 	if !ok || info.Disabled {
 		t.Fatalf("the start button stays disabled after the run ended (found=%v disabled=%v)", ok, info.Disabled)

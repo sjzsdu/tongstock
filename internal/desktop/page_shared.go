@@ -52,17 +52,6 @@ func noteCard(note string) {
 	})
 }
 
-// formRow starts a row of a form: the fields the page submits.
-func formCard(title, hint string, fields func()) {
-	ui.Column().Style(shellCardStyle).Children(func() {
-		ui.Text(title).Style(shellSectionTitle)
-		if hint != "" {
-			ui.Text(hint).Style(shellMutedText)
-		}
-		fields()
-	})
-}
-
 // sellDecisionKey keeps For's keys unique when a code appears more than once.
 func sellDecisionKey(d SellDecision) string {
 	return d.Code + "|" + d.PriceTime + "|" + strconv.Itoa(d.Quantity)

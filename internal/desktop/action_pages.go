@@ -482,12 +482,9 @@ func MethodsPage(svc ActionService) shell.Page {
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			PageHeader("我的选股方法", nil, func() {
 				ui.Button("刷新").Disabled(func() bool { return busy.Get() }).OnClick(refresh)
-				ui.Button(func() string {
-					if addOpen.Get() {
-						return "收起新增"
-					}
-					return "新增方法"
-				}).OnClick(func() { addOpen.Set(!addOpen.Get()) })
+				ui.PrimaryButton("新增方法").
+					Disabled(func() bool { return busy.Get() || addRunning.Get() }).
+					OnClick(func() { addOpen.Set(true) })
 			})
 			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
 				ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(16))).Children(func() {
@@ -495,24 +492,6 @@ func MethodsPage(svc ActionService) shell.Page {
 					actionCard("载入内置示例方法",
 						"逐个编译并在真实数据上回测，按验证工厂的结论注册。已拒绝的方法不参与选股，原因与指标见表格。",
 						"载入内置方法", running, result, run)
-					ui.Show(func() bool { return addOpen.Get() }, func() {
-						SectionCard("新增方法", "粘贴方法定义 JSON（与 `tongstock method library seed --candidate 文件.json` 相同格式）。系统会在真实全量日线上编译并回测验证，未过门槛会如实标注为已拒绝并保留，可随时删除。", func() {
-							ui.TextArea(candidateJSON).Placeholder("粘贴方法定义 JSON…").Lines(6, 14).Label("方法定义 JSON")
-							ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
-								ui.PrimaryButton(func() string {
-									if addRunning.Get() {
-										return "验证中…"
-									}
-									return "验证并加入方法库"
-								}).Disabled(func() bool { return addRunning.Get() || admin == nil }).OnClick(runAdd)
-								ui.Button("填入示例模板").OnClick(func() { candidateJSON.Set(methodCandidateTemplate) })
-								ui.Text("示例模板可直接验证，也可改成自己的规则。").Style(shellMutedText)
-							})
-							ui.Show(func() bool { return addResult.Get() != "" }, func() {
-								ui.Text(func() string { return addResult.Get() }).Style(shellMutedText)
-							})
-						})
-					})
 					ui.Errored(func(err error, reset func()) {
 						ErrorState(err, reset)
 					}, func() {
@@ -570,6 +549,29 @@ func MethodsPage(svc ActionService) shell.Page {
 					})
 				})
 			})
+			// Adding a method happens in a dialog over the list, so
+			// the table keeps the room it has.
+			FormDialog(addOpen, "新增方法",
+				"粘贴方法定义 JSON（与 `tongstock method library seed --candidate 文件.json` 相同格式）。系统会在真实全量日线上编译并回测验证，未过门槛会如实标注为已拒绝并保留，可随时删除。",
+				func() {
+					ui.TextArea(candidateJSON).Placeholder("粘贴方法定义 JSON…").Lines(6, 14).Label("方法定义 JSON")
+					ui.Text("示例模板可直接验证，也可改成自己的规则。").Style(shellMutedText)
+					ui.Show(func() bool { return addResult.Get() != "" }, func() {
+						ui.Text(func() string { return addResult.Get() }).Style(shellMutedText)
+					})
+				}, func() {
+					FormDialogFoot(func() {
+						ui.Button("填入示例模板").
+							Disabled(func() bool { return addRunning.Get() }).
+							OnClick(func() { candidateJSON.Set(methodCandidateTemplate) })
+						ui.PrimaryButton(func() string {
+							if addRunning.Get() {
+								return "验证中…"
+							}
+							return "验证并加入方法库"
+						}).Disabled(func() bool { return addRunning.Get() || admin == nil }).OnClick(runAdd)
+					})
+				})
 			ConfirmDialog(confirmDelete, "删除选中的方法", "将删除选中的方法，删除后不可恢复；删除记录仍保留审计。", deleteSelected)
 		})
 	}

@@ -2,7 +2,9 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"runtime"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -287,8 +289,15 @@ func TestWatchlistEditSnapshotsItsInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if !tt.HasText("编辑选中行") {
-		t.Fatalf("the editor does not show for one chosen row; texts %q", tt.Texts())
+	if tt.HasText(watchlistEditHint) {
+		t.Fatalf("the edit dialog opens with the row, before the user asks; texts %q", tt.Texts())
+	}
+	if err := tt.Click("编辑选中行"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText(watchlistEditHint) {
+		t.Fatalf("the edit dialog does not open for the chosen row; texts %q", tt.Texts())
 	}
 	if err := tt.Focus("编辑备注"); err != nil {
 		t.Fatal(err)
@@ -332,26 +341,43 @@ func TestWatchlistEditSnapshotsItsInputs(t *testing.T) {
 	}
 }
 
-// TestWatchlistEditAreaNeedsExactlyOneRow checks that the editor shows for
-// exactly one chosen row and goes away when the selection is cleared or
-// holds another count.
+// TestWatchlistEditAreaNeedsExactlyOneRow checks that the edit dialog is
+// offered for exactly one chosen row and for no other count, and that it
+// leaves nothing behind when the user closes it.
 func TestWatchlistEditAreaNeedsExactlyOneRow(t *testing.T) {
 	svc := newAsyncWatchlist(watchlistRowsForFilter())
 	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
 	settle(tt)
 
-	if tt.HasText("编辑选中行") {
-		t.Fatalf("the editor shows without a selection; texts %q", tt.Texts())
+	// editable is whether the toolbar offers the edit of a row: the
+	// button is live for exactly one chosen row and dead for the rest.
+	editable := func() bool {
+		info, ok := tt.AccessNamed("编辑选中行")
+		return ok && !info.Disabled
+	}
+	if editable() {
+		t.Fatal("the page offers to edit with no row chosen")
 	}
 	if err := tt.Click("600519"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if !tt.HasText("编辑选中行") {
-		t.Fatalf("the editor does not show for one chosen row; texts %q", tt.Texts())
+	if !editable() {
+		t.Fatal("the page does not offer to edit one chosen row")
 	}
-	if err := tt.Focus("编辑备注"); err != nil {
+	if err := tt.Click("编辑选中行"); err != nil {
 		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText(watchlistEditHint) {
+		t.Fatalf("the edit dialog does not open; texts %q", tt.Texts())
+	}
+	if err := tt.Click("取消"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.HasText(watchlistEditHint) {
+		t.Fatalf("cancel left the edit dialog open; texts %q", tt.Texts())
 	}
 
 	tt.HoldModifiers(ui.Cmd)
@@ -360,8 +386,8 @@ func TestWatchlistEditAreaNeedsExactlyOneRow(t *testing.T) {
 	}
 	tt.HoldModifiers(0)
 	settle(tt)
-	if tt.HasText("编辑选中行") {
-		t.Fatalf("the editor stays for two chosen rows; texts %q", tt.Texts())
+	if editable() {
+		t.Fatal("the page offers to edit two chosen rows")
 	}
 	if err := tt.Click("清除选择"); err != nil {
 		t.Fatal(err)
@@ -370,28 +396,32 @@ func TestWatchlistEditAreaNeedsExactlyOneRow(t *testing.T) {
 	if !tt.HasText("未选中行") {
 		t.Fatalf("the clear button did not clear the selection; texts %q", tt.Texts())
 	}
-
-	if err := tt.Click("600519"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
-	if err := tt.Click("取消"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
-	if tt.HasText("编辑选中行") {
-		t.Fatalf("cancel did not close the editor; texts %q", tt.Texts())
+	if editable() {
+		t.Fatal("the page offers to edit after the selection was cleared")
 	}
 }
 
-// TestWatchlistPageScrollsToTheEditorAtNarrowHeight checks that the header
-// stays put and the body scrolls at 960x640, so the editor is reachable.
-func TestWatchlistPageScrollsToTheEditorAtNarrowHeight(t *testing.T) {
-	svc := newAsyncWatchlist(watchlistRowsForFilter())
+// TestWatchlistPageScrollsAndOpensItsEditorAtNarrowHeight checks that the
+// header stays put and the body scrolls at 960x640, and that the dialog a
+// row is edited in opens inside the window wherever the body sits.
+func TestWatchlistPageScrollsAndOpensItsEditorAtNarrowHeight(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsToScroll())
 	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 960, 640)
 	settle(tt)
 
-	if err := tt.Click("600519"); err != nil {
+	if err := tt.Click("600500"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("编辑选中行"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	save, ok := tt.Find("保存")
+	if !ok || save.Y+save.H <= 0 || save.Y >= 640 {
+		t.Fatalf("the editor save button is not reachable in the window: %v (found=%v)", save, ok)
+	}
+	if err := tt.Click("取消"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -400,9 +430,9 @@ func TestWatchlistPageScrollsToTheEditorAtNarrowHeight(t *testing.T) {
 	if !ok {
 		t.Fatal("the header is not on the page")
 	}
-	editorBefore, ok := tt.Find("编辑选中行")
+	cardBefore, ok := tt.Find("筛选与操作")
 	if !ok {
-		t.Fatal("the editor is not on the page")
+		t.Fatal("the filter card is not on the page")
 	}
 	tt.Scroll(ui.Point{X: 480, Y: 320}, 0, 800)
 	settle(tt)
@@ -410,16 +440,29 @@ func TestWatchlistPageScrollsToTheEditorAtNarrowHeight(t *testing.T) {
 	if !ok || headerAfter != headerBefore {
 		t.Fatalf("the header scrolled with the body: before %v after %v (found=%v)", headerBefore, headerAfter, ok)
 	}
-	editorAfter, ok := tt.Find("编辑选中行")
-	if !ok || editorAfter.Y >= editorBefore.Y {
-		t.Fatalf("the body did not scroll: editor before %v after %v (found=%v)", editorBefore, editorAfter, ok)
+	cardAfter, ok := tt.Find("筛选与操作")
+	if !ok || cardAfter.Y >= cardBefore.Y {
+		t.Fatalf("the body did not scroll: card before %v after %v (found=%v)", cardBefore, cardAfter, ok)
 	}
-	if editorAfter.Y+editorAfter.H <= 0 || editorAfter.Y >= 640 {
-		t.Fatalf("the editor is not reachable in the window: %v", editorAfter)
+}
+
+// watchlistRowsToScroll is a watchlist long enough that the body of the
+// page has more room to take than the window gives it.
+func watchlistRowsToScroll() PageData {
+	rows := make([]PageRow, 0, 40)
+	for i := 0; i < 40; i++ {
+		code := fmt.Sprintf("6005%02d", i)
+		rows = append(rows, PageRow{Cells: map[string]string{
+			"code": code, "name": "股票" + strconv.Itoa(i), "group": "核心",
+			"note": "", "price": "10.00",
+		}})
 	}
-	save, ok := tt.Find("保存")
-	if !ok || save.Y+save.H <= 0 || save.Y >= 640 {
-		t.Fatalf("the editor save button is not reachable in the window: %v (found=%v)", save, ok)
+	return PageData{
+		Title: "自选股",
+		Columns: []PageColumn{
+			{"code", "代码"}, {"name", "名称"}, {"group", "分组"}, {"note", "备注"}, {"price", "现价"},
+		},
+		Rows: rows,
 	}
 }
 

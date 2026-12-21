@@ -269,6 +269,50 @@ func ConfirmDialog(open *ui.Signal[bool], title, detail string, confirm func()) 
 	})
 }
 
+// FormDialog is the dialog every add and the edit of a desktop page
+// happens in: a title, the words that say what the fields take, the
+// fields the caller makes, and the buttons that leave or keep it. The
+// panel is one look for all of them, so an add on one page reads as an
+// add on the next.
+func FormDialog(open *ui.Signal[bool], title, hint string, body, foot func()) {
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Style(style.Of(
+			style.Width(560),
+			style.MaxWidth(style.Fill),
+			style.Background(shell.Surface),
+			style.BorderColor(shell.Border),
+			style.BorderWidth(1),
+			style.Radius(shell.Radius12),
+			style.Padding(shell.Space20),
+			style.Gap(shell.Space16),
+		))
+		ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space16))).Children(func() {
+			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space4))).Children(func() {
+				ui.Text(title).Style(shellSectionTitle)
+				if hint != "" {
+					ui.Text(hint).Style(shellMutedText)
+				}
+			})
+			if body != nil {
+				body()
+			}
+			if foot != nil {
+				foot()
+			}
+		})
+	})
+}
+
+// FormDialogFoot is the foot of a form dialog: its buttons, kept to the
+// right, so that leaving a form is where a reader looks for it.
+func FormDialogFoot(body func()) {
+	ui.Row().Style(style.Of(
+		style.Width(style.Fill),
+		style.Gap(shell.Space8),
+		style.Justify(style.End),
+	)).Children(body)
+}
+
 // Toast shows a toast: an error toast when isErr is true, a normal one
 // otherwise.
 func Toast(c *ui.Context, text string, isErr bool) {

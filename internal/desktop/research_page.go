@@ -65,6 +65,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 		historyRev := ui.NewSignal(0)
 		detailRev := ui.NewSignal(0)
 		running := ui.NewSignal(false)
+		newOpen := ui.NewSignal(false)
 		stage := ui.NewSignal("")
 		stageNote := ui.NewSignal("")
 		elapsed := ui.NewSignal(int64(0))
@@ -104,6 +105,13 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 			stageNote.Set("")
 			goTo(shell.RouteResearch)
 		}
+		// askNewResearch is the way a reader starts a run: the page
+		// goes back to its empty state and the dialog that sets a run
+		// up opens over it.
+		askNewResearch := func() {
+			newResearch()
+			newOpen.Set(true)
+		}
 		refresh := func() {
 			historyRev.Update(func(n int) int { return n + 1 })
 			detailRev.Update(func(n int) int { return n + 1 })
@@ -139,6 +147,9 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 			stageNote.Set("正在提交研究任务…")
 			elapsed.Set(0)
 			running.Set(true)
+			// The run has the page now: the dialog that set it up
+			// closes, so the running card is what the user reads.
+			newOpen.Set(false)
 
 			startedAt := time.Now()
 			c := ui.Current()
@@ -252,7 +263,15 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
 						ui.Text("研究历史").Style(shellSectionTitle)
 						ui.Spacer()
-						ui.Button("新建研究").OnClick(newResearch)
+						// A run that is going keeps its own
+						// state on the page: the dialog opens
+						// over it without clearing it.
+						ui.PrimaryButton("新建研究").OnClick(func() {
+							if !running.Get() {
+								newResearch()
+							}
+							newOpen.Set(true)
+						})
 					})
 					ui.Column().Style(style.Of(shellCardStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 						ui.Errored(func(err error, reset func()) {
@@ -265,7 +284,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 									return service.ListResearch(ctx)
 								})
 								ui.Show(func() bool { return len(history.Get()) == 0 }, func() {
-									EmptyState("还没有研究记录", "填写右侧表单发起第一次研究。", nil)
+									EmptyState("还没有研究记录", "点「新建研究」发起第一次研究。", nil)
 								})
 								ui.Show(func() bool { return len(history.Get()) > 0 }, func() {
 									ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.Gap(4))).Children(func() {
@@ -319,7 +338,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 							ui.Column().Style(shellCardStyle).Children(func() {
 								ErrorState(err, reset)
 								ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(func() {
-									ui.Button("返回新建").OnClick(newResearch)
+									ui.Button("返回新建").OnClick(askNewResearch)
 								})
 							})
 						}, func() {
@@ -348,21 +367,15 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 
 					ui.Show(func() bool { return selected.Get() == "" }, func() {
 						ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(12))).Children(func() {
-							SectionCard("新建研究", "按名称、URL 或文本发起。AI 会实际检索来源；找不到可靠规则时明确返回 insufficient，不会补造阈值或收益。", func() {
-								ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
-									ui.SelectNamed(kindSig, []string{string(methodresearch.InputName), string(methodresearch.InputURL), string(methodresearch.InputText)}, researchKindName).Label("研究类型")
-									ui.TextInput(value).Placeholder("方法名称 / URL / 自然语言描述").Label("研究输入")
-									ui.TextInput(stockCode).Placeholder("可选，例如 600519").Label("股票代码")
-									ui.TextInput(model).Placeholder("可选，覆盖配置模型").Label("模型覆盖")
-								})
-								ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true))).Children(func() {
-									ui.PrimaryButton("开始研究").Disabled(func() bool { return running.Get() || !cfg.Available }).OnClick(start)
-									if !cfg.Available {
-										ui.Text("需要先配置模型后才能发起研究。").Style(shellMutedText)
-									}
-								})
-								ui.Show(func() bool { return formErr.Get() != "" }, func() {
-									ui.Text(func() string { return formErr.Get() }).Style(shellErrorText)
+							// Nothing has run yet: the form that sets
+							// a run up lives in a dialog, so the page
+							// offers the way to it and keeps its
+							// room for the results.
+							ui.Show(func() bool {
+								return !running.Get() && lastResult.Get() == nil && runErr.Get() == ""
+							}, func() {
+								EmptyState("选择一条研究查看详情", "左侧是研究历史；还没有研究时，点「新建研究」发起第一次。", func() {
+									ui.PrimaryButton("新建研究").OnClick(func() { newOpen.Set(true) })
 								})
 							})
 
@@ -401,6 +414,33 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 					ui.Show(func() bool { return notice.Get() != "" }, func() {
 						ui.Text(func() string { return notice.Get() }).Style(shellMutedText)
 					})
+				})
+			})
+
+			// Setting a run up happens in a dialog over the page, so
+			// the history and the results keep the room they have.
+			FormDialog(newOpen, "新建研究", "按名称、URL 或文本发起。AI 会实际检索来源；找不到可靠规则时明确返回 insufficient，不会补造阈值或收益。", func() {
+				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true), style.Align(style.Center))).Children(func() {
+					ui.SelectNamed(kindSig, []string{string(methodresearch.InputName), string(methodresearch.InputURL), string(methodresearch.InputText)}, researchKindName).Label("研究类型")
+					ui.TextInput(value).Placeholder("方法名称 / URL / 自然语言描述").Label("研究输入")
+					ui.TextInput(stockCode).Placeholder("可选，例如 600519").Label("股票代码")
+					ui.TextInput(model).Placeholder("可选，覆盖配置模型").Label("模型覆盖")
+				})
+				ui.Show(func() bool { return !cfg.Available }, func() {
+					ui.Text("需要先配置模型后才能发起研究。").Style(shellMutedText)
+				})
+				ui.Show(func() bool { return formErr.Get() != "" }, func() {
+					ui.Text(func() string { return formErr.Get() }).Style(shellErrorText)
+				})
+			}, func() {
+				FormDialogFoot(func() {
+					ui.Button("取消").OnClick(func() {
+						formErr.Set("")
+						newOpen.Set(false)
+					})
+					ui.PrimaryButton("开始研究").
+						Disabled(func() bool { return running.Get() || !cfg.Available }).
+						OnClick(start)
 				})
 			})
 		})
