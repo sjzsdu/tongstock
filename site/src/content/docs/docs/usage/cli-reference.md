@@ -722,7 +722,7 @@ tongstock method research [flags]
 | --- | --- | --- | --- |
 | `--code` | string | — | 可选真实股票代码；存在时自动创建验证交接 |
 | `--model` | string | — | 可选 AI 模型覆盖 |
-| `--name` | string | — | 方法名称，例如：杨永兴隔夜套利法 |
+| `--name` | string | — | 方法名称，例如：隔夜套利法 |
 | `--text` | string | — | 方法自然语言描述（AI 会查找来源） |
 | `--url` | string | — | 方法资料 URL（AI 会交叉核验） |
 

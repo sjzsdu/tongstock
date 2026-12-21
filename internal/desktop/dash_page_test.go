@@ -88,11 +88,17 @@ func (f *fakeExtra) AddWatchlist(code, name, group, note string) (watchlist.Watc
 func (f *fakeExtra) RemoveWatchlist(string) error              { return nil }
 func (f *fakeExtra) UpdateWatchlistNote(string, string) error  { return nil }
 func (f *fakeExtra) UpdateWatchlistGroup(string, string) error { return nil }
+func (f *fakeExtra) AddWatchlistGroup(string) error            { return nil }
+func (f *fakeExtra) RenameWatchlistGroup(string, string) error { return nil }
+func (f *fakeExtra) DeleteWatchlistGroup(string) (int, error)  { return 0, nil }
 
 func (f *fakeExtra) SavePool(in PoolInput) (stockpool.StockPool, error) {
 	return stockpool.StockPool{ID: in.ID, Name: in.Name}, nil
 }
 func (f *fakeExtra) DeletePool(string) error { return nil }
+func (f *fakeExtra) PoolDetail(string) (PoolDetail, error) {
+	return PoolDetail{}, nil
+}
 
 func (f *fakeExtra) MarketSnapshots(context.Context, string) ([]MarketSnapshotRow, error) {
 	return nil, nil

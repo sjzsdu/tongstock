@@ -101,25 +101,25 @@ func sampleResearchResult() *methodresearch.ResearchResult {
 	return result
 }
 
-// sampleConflictResult keeps two source values of one key apart, the way the
-// real 杨永兴 case does.
+// sampleConflictResult keeps two source values of one key apart, the way a
+// real source conflict does.
 func sampleConflictResult() *methodresearch.ResearchResult {
 	result := &methodresearch.ResearchResult{
 		ResearchID: "method-research-2",
-		FamilyID:   "method-family-yang",
-		Input:      methodresearch.ResearchInput{Kind: methodresearch.InputName, Value: "杨永兴隔夜套利法"},
-		MethodName: "杨永兴隔夜套利法",
+		FamilyID:   "method-family-overnight",
+		Input:      methodresearch.ResearchInput{Kind: methodresearch.InputName, Value: "隔夜套利法"},
+		MethodName: "隔夜套利法",
 		Status:     methodresearch.StatusConflict,
 		CreatedAt:  time.Date(2026, 8, 3, 10, 0, 0, 0, time.UTC),
 		Sources: []methodresearch.SourceDocument{
-			{ID: "sina-laohe", URL: "https://www.sina.cn/news/detail/5319853612204726.html", Title: "杨永兴隔夜套利法", Publisher: "长红持筹者老何", RetrievedAt: time.Date(2026, 8, 3, 9, 0, 0, 0, time.UTC), Tier: methodresearch.TierSecondary},
+			{ID: "sina-laohe", URL: "https://www.sina.cn/news/detail/5319853612204726.html", Title: "隔夜套利法", Publisher: "长红持筹者老何", RetrievedAt: time.Date(2026, 8, 3, 9, 0, 0, 0, time.UTC), Tier: methodresearch.TierSecondary},
 			{ID: "sina-caijiajia", URL: "https://www.sina.cn/news/detail/5290792584480386.html", Title: "隔夜持股法步骤解析", Publisher: "财佳佳V", RetrievedAt: time.Date(2026, 8, 3, 9, 1, 0, 0, time.UTC), Tier: methodresearch.TierSecondary},
 		},
 		Conflicts: []methodresearch.Conflict{{
 			Key: "market.max_cap_cny", ClaimIDs: []string{"cap-200", "cap-300"}, Values: []string{"200亿元", "300亿元"},
 		}},
 		Compilations: []methodresearch.CompilationReport{{
-			FamilyID: "method-family-yang", VariantID: "secondary-cap-200", Executable: false,
+			FamilyID: "method-family-overnight", VariantID: "secondary-cap-200", Executable: false,
 			Blockers: []string{"variant must choose exactly one value for conflict market.max_cap_cny"},
 		}},
 	}
@@ -309,7 +309,7 @@ func TestResearchPageShowsTheConflictOfASavedResult(t *testing.T) {
 	settle(tt)
 
 	for _, want := range []string{
-		"杨永兴隔夜套利法", "有冲突", "market.max_cap_cny", "200亿元 / 300亿元",
+		"隔夜套利法", "有冲突", "market.max_cap_cny", "200亿元 / 300亿元",
 		"secondary-cap-200", "不可执行",
 		"variant must choose exactly one value for conflict market.max_cap_cny",
 	} {
@@ -328,7 +328,7 @@ func TestResearchPageListsHistoryAndOpensAResult(t *testing.T) {
 	svc := &fakeResearch{
 		cfg: availableResearchConfig(),
 		history: []ResearchSummary{
-			{ID: "method-research-2", Status: ResearchStatusConflict, MethodName: "杨永兴隔夜套利法", FamilyID: "method-family-yang", CreatedAt: time.Date(2026, 8, 3, 10, 0, 0, 0, time.UTC)},
+			{ID: "method-research-2", Status: ResearchStatusConflict, MethodName: "隔夜套利法", FamilyID: "method-family-overnight", CreatedAt: time.Date(2026, 8, 3, 10, 0, 0, 0, time.UTC)},
 			{ID: "method-research-1", Status: ResearchStatusComplete, MethodName: "海龟交易法 System 1", FamilyID: "method-family-turtle", CreatedAt: time.Date(2026, 8, 2, 9, 30, 0, 0, time.UTC)},
 		},
 		details: map[string]*methodresearch.ResearchResult{"method-research-2": sampleConflictResult()},
@@ -338,12 +338,12 @@ func TestResearchPageListsHistoryAndOpensAResult(t *testing.T) {
 	tt := ui.NewTester(func() { page("") }, 1280, 900)
 	settle(tt)
 
-	if !tt.HasText("杨永兴隔夜套利法") || !tt.HasText("海龟交易法 System 1") {
+	if !tt.HasText("隔夜套利法") || !tt.HasText("海龟交易法 System 1") {
 		t.Fatalf("the history is empty; texts %q", tt.Texts())
 	}
 	positions := map[string]int{}
 	for i, text := range tt.Texts() {
-		for _, name := range []string{"杨永兴隔夜套利法", "海龟交易法 System 1"} {
+		for _, name := range []string{"隔夜套利法", "海龟交易法 System 1"} {
 			if text == name {
 				if _, seen := positions[name]; !seen {
 					positions[name] = i
@@ -351,11 +351,11 @@ func TestResearchPageListsHistoryAndOpensAResult(t *testing.T) {
 			}
 		}
 	}
-	if positions["杨永兴隔夜套利法"] > positions["海龟交易法 System 1"] {
+	if positions["隔夜套利法"] > positions["海龟交易法 System 1"] {
 		t.Fatalf("the history is not newest first: %v", positions)
 	}
 
-	if err := tt.Click("杨永兴隔夜套利法"); err != nil {
+	if err := tt.Click("隔夜套利法"); err != nil {
 		t.Fatal(err)
 	}
 	if len(routes) != 1 || routes[0] != "/research/method-research-2" {

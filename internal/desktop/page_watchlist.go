@@ -37,6 +37,12 @@ func (f *Facade) watchlistPage(context.Context) (PageData, error) {
 		Title:   "自选股",
 		Columns: watchlistColumns,
 	}
+	// The groups the user manages: the same read as the rows, so the
+	// filter and the list of groups never disagree.
+	p.Groups, err = f.watchlist.Groups()
+	if err != nil {
+		return PageData{}, fmt.Errorf("读取自选股分组失败: %w", err)
+	}
 	dataDate := ""
 	missing := 0
 	notInMaster := 0

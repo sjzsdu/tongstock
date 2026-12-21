@@ -23,6 +23,10 @@ type asyncWatchlist struct {
 	removed   []string
 	notes     map[string]string
 	groups    map[string]string
+	groupList []string
+	newGroups []string
+	renamed   [][2]string
+	deleted   []string
 	pageCalls int
 	gate      chan struct{}
 	started   chan struct{}
@@ -34,6 +38,8 @@ func newAsyncWatchlist(page PageData) *asyncWatchlist {
 		fakePages: &fakePages{page: page},
 		notes:     map[string]string{},
 		groups:    map[string]string{},
+		// The fallback group is always there, as the store keeps it.
+		groupList: []string{"default"},
 		writes:    make(chan struct{}, 16),
 	}
 }
@@ -41,8 +47,14 @@ func newAsyncWatchlist(page PageData) *asyncWatchlist {
 func (f *asyncWatchlist) Page(ctx context.Context, id string) (PageData, error) {
 	f.mu.Lock()
 	f.pageCalls++
+	groups := append([]string(nil), f.groupList...)
 	f.mu.Unlock()
-	return f.fakePages.Page(ctx, id)
+	page, err := f.fakePages.Page(ctx, id)
+	if err != nil {
+		return page, err
+	}
+	page.Groups = groups
+	return page, nil
 }
 
 func (f *asyncWatchlist) AddWatchlist(code, name, group, note string) (watchlist.WatchlistStock, error) {
@@ -94,6 +106,59 @@ func (f *asyncWatchlist) UpdateWatchlistGroup(code, group string) error {
 	f.mu.Unlock()
 	f.writes <- struct{}{}
 	return nil
+}
+
+func (f *asyncWatchlist) AddWatchlistGroup(name string) error {
+	f.mu.Lock()
+	f.groupList = append(f.groupList, name)
+	f.newGroups = append(f.newGroups, name)
+	f.mu.Unlock()
+	f.writes <- struct{}{}
+	return nil
+}
+
+func (f *asyncWatchlist) RenameWatchlistGroup(oldName, newName string) error {
+	f.mu.Lock()
+	f.renamed = append(f.renamed, [2]string{oldName, newName})
+	for i, g := range f.groupList {
+		if g == oldName {
+			f.groupList[i] = newName
+		}
+	}
+	f.mu.Unlock()
+	f.writes <- struct{}{}
+	return nil
+}
+
+func (f *asyncWatchlist) DeleteWatchlistGroup(name string) (int, error) {
+	f.mu.Lock()
+	f.deleted = append(f.deleted, name)
+	moved := 0
+	for _, row := range f.fakePages.page.Rows {
+		if row.Cells["group"] == name {
+			moved++
+		}
+	}
+	kept := f.groupList[:0]
+	for _, g := range f.groupList {
+		if g != name {
+			kept = append(kept, g)
+		}
+	}
+	f.groupList = kept
+	f.mu.Unlock()
+	f.writes <- struct{}{}
+	return moved, nil
+}
+
+// groupOps is what the page asked of the service's groups: the names it
+// created, the renames it made in order, and the names it deleted.
+func (f *asyncWatchlist) groupOps() (created []string, renamed [][2]string, deleted []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.newGroups...),
+		append([][2]string(nil), f.renamed...),
+		append([]string(nil), f.deleted...)
 }
 
 func (f *asyncWatchlist) counts() (added, removed, pages int) {
@@ -303,10 +368,16 @@ func TestWatchlistEditSnapshotsItsInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("原备注")
-	if err := tt.Focus("编辑分组"); err != nil {
+	// The group is chosen from the list of groups rather than typed:
+	// the select offers the groups the page holds.
+	if err := tt.Click("编辑分组"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Type("新分组")
+	settle(tt)
+	if err := tt.Click("成长"); err != nil {
+		t.Fatalf("the select does not offer the groups of the page: %v", err)
+	}
+	settle(tt)
 	if err := tt.Click("保存"); err != nil {
 		t.Fatal(err)
 	}
@@ -333,8 +404,8 @@ func TestWatchlistEditSnapshotsItsInputs(t *testing.T) {
 	note := svc.notes["600519"]
 	group := svc.groups["600519"]
 	svc.mu.Unlock()
-	if note != "原备注" || group != "核心新分组" {
-		t.Errorf("the page saved %q / %q, want the snapshot 原备注 / 核心新分组", note, group)
+	if note != "原备注" || group != "成长" {
+		t.Errorf("the page saved %q / %q, want the snapshot 原备注 / the chosen 成长", note, group)
 	}
 	if !tt.HasText("已更新 600519") {
 		t.Fatalf("the page did not report the edit; texts %q", tt.Texts())
@@ -525,5 +596,158 @@ func TestTheSelectionHintShowsOnTheHelpMark(t *testing.T) {
 	settle(tt)
 	if !tt.HasText(watchlistSelectHint) {
 		t.Fatalf("the help mark does not show the hint; texts %q", tt.Texts())
+	}
+}
+
+// TestTheWatchlistAddTakesACodeAndAChosenGroup checks the add dialog: it
+// asks for no name, which the securities master gives the stock, and the
+// group is chosen from the list of groups rather than typed.
+func TestTheWatchlistAddTakesACodeAndAChosenGroup(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsForFilter())
+	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("添加自选股"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if _, ok := tt.AccessNamed("名称输入"); ok {
+		t.Fatal("the add dialog asks for a name the securities master already knows")
+	}
+	if err := tt.Click("分组选择"); err != nil {
+		t.Fatalf("the group of the add dialog is not a select: %v", err)
+	}
+	settle(tt)
+	if err := tt.Click("成长"); err != nil {
+		t.Fatalf("the select does not offer the groups of the page: %v", err)
+	}
+	settle(tt)
+	if err := tt.Focus("股票代码"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("600519")
+	if err := tt.Click("添加"); err != nil {
+		t.Fatal(err)
+	}
+	waitForWrite(t, svc, tt)
+
+	svc.mu.Lock()
+	added := append([]watchlist.WatchlistStock(nil), svc.added...)
+	svc.mu.Unlock()
+	if len(added) != 1 || added[0].Code != "600519" || added[0].Group != "成长" || added[0].Name != "" {
+		t.Fatalf("the page sent %+v, want the typed code in the chosen group and no name", added)
+	}
+}
+
+// TestTheGroupListFiltersTheTable checks that the list of groups is the
+// filter of the table: a group hides the rows that are not in it, and 全部
+// takes the filter off again.
+func TestTheGroupListFiltersTheTable(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsForFilter())
+	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("成长"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.HasText("贵州茅台") || !tt.HasText("宁德时代") {
+		t.Fatalf("the list does not filter the table; texts %q", tt.Texts())
+	}
+	if err := tt.Click("全部"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("贵州茅台") {
+		t.Fatalf("全部 does not take the filter off; texts %q", tt.Texts())
+	}
+}
+
+// TestTheWatchlistGroupsAreAnEditableList checks the list of groups the
+// page keeps apart from the stocks: a group is created on it, renamed in
+// place, and deleted after a confirmation that counts the stocks going
+// with it. The fallback group is on the list and is not edited away.
+func TestTheWatchlistGroupsAreAnEditableList(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsForFilter())
+	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("默认分组") || !tt.HasText("3 个分组") {
+		t.Fatalf("the list does not hold the fallback group with the groups of the rows; texts %q", tt.Texts())
+	}
+
+	// A group is built on the list, before any stock is in it.
+	if err := tt.Focus("新建分组"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("长线")
+	if err := tt.Click("新建"); err != nil {
+		t.Fatal(err)
+	}
+	waitForWrite(t, svc, tt)
+	created, _, _ := svc.groupOps()
+	if len(created) != 1 || created[0] != "长线" {
+		t.Fatalf("the page asked to create %v, want [长线]", created)
+	}
+	if !tt.HasText("已新建分组 长线") || !tt.HasText("4 个分组") {
+		t.Fatalf("the new group is not on the list; texts %q", tt.Texts())
+	}
+
+	// The rename opens in the row of the group, holding its name.
+	if err := tt.Click("重命名"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Focus("重命名分组"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("观察")
+	if err := tt.Click("保存"); err != nil {
+		t.Fatal(err)
+	}
+	waitForWrite(t, svc, tt)
+	_, renamed, _ := svc.groupOps()
+	if len(renamed) != 1 || renamed[0][0] != "长线" || renamed[0][1] != "长线观察" {
+		t.Fatalf("the page asked to rename %v, want [长线 长线观察]", renamed)
+	}
+	if !tt.HasText("已重命名为 长线观察") {
+		t.Fatalf("the page does not report the rename; texts %q", tt.Texts())
+	}
+
+	// Deleting an empty group says so before it goes.
+	if err := tt.Click("删除"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("还没有自选股在这个分组里") {
+		t.Fatalf("the confirmation does not count the stocks of an empty group; texts %q", tt.Texts())
+	}
+	if err := tt.Click("确认删除"); err != nil {
+		t.Fatal(err)
+	}
+	waitForWrite(t, svc, tt)
+	_, _, deleted := svc.groupOps()
+	if len(deleted) != 1 || deleted[0] != "长线观察" {
+		t.Fatalf("the page asked to delete %v, want [长线观察]", deleted)
+	}
+	if !tt.HasText("已删除分组 长线观察") {
+		t.Fatalf("the page does not report the delete; texts %q", tt.Texts())
+	}
+
+	// Deleting a group with stocks in it counts them first, and the
+	// toast says where they went.
+	if err := tt.Click("删除"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("中有 2 只自选股") {
+		t.Fatalf("the confirmation does not count the stocks of the group; texts %q", tt.Texts())
+	}
+	if err := tt.Click("确认删除"); err != nil {
+		t.Fatal(err)
+	}
+	waitForWrite(t, svc, tt)
+	if !tt.HasText("已删除分组 核心，2 只自选股移入 default") {
+		t.Fatalf("the page does not say what the delete did; texts %q", tt.Texts())
 	}
 }

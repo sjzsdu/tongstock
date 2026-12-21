@@ -58,6 +58,10 @@ type PageData struct {
 	DataDate string
 	Status   string
 	Note     string
+	// Groups is the list of groups a page's rows fall into when the read
+	// model has one — 自选股 groups, which exist on their own and so are
+	// listed even where no row stands. Pages without groups leave it nil.
+	Groups []string
 }
 
 // PageService is the view-facing contract for migrated pages and charts.

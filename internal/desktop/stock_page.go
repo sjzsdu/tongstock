@@ -47,7 +47,8 @@ func StockDetailPage(svc StockDetailService, navigate func(string), openers ...C
 		})
 		sources := newStockTabSources(code)
 		extra, _ := svc.(StockExtraService)
-		data := newStockTabData(extra, sources, detail, bars)
+		beautifier, _ := svc.(F10BeautifyService)
+		data := newStockTabData(extra, beautifier, sources, detail, bars)
 		actions := newStockHeaderActions(svc, code, navigate, detail, openers...)
 
 		// The page takes the window: the tabs below share what is
@@ -139,6 +140,17 @@ func (a stockHeaderActions) render() {
 	})
 	ui.Show(func() bool { return a.added.Get() != "" }, func() {
 		ui.Text(func() string { return a.added.Get() }).Style(shellMutedText)
+	})
+}
+
+// stockBasicInfo is the block of the basic information of the stock: its
+// quote and the six figures of it. It stands under the title of the page,
+// above the tabs, so the reader keeps it in view whichever tab is open.
+func stockBasicInfo(data *stockTabData, actions stockHeaderActions) {
+	ui.Column().Style(style.Of(shellCardStyle, style.Gap(12))).Children(func() {
+		stockQuoteHeader(data.detail, data.sources.code, actions)
+		stockSubDataError(data.detail)
+		stockQuoteGrid(data.detail)
 	})
 }
 

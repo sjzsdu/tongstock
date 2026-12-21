@@ -23,10 +23,12 @@ import (
 	"github.com/sjzsdu/tongstock/internal/core"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/dblock"
+	"github.com/sjzsdu/tongstock/internal/llm"
 	"github.com/sjzsdu/tongstock/internal/marketsnapshot"
 	"github.com/sjzsdu/tongstock/internal/paradigmalert"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/pkg/config"
+	"github.com/sjzsdu/tongstock/pkg/f10beautify"
 	"github.com/sjzsdu/tongstock/pkg/newsfeed"
 	"github.com/sjzsdu/tongstock/pkg/stockinfo"
 	"github.com/sjzsdu/tongstock/pkg/stockpool"
@@ -90,18 +92,25 @@ type Facade struct {
 	holdings      *trading.Store
 	stockinfo     *stockinfo.Store
 	watchlist     *watchlist.Store
-	paradigms     *paradigmrepo.SQLiteRepository
-	pools         *stockpool.Store
-	mode          stockdata.ConsistencyMode
-	offline       bool
-	background    *background.Services
-	newsOnce      sync.Once
-	newsSvc       *newsfeed.Service
-	newsErr       error
-	bgOnce        sync.Once
-	bgErr         error
-	closeOnce     sync.Once
-	closeErr      error
+	// f10beauty keeps the beautification of the F10 columns, so that the
+	// reader finds it again after the app is closed.
+	f10beauty  *f10beautify.Store
+	paradigms  *paradigmrepo.SQLiteRepository
+	pools      *stockpool.Store
+	mode       stockdata.ConsistencyMode
+	offline    bool
+	background *background.Services
+	newsOnce   sync.Once
+	newsSvc    *newsfeed.Service
+	newsErr    error
+	bgOnce     sync.Once
+	bgErr      error
+	closeOnce  sync.Once
+	closeErr   error
+	// llmProvider is the model the AI features ask. It is nil in the app:
+	// the provider is built from the configuration when a feature needs it.
+	// A test injects one to answer without a network.
+	llmProvider llm.Provider
 }
 
 // NewFacade assembles the kernel plus the read models the CLI/server use. When
@@ -172,6 +181,11 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		_ = engine.Close()
 		return nil, fmt.Errorf("初始化股票池读取器失败: %w", err)
 	}
+	beautyStore, err := f10beautify.New(store)
+	if err != nil {
+		_ = engine.Close()
+		return nil, fmt.Errorf("初始化 F10 美化存储失败: %w", err)
+	}
 	today, err := dashboard.NewService(dashboard.Deps{
 		Snapshots: snapshots, Methods: methods, Selections: selections,
 		Positions: pos, Holdings: holdings, DataDates: dates,
@@ -194,7 +208,8 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		methodRepo: methods, selectionRepo: selections, snapshots: snapshots,
 		holdings: holdings, stockinfo: infoStore,
 		watchlist: wl, paradigms: paradigmStore, pools: poolStore,
-		mode: mode, offline: offline,
+		f10beauty: beautyStore,
+		mode:      mode, offline: offline,
 	}, nil
 }
 

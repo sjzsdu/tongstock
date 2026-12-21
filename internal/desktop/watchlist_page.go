@@ -19,15 +19,20 @@ type WatchlistFormService interface {
 	RemoveWatchlist(code string) error
 	UpdateWatchlistNote(code, note string) error
 	UpdateWatchlistGroup(code, group string) error
+	AddWatchlistGroup(name string) error
+	RenameWatchlistGroup(oldName, newName string) error
+	DeleteWatchlistGroup(name string) (int, error)
 }
 
 // The words the page keeps out of its cards. watchlistSelectHint says how
 // the table is used and shows on the help mark beside the title of the
-// filter card; watchlistAddHint and watchlistEditHint say what the fields
-// of the add and the edit dialog take, and live in those dialogs.
+// filter card; watchlistGroupHint says how the list of groups is read and
+// edited, watchlistAddHint and watchlistEditHint say what the fields of
+// the add and the edit dialog take, and live in those dialogs.
 const (
 	watchlistSelectHint = "点一行选中它，按住 Cmd 可多选；恰好选中 1 只时可编辑它的备注与分组。"
-	watchlistAddHint    = "代码支持 600519 / sh600519 / 600519.SH；名称留空时从本地证券主数据补全。"
+	watchlistGroupHint  = "点一个分组，表格就只看它；重命名会改掉组内自选股的分组，删除把它们移入 default。"
+	watchlistAddHint    = "代码可填 600519 / sh600519 / 600519.SH，也可直接填股票简称；名称从本地证券主数据补全。"
 	watchlistEditHint   = "保存后写入本地自选股。"
 )
 
@@ -52,9 +57,13 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 		editOpen := ui.NewSignal(false)
 		confirmOpen := ui.NewSignal(false)
 		code := ui.NewSignal("")
-		name := ui.NewSignal("")
 		newGroup := ui.NewSignal("default")
 		newNote := ui.NewSignal("")
+		newGroupName := ui.NewSignal("")
+		renaming := ui.NewSignal("")
+		renameTo := ui.NewSignal("")
+		groupConfirmOpen := ui.NewSignal(false)
+		deleting := ui.NewSignal("")
 		busy := ui.NewSignal(false)
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
@@ -107,19 +116,53 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 			}
 			return out
 		}
-		// groups are the groups of the watchlist, the chips of the filter.
+		// groups are the groups of the watchlist: the ones the read model
+		// lists, which exist on their own and so hold an empty group too,
+		// and the ones the rows still carry. The list the filter reads is
+		// the list the dialogs choose from, so a group is written once.
 		groups := func() []string {
 			seen := map[string]bool{}
 			out := make([]string, 0)
-			for _, r := range data.Get().Rows {
-				g := r.Cells["group"]
+			add := func(g string) {
+				g = strings.TrimSpace(g)
 				if g == "" || seen[g] {
-					continue
+					return
 				}
 				seen[g] = true
 				out = append(out, g)
 			}
+			for _, g := range data.Get().Groups {
+				add(g)
+			}
+			for _, r := range data.Get().Rows {
+				add(r.Cells["group"])
+			}
 			return out
+		}
+		// groupCount is how many stocks a group holds, of all the rows
+		// and not of the ones the filter leaves on screen: the number
+		// beside a group is what deleting it would move.
+		groupCount := func(g string) int {
+			count := 0
+			for _, r := range data.Get().Rows {
+				if r.Cells["group"] == g {
+					count++
+				}
+			}
+			return count
+		}
+		// groupChoices is the options of one group select: every group,
+		// with the value the select holds added when the list does not
+		// carry it yet, so a select never shows a value it cannot show
+		// again.
+		groupChoices := func(current *ui.Signal[string]) func() []string {
+			return func() []string {
+				list := groups()
+				if value := strings.TrimSpace(current.Peek()); value != "" && !slices.Contains(list, value) {
+					list = append(list, value)
+				}
+				return list
+			}
 		}
 		// chosenCodes are the codes of every row the user chose. The
 		// table keys a watchlist row by its code, so the set keeps the
@@ -193,21 +236,92 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 
 		add := func() {
 			// Snapshot the form while still on the window thread: the
-			// user may type again while the write holds the lock.
-			codeValue, nameValue := code.Peek(), name.Peek()
+			// user may type again while the write holds the lock. The
+			// name is not a field: the master gives the stock its own.
+			codeValue := strings.TrimSpace(code.Peek())
 			groupValue, noteValue := newGroup.Peek(), newNote.Peek()
+			if codeValue == "" {
+				return
+			}
 			write(func() (string, bool, func()) {
-				stock, err := svc.AddWatchlist(codeValue, nameValue, groupValue, noteValue)
+				stock, err := svc.AddWatchlist(codeValue, "", groupValue, noteValue)
 				if err != nil {
 					return "添加失败：" + err.Error(), true, nil
 				}
 				return fmt.Sprintf("已添加 %s %s（分组 %s）", stock.Code, stock.Name, groupValue), false, func() {
 					code.Set("")
-					name.Set("")
 					newNote.Set("")
 					// The dialog closes again, so that the list the
 					// add refreshed is what the user reads.
 					addOpen.Set(false)
+				}
+			})
+		}
+		// addGroup registers a new group on the list: a group is built
+		// here, then chosen in a dialog, never typed into one.
+		addGroup := func() {
+			name := strings.TrimSpace(newGroupName.Peek())
+			if name == "" {
+				return
+			}
+			write(func() (string, bool, func()) {
+				if err := svc.AddWatchlistGroup(name); err != nil {
+					return "新建分组失败：" + err.Error(), true, nil
+				}
+				return "已新建分组 " + name, false, func() { newGroupName.Set("") }
+			})
+		}
+		// startRename opens the editor of one group row, holding the
+		// name it has now.
+		startRename := func(g string) {
+			renameTo.Set(g)
+			renaming.Set(g)
+		}
+		saveRename := func() {
+			oldName := renaming.Peek()
+			newName := strings.TrimSpace(renameTo.Peek())
+			if oldName == "" || newName == "" || oldName == newName {
+				renaming.Set("")
+				return
+			}
+			write(func() (string, bool, func()) {
+				if err := svc.RenameWatchlistGroup(oldName, newName); err != nil {
+					return "重命名失败：" + err.Error(), true, nil
+				}
+				return "已重命名为 " + newName, false, func() {
+					renaming.Set("")
+					// The filter follows the group it named, so the
+					// table keeps showing the rows it showed.
+					if group.Peek() == oldName {
+						group.Set(newName)
+					}
+				}
+			})
+		}
+		// askDelete names the group the confirmation is about and shows
+		// it: how many stocks go with the group decides the words.
+		askDelete := func(g string) {
+			deleting.Set(g)
+			groupConfirmOpen.Set(true)
+		}
+		deleteGroup := func() {
+			target := deleting.Peek()
+			if target == "" {
+				return
+			}
+			write(func() (string, bool, func()) {
+				moved, err := svc.DeleteWatchlistGroup(target)
+				if err != nil {
+					return "删除分组失败：" + err.Error(), true, nil
+				}
+				message := "已删除分组 " + target
+				if moved > 0 {
+					message = fmt.Sprintf("已删除分组 %s，%d 只自选股移入 default", target, moved)
+				}
+				return message, false, func() {
+					if group.Peek() == target {
+						group.Set("")
+					}
 				}
 			})
 		}
@@ -280,17 +394,6 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 				ui.Row().Style(style.Of(
 					style.Width(style.Fill),
 					style.Gap(shell.Space8),
-					style.Wrap(true),
-					style.Align(style.Center),
-				)).Children(func() {
-					ui.For(func() []string { return append([]string{""}, groups()...) },
-						func(g string) string { return g },
-						func(g string) { groupChip(group, g) },
-					)
-				})
-				ui.Row().Style(style.Of(
-					style.Width(style.Fill),
-					style.Gap(shell.Space8),
 					style.Align(style.Center),
 				)).Children(func() {
 					ui.TextInput(query).Placeholder("名称或代码").Label("搜索").Style(style.Width(240))
@@ -309,12 +412,13 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 		}
 		// editDialog is where the note and the group of the one chosen
 		// row are edited: a dialog over the list, opened from the
-		// toolbar, so the table keeps the room it has.
+		// toolbar, so the table keeps the room it has. The group is
+		// chosen from the list of groups, never typed.
 		editDialog := func() {
 			FormDialog(editOpen, "编辑选中行", watchlistEditHint, func() {
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true), style.Align(style.Center))).Children(func() {
 					ui.TextInput(editNote).Placeholder("备注").Label("编辑备注")
-					ui.TextInput(editGroup).Placeholder("分组").Label("编辑分组")
+					watchlistGroupSelect(editGroup, "编辑分组", groupChoices(editGroup))
 				})
 			}, func() {
 				FormDialogFoot(func() {
@@ -322,6 +426,175 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 						Disabled(func() bool { return busy.Get() }).
 						OnClick(func() { editOpen.Set(false) })
 					ui.PrimaryButton("保存").Disabled(func() bool { return busy.Get() }).OnClick(saveEdit)
+				})
+			})
+		}
+
+		// groupRowBody is what a line of the list holds: the name of the
+		// group and how many stocks hold it, then the actions. The
+		// fallback group is neither renamed nor deleted — every stock
+		// without a group belongs to it — so it shows what it is.
+		groupRowBody := func(g string, active bool) {
+			nameStyle := shellMutedText
+			countStyle := shellMutedText
+			if active {
+				nameStyle = style.Of(style.FontWeight(style.Bold), style.TextColor(style.Hex("#ffffff")))
+				countStyle = style.Of(style.TextColor(style.Hex("#ffffff")))
+			}
+			ui.Row().Style(style.Of(style.Gap(shell.Space8), style.Align(style.Center))).Children(func() {
+				ui.Text(g).Style(nameStyle)
+				ui.Text(fmt.Sprintf("%d 只", groupCount(g))).Style(countStyle)
+			})
+			ui.Spacer()
+			if g == "default" {
+				ui.Text("默认分组").Style(countStyle)
+				return
+			}
+			ui.Row().Style(style.Of(style.Gap(shell.Space4), style.Align(style.Center))).Children(func() {
+				ui.Button("重命名").
+					Disabled(func() bool { return busy.Get() }).
+					OnClick(func() { startRename(g) })
+				ui.Button("删除").
+					Disabled(func() bool { return busy.Get() }).
+					OnClick(func() { askDelete(g) })
+			})
+		}
+		// groupRow is one line of the list of groups: its name, how many
+		// stocks hold it, and what the user can do with it. The line is
+		// the filter — the one lit in the accent is the group the table
+		// shows — and while a rename is open it is the editor instead.
+		groupRow := func(g string) {
+			ui.Show(func() bool { return renaming.Get() == g }, func() {
+				ui.Row().Style(style.Of(
+					style.Width(style.Fill),
+					style.Gap(shell.Space8),
+					style.Padding(6, 10),
+					style.Radius(8),
+					style.Background(shell.Surface),
+					style.BorderWidth(1),
+					style.BorderColor(shell.Border),
+					style.Align(style.Center),
+				)).Children(func() {
+					ui.TextInput(renameTo).Placeholder("分组名称").Label("重命名分组").Style(style.Width(240))
+					ui.Button("保存").
+						Disabled(func() bool { return busy.Get() }).
+						OnClick(saveRename)
+					ui.Button("取消").Disabled(func() bool { return busy.Get() }).OnClick(func() {
+						renaming.Set("")
+						renameTo.Set("")
+					})
+				})
+			})
+			ui.Show(func() bool { return renaming.Get() != g }, func() {
+				click := func() { group.Set(g) }
+				// The lit line and the quiet one are two lines rather
+				// than one with a state inside its style: the attributes
+				// of a hover must be constants, so the colour a line
+				// rests on belongs to the line that has it.
+				ui.Show(func() bool { return group.Get() == g }, func() {
+					ui.Row().Style(style.Of(
+						style.Width(style.Fill),
+						style.Gap(shell.Space8),
+						style.Padding(6, 10),
+						style.Radius(8),
+						style.Background(shell.Primary),
+						style.Hover(style.Background(style.Hex("#0958d9"))),
+						style.TextColor(style.Hex("#ffffff")),
+						style.Justify(style.SpaceBetween),
+						style.Align(style.Center),
+					)).OnClick(click).Children(func() { groupRowBody(g, true) })
+				})
+				ui.Show(func() bool { return group.Get() != g }, func() {
+					ui.Row().Style(style.Of(
+						style.Width(style.Fill),
+						style.Gap(shell.Space8),
+						style.Padding(6, 10),
+						style.Radius(8),
+						style.Background(shell.Surface),
+						style.Hover(style.Background(shell.Border)),
+						style.Justify(style.SpaceBetween),
+						style.Align(style.Center),
+					)).OnClick(click).Children(func() { groupRowBody(g, false) })
+				})
+			})
+		}
+		// groupAllRow is the line that takes the filter off: the whole
+		// watchlist at once, lit while no group is chosen.
+		groupAllRow := func() {
+			click := func() { group.Set("") }
+			body := func(active bool) {
+				nameStyle := shellMutedText
+				countStyle := shellMutedText
+				if active {
+					nameStyle = style.Of(style.FontWeight(style.Bold), style.TextColor(style.Hex("#ffffff")))
+					countStyle = style.Of(style.TextColor(style.Hex("#ffffff")))
+				}
+				ui.Row().Style(style.Of(style.Gap(shell.Space8), style.Align(style.Center))).Children(func() {
+					ui.Text("全部").Style(nameStyle)
+					ui.Text(fmt.Sprintf("%d 只", len(data.Get().Rows))).Style(countStyle)
+				})
+			}
+			// The lit line and the quiet one are two lines rather than
+			// one with a state inside its style: the attributes of a
+			// hover must be constants, so the colour a line rests on
+			// belongs to the line that has it.
+			ui.Show(func() bool { return group.Get() == "" }, func() {
+				ui.Row().Style(style.Of(
+					style.Width(style.Fill),
+					style.Gap(shell.Space8),
+					style.Padding(6, 10),
+					style.Radius(8),
+					style.Background(shell.Primary),
+					style.Hover(style.Background(style.Hex("#0958d9"))),
+					style.TextColor(style.Hex("#ffffff")),
+					style.Justify(style.SpaceBetween),
+					style.Align(style.Center),
+				)).OnClick(click).Children(func() { body(true) })
+			})
+			ui.Show(func() bool { return group.Get() != "" }, func() {
+				ui.Row().Style(style.Of(
+					style.Width(style.Fill),
+					style.Gap(shell.Space8),
+					style.Padding(6, 10),
+					style.Radius(8),
+					style.Background(shell.Surface),
+					style.Hover(style.Background(shell.Border)),
+					style.Justify(style.SpaceBetween),
+					style.Align(style.Center),
+				)).OnClick(click).Children(func() { body(false) })
+			})
+		}
+		// groupCard is the list of the groups of the watchlist, apart
+		// from the stocks: it is where a group is chosen to filter the
+		// table by, and where groups are created, renamed and deleted.
+		// The list itself is the filter, so a group is one word written
+		// in one place — the dialogs choose it from here.
+		groupCard := func() {
+			ui.Column().Style(shellCardStyle).Children(func() {
+				ui.Row().Style(style.Of(
+					style.Width(style.Fill),
+					style.Gap(shell.Space8),
+					style.Align(style.Center),
+				)).Children(func() {
+					ui.Text("分组").Style(shellSectionTitle)
+					helpMark(watchlistGroupHint)
+					ui.Spacer()
+					ui.Text(func() string { return fmt.Sprintf("%d 个分组", len(groups())) }).Style(shellMutedText)
+				})
+				groupAllRow()
+				ui.For(func() []string { return groups() },
+					func(g string) string { return g },
+					groupRow,
+				)
+				ui.Row().Style(style.Of(
+					style.Width(style.Fill),
+					style.Gap(shell.Space8),
+					style.Align(style.Center),
+				)).Children(func() {
+					ui.TextInput(newGroupName).Placeholder("分组名称").OnSubmit(addGroup).Label("新建分组").Style(style.Width(240))
+					ui.Button("新建").
+						Disabled(func() bool { return busy.Get() || strings.TrimSpace(newGroupName.Get()) == "" }).
+						OnClick(addGroup)
 				})
 			})
 		}
@@ -343,6 +616,7 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 							LoadingRows(3)
 						}, func() {
 							filterCard()
+							groupCard()
 							ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(320))).Children(func() {
 								deskTableOf(data, DeskTableOptions{
 									PageID: PageWatchlist,
@@ -363,7 +637,7 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 					})
 				})
 			})
-			watchlistAddDialog(addOpen, busy, code, name, newGroup, newNote, add)
+			watchlistAddDialog(addOpen, busy, code, newGroup, newNote, groupChoices(newGroup), add)
 			editDialog()
 			ui.Dialog(confirmOpen, func(panel ui.Element) {
 				ui.Text("移除选中的自选股").Style(style.Of(
@@ -386,6 +660,31 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 					ui.Button("确认").OnClick(func() {
 						removeChosen()
 						confirmOpen.Set(false)
+					})
+				})
+			})
+			ui.Dialog(groupConfirmOpen, func(panel ui.Element) {
+				ui.Text("删除分组").Style(style.Of(
+					style.FontSize(shell.FontSizeSection),
+					style.FontWeight(style.Bold),
+					style.TextColor(shell.Text),
+				))
+				ui.Text(func() string {
+					target := deleting.Get()
+					count := groupCount(target)
+					if count > 0 {
+						return fmt.Sprintf("分组「%s」中有 %d 只自选股，删除后它们将移入 default。", target, count)
+					}
+					return fmt.Sprintf("删除分组「%s」？还没有自选股在这个分组里。", target)
+				}).Style(style.Of(
+					style.FontSize(shell.FontSizeBody),
+					style.TextColor(shell.TextMuted),
+				))
+				ui.Row().Style(style.Of(style.Gap(shell.Space8), style.Justify(style.End))).Children(func() {
+					ui.Button("取消").OnClick(func() { groupConfirmOpen.Set(false) })
+					ui.Button("确认删除").OnClick(func() {
+						groupConfirmOpen.Set(false)
+						deleteGroup()
 					})
 				})
 			})
@@ -412,53 +711,29 @@ func helpMark(hint string) {
 	})
 }
 
-// groupChip is one chip of the group filter: the group the filter holds
-// is lit in the accent, the others stay quiet on the surface. The lit
-// chip and the quiet one are two chips rather than one with a state
-// inside its style: the attributes of a hover must be constants, so the
-// colour a chip rests on belongs to the chip that has it.
-func groupChip(group *ui.Signal[string], g string) {
-	label := g
-	if label == "" {
-		label = "全部"
-	}
-	click := func() { group.Set(g) }
-	ui.Show(func() bool { return group.Get() == g }, func() {
-		ui.Button(label).Style(style.Of(
-			style.Padding(4, 12),
-			style.Radius(12),
-			style.FontSize(shell.FontSizeBody),
-			style.Background(shell.Primary),
-			// The accent itself, a shade deeper, so the pointer
-			// still shows that the chip is there.
-			style.Hover(style.Background(style.Hex("#0958d9"))),
-			style.TextColor(style.Hex("#ffffff")),
-		)).OnClick(click)
-	})
-	ui.Show(func() bool { return group.Get() != g }, func() {
-		ui.Button(label).Style(style.Of(
-			style.Padding(4, 12),
-			style.Radius(12),
-			style.FontSize(shell.FontSizeBody),
-			style.Background(shell.Surface),
-			style.Hover(style.Background(shell.Border)),
-			style.TextColor(shell.TextMuted),
-		)).OnClick(click)
+// watchlistGroupSelect is the group field of a dialog: the groups the
+// page lists, chosen rather than typed, so a group is spelled the same
+// way everywhere it is written.
+func watchlistGroupSelect(value *ui.Signal[string], fieldName string, choices func() []string) ui.Element {
+	return ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space4))).Children(func() {
+		ui.Text("分组").Style(shellMutedText)
+		ui.Select(value, choices).Label(fieldName).Style(style.Width(style.Fill))
 	})
 }
 
-// watchlistAddDialog is the dialog 自选股 adds a stock with: the four
-// fields a stock takes, the words that say what they accept, and the two
-// ways out of it. It closes when the write lands, so the list the add
-// refreshed is what the user reads.
-func watchlistAddDialog(open, busy *ui.Signal[bool], code, name, group, note *ui.Signal[string], submit func()) {
+// watchlistAddDialog is the dialog 自选股 adds a stock with: the code it
+// takes — a stock code or its 简称 — the group it goes into, chosen from
+// the list of groups, the note, and the two ways out of it. The name is
+// not a field: the securities master gives the stock its own. It closes
+// when the write lands, so the list the add refreshed is what the user
+// reads.
+func watchlistAddDialog(open, busy *ui.Signal[bool], code, group, note *ui.Signal[string], choices func() []string, submit func()) {
 	FormDialog(open, "添加自选股", watchlistAddHint, func() {
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12))).Children(func() {
-			watchlistField("代码", "股票代码", "600519 / sh600519", code, submit)
-			watchlistField("名称", "名称输入", "名称（可空）", name, nil)
+			watchlistField("代码", "股票代码", "600519 或 贵州茅台", code, submit)
+			watchlistGroupSelect(group, "分组选择", choices)
 		})
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12))).Children(func() {
-			watchlistField("分组", "分组输入", "default", group, nil)
 			watchlistField("备注", "备注输入", "长线观察（可空）", note, submit)
 		})
 	}, func() {
@@ -467,7 +742,6 @@ func watchlistAddDialog(open, busy *ui.Signal[bool], code, name, group, note *ui
 				// A cancelled add leaves nothing behind, so the
 				// dialog opens clean the next time.
 				code.Set("")
-				name.Set("")
 				note.Set("")
 				open.Set(false)
 			})

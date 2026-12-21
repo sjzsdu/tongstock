@@ -35,8 +35,8 @@ func TestRealSourceCasesCompleteConflictAndInsufficient(t *testing.T) {
 		}
 	})
 
-	t.Run("real Yang secondary accounts remain explicit variants", func(t *testing.T) {
-		result := runArchived(t, yangConflictDraft(), ResearchInput{Kind: InputName, Value: "杨永兴隔夜套利法"})
+	t.Run("secondary accounts remain explicit variants", func(t *testing.T) {
+		result := runArchived(t, overnightConflictDraft(), ResearchInput{Kind: InputName, Value: "隔夜套利法"})
 		if result.Status != StatusConflict {
 			t.Fatalf("status=%s reasons=%v", result.Status, result.RejectionReasons)
 		}
@@ -115,17 +115,17 @@ func turtleDraft() *ResearchDraft {
 		}}}}
 }
 
-func yangConflictDraft() *ResearchDraft {
+func overnightConflictDraft() *ResearchDraft {
 	first := "下午两点半后筛选，市值超过300亿剔除。"
 	second := "下午2:30后筛选，市值小于200亿。"
 	exit := "买入后次日早盘冲高卖出。"
 	ambiguous := func(source string) *methods.Expr {
 		return &methods.Expr{Type: methods.NodeAmbiguous, AmbiguousSource: source, AmbiguousReasons: []string{"日内分时规则尚无可复现分钟快照执行器"}}
 	}
-	base := methods.Candidate{Name: "杨永兴隔夜套利法", SourceKind: "natural_lang", Entry: ambiguous("尾盘分时选股"), Exit: ambiguous("次日早盘冲高卖出")}
-	return &ResearchDraft{MethodName: "杨永兴隔夜套利法",
+	base := methods.Candidate{Name: "隔夜套利法", SourceKind: "natural_lang", Entry: ambiguous("尾盘分时选股"), Exit: ambiguous("次日早盘冲高卖出")}
+	return &ResearchDraft{MethodName: "隔夜套利法",
 		Sources: []SourceDocument{
-			archivedSource("sina-laohe", "https://www.sina.cn/news/detail/5319853612204726.html", "杨永兴隔夜套利法", "长红持筹者老何", first),
+			archivedSource("sina-laohe", "https://www.sina.cn/news/detail/5319853612204726.html", "隔夜套利法", "长红持筹者老何", first),
 			archivedSource("sina-caijiajia", "https://www.sina.cn/news/detail/5290792584480386.html", "隔夜持股法步骤解析", "财佳佳V", second+exit),
 		},
 		Citations: []Citation{{ID: "yc1", SourceID: "sina-laohe", Locator: "步骤1、步骤3", Excerpt: first}, {ID: "yc2", SourceID: "sina-caijiajia", Locator: "第1、5步", Excerpt: second}, {ID: "yc3", SourceID: "sina-caijiajia", Locator: "退出规则", Excerpt: exit}},

@@ -255,18 +255,25 @@ func LoadingRows(n int) {
 
 // ConfirmDialog is a dialog that asks the user to confirm an action.
 func ConfirmDialog(open *ui.Signal[bool], title, detail string, confirm func()) {
+	confirmDialogOf(open, title, func() string { return detail }, confirm)
+}
+
+// confirmDialogOf is ConfirmDialog with a detail read when the dialog shows:
+// a confirmation that names what it will delete takes the name from the same
+// signal the button that opened it wrote.
+func confirmDialogOf(open *ui.Signal[bool], title string, detail func() string, confirm func()) {
 	ui.Dialog(open, func(panel ui.Element) {
 		ui.Text(title).Style(style.Of(
 			style.FontSize(shell.FontSizeSection),
 			style.FontWeight(style.Bold),
 			style.TextColor(shell.Text),
 		))
-		if detail != "" {
-			ui.Text(detail).Style(style.Of(
+		ui.Show(func() bool { return detail != nil && detail() != "" }, func() {
+			ui.Text(func() string { return detail() }).Style(style.Of(
 				style.FontSize(shell.FontSizeBody),
 				style.TextColor(shell.TextMuted),
 			))
-		}
+		})
 		ui.Row().Style(style.Of(style.Gap(shell.Space8), style.Justify(style.End))).Children(func() {
 			ui.Button("取消").OnClick(func() { open.Set(false) })
 			ui.Button("确认").OnClick(func() {

@@ -374,6 +374,63 @@ func poolFilterSummary(rows []*poolFilterRow) string {
 	return "条件：" + strings.Join(parts, " 且 ")
 }
 
+// poolFilterSummaryFromJSON writes the stored conditions of a pool in
+// Chinese, so the detail page can show them without opening the editor.
+func poolFilterSummaryFromJSON(raw string) string {
+	var filters []stockpool.StockPoolFilter
+	if trimmed := strings.TrimSpace(raw); trimmed != "" && trimmed != "[]" {
+		if err := json.Unmarshal([]byte(trimmed), &filters); err != nil {
+			return "条件无法解析"
+		}
+	}
+	if len(filters) == 0 {
+		return "未设置条件：股票池包含全部股票。"
+	}
+	parts := make([]string, 0, len(filters))
+	for _, f := range filters {
+		switch f.Field {
+		case "excludeST":
+			var on bool
+			if err := json.Unmarshal(f.Value, &on); err == nil && on {
+				parts = append(parts, "排除 ST 股票")
+			}
+		case "exchange":
+			labels := make([]string, 0, len(poolExchangeChoices))
+			for _, code := range poolFilterStrings(f.Value) {
+				label := code
+				for _, ex := range poolExchangeChoices {
+					if ex.Code == strings.ToLower(strings.TrimSpace(code)) {
+						label = ex.Label
+					}
+				}
+				labels = append(labels, label)
+			}
+			if len(labels) == 0 {
+				parts = append(parts, "交易所（未选择）")
+			} else {
+				parts = append(parts, "交易所属于 "+strings.Join(labels, "、"))
+			}
+		case "marketCap", "price", "turnoverRate", "changePct":
+			nums := poolFilterNumbers(f.Value)
+			unit := poolFieldUnit(f.Field)
+			op := strings.TrimSpace(f.Operator)
+			if op == "between" && len(nums) >= 2 {
+				parts = append(parts, fmt.Sprintf("%s 介于 %s~%s %s",
+					poolFieldName(f.Field), poolFormatNumber(nums[0]), poolFormatNumber(nums[1]), unit))
+			} else if len(nums) >= 1 {
+				parts = append(parts, fmt.Sprintf("%s %s %s %s",
+					poolFieldName(f.Field), poolOperatorSymbol(op), poolFormatNumber(nums[0]), unit))
+			}
+		default:
+			parts = append(parts, poolFieldName(f.Field))
+		}
+	}
+	if len(parts) == 0 {
+		return "未设置条件：股票池包含全部股票。"
+	}
+	return "条件：" + strings.Join(parts, " 且 ")
+}
+
 // poolFormField is one text field of the pool dialog: the name of the field
 // above the input that takes it, with a name of its own for assistive
 // technology and the UI tests.

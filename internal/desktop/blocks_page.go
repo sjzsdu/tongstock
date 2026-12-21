@@ -249,24 +249,31 @@ func BlocksPage(svc BlockService, navigate func(string)) shell.Page {
 							// The cards and distribution rebuild when the detail
 							// lands: their figures are formatted once, so the
 							// reactive boundary re-runs them on the async change.
-							ui.Dynamic(func() {
-								blockDetailCards(getDetail)
-								blockDistributionCard(getDetail)
-								blockDetailNote(getDetail)
-							})
-							ui.Column().Style(style.Of(
+							// The detail is longer than one screen: its cards and
+							// member list scroll together under the fixed header,
+							// the way the other data pages do. A fixed-height
+							// column here left the table showing only a handful
+							// of its rows.
+							ui.ScrollView().Style(style.Of(
 								style.Width(style.Fill),
 								style.Grow(1),
-								style.MinHeight(260),
+								style.MinHeight(0),
+								style.Gap(16),
 							)).Children(func() {
-								DeskTable(DeskTableOptions{
-									PageID:     PageBlocksMembers,
-									Columns:    blockMemberColumns,
-									Rows:       func() []PageRow { return blockMemberRows(getDetail().Members) },
-									OnActivate: func(row PageRow) { openStock(navigate, row.Cells["code"]) },
-									FillHeight: true,
-									EmptyTitle: "没有成分股",
-									EmptyHint:  func() string { return "这个板块下没有读到成分股。" },
+								ui.Dynamic(func() {
+									blockDetailCards(getDetail)
+									blockDistributionCard(getDetail)
+									blockDetailNote(getDetail)
+								})
+								ui.Column().Style(style.Width(style.Fill)).Children(func() {
+									DeskTable(DeskTableOptions{
+										PageID:     PageBlocksMembers,
+										Columns:    blockMemberColumns,
+										Rows:       func() []PageRow { return blockMemberRows(getDetail().Members) },
+										OnActivate: func(row PageRow) { openStock(navigate, row.Cells["code"]) },
+										EmptyTitle: "没有成分股",
+										EmptyHint:  func() string { return "这个板块下没有读到成分股。" },
+									})
 								})
 							})
 						})
@@ -453,64 +460,54 @@ func blockDetailCards(get func() BlockDetail) {
 	})
 }
 
+// Neutral slice colours for the distributions that are not about rising or
+// falling (exchange, market cap). Red and green are reserved for the market
+// (ADR-0001), so using them here would read as a fake up/down signal.
+var distNeutralColors = []style.Color{
+	style.Hex("#60a5fa"), // 蓝
+	style.Hex("#a78bfa"), // 紫
+	style.Hex("#facc15"), // 黄
+	style.Hex("#38bdf8"), // 青
+}
+
 // blockDistributionCard lays the three distributions the master supports:
-// exchange, market-cap band and advance/decline. Each row is a labelled
-// bar whose share of the whole it fills, with the count at the end.
+// exchange, market-cap band and advance/decline. One donut per distribution,
+// side by side, each with a legend that prints the exact count and share.
 func blockDistributionCard(get func() BlockDetail) {
 	d := get()
 	SectionCard("成分股分布", "", func() {
 		total := d.Count
-		distBar("交易所", "上海", d.Exchanges["sh"], total, shell.PriceUp)
-		distBar("交易所", "深圳", d.Exchanges["sz"], total, shell.PriceUp)
-		distBar("交易所", "北交所", d.Exchanges["bj"], total, shell.PriceUp)
-
-		distBar("市值", "大盘 ≥500 亿", d.BigCap, total, shell.StatusOK)
-		distBar("市值", "中盘 100–500 亿", d.MidCap, total, shell.PriceUp)
-		distBar("市值", "小盘 <100 亿", d.SmallCap, total, shell.PriceDown)
-		if d.NoCap > 0 {
-			distBar("市值", "市值缺失", d.NoCap, total, shell.TextMuted)
-		}
-
-		distBar("涨跌", "上涨", d.Up, total, shell.PriceUp)
-		distBar("涨跌", "下跌", d.Down, total, shell.PriceDown)
-		distBar("涨跌", "平盘", d.Flat, total, shell.PriceFlat)
-		if d.NoQuote > 0 {
-			distBar("涨跌", "无行情", d.NoQuote, total, shell.TextMuted)
-		}
-	})
-}
-
-// distBar is one row of a distribution: a group label, a share bar and the
-// member count. The bar fills its share of the track; an empty group still
-// draws the track so the rows line up.
-func distBar(group, label string, count, total int, color style.Color) {
-	share := float32(0)
-	if total > 0 {
-		share = float32(count) / float32(total)
-	}
-	ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
-		ui.Text(label).Style(style.Of(
-			style.FontSize(shell.FontBody),
-			style.TextColor(shell.Text),
-			style.MinWidth(110),
-		))
-		ui.Row().Style(style.Of(style.Grow(1), style.Height(6), style.Radius(3), style.Background(shell.Border))).Children(func() {
-			if count > 0 {
-				ui.Row().Style(style.Of(
-					style.Width(style.Percent(share*100)),
-					style.Height(style.Fill),
-					style.Radius(3),
-					style.Background(color),
-				))
+		ui.Row().Style(style.Of(
+			style.Width(style.Fill),
+			style.Gap(12),
+			style.Wrap(true),
+		)).Children(func() {
+			ex := d.Exchanges
+			// 交易所 is a place, not a direction: neutral colours, no red/green.
+			donutCard("交易所", []distPart{
+				{"上海", ex["sh"], distNeutralColors[0]},
+				{"深圳", ex["sz"], distNeutralColors[1]},
+				{"北交所", ex["bj"], distNeutralColors[2]},
+			}, total)
+			// 市值 bands are sizes, not directions: neutral colours too. The
+			// missing-cap bucket keeps a muted colour so it reads as unknown.
+			donutCard("市值分布", []distPart{
+				{"大盘 ≥500 亿", d.BigCap, distNeutralColors[0]},
+				{"中盘 100–500 亿", d.MidCap, distNeutralColors[1]},
+				{"小盘 <100 亿", d.SmallCap, distNeutralColors[2]},
+				{"市值缺失", d.NoCap, shell.TextMuted},
+			}, total)
+			// 涨跌 is the market: red for up, green for down (ADR-0001).
+			change := []distPart{
+				{"上涨", d.Up, shell.PriceUp},
+				{"下跌", d.Down, shell.PriceDown},
+				{"平盘", d.Flat, shell.PriceFlat},
 			}
+			if d.NoQuote > 0 {
+				change = append(change, distPart{"无行情", d.NoQuote, shell.TextMuted})
+			}
+			donutCard("涨跌分布", change, total)
 		})
-		ui.Text(fmt.Sprintf("%d 家", count)).Style(style.Of(
-			style.FontSize(shell.FontBody),
-			style.TextColor(shell.TextMuted),
-			style.Font(monoFont),
-			style.MinWidth(56),
-			style.Justify(style.End),
-		))
 	})
 }
 

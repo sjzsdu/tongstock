@@ -63,7 +63,7 @@ type ExtraService interface {
 // versions.
 func MountExtraPages(sh *shell.Shell, svc ExtraService) {
 	sh.Register(shell.RouteWatchlist, WatchlistPage(svc))
-	sh.Register(shell.RoutePools, PoolPage(svc))
+	sh.Register(shell.RoutePools, PoolPage(svc, sh.Navigate))
 	sh.Register(shell.RouteMarket, MarketPage(svc))
 	sh.Register(shell.RouteBlocks, BlocksPage(svc, sh.Navigate))
 	sh.Register(shell.RouteUniverse, UniversePage(svc, sh.Navigate))

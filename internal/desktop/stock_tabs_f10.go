@@ -16,11 +16,31 @@ const (
 	// listing. The values of a listing run long — a business scope, a
 	// company profile — so they get the room that is left.
 	companyLabelWidth = 180
-	// companyTableHeight is the height a table of figures takes before
-	// it scrolls on its own: the tables of a block would take the whole
-	// panel otherwise.
-	companyTableHeight = 420
 )
+
+// companyScrollStates keeps where every F10 column was left, so that the
+// columns scroll on their own: one column does not move the other, and a
+// column keeps the place it was left in.
+type companyScrollStates struct {
+	mu     sync.Mutex
+	states map[string]*ui.ScrollState
+}
+
+// of is the scroll state of a column: the same one every time, so that the
+// column comes back to the place it was left in.
+func (c *companyScrollStates) of(block string) *ui.ScrollState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.states == nil {
+		c.states = map[string]*ui.ScrollState{}
+	}
+	state, ok := c.states[block]
+	if !ok {
+		state = ui.NewScrollState()
+		c.states[block] = state
+	}
+	return state
+}
 
 // CompanyView keeps the catalogue and the chosen body in one read model so
 // that a failed directory read does not hide a body that is already loaded,
@@ -31,6 +51,12 @@ type CompanyView struct {
 	Content      CompanyContentView
 	CatalogError string
 	ContentError string
+	// Saved is the beautification which was kept for this column: the
+	// reader finds it again after the app is closed, and the page can tell
+	// whether it still matches the column.
+	Saved F10BeautifySaved
+	// SavedError says why the kept beautification could not be read.
+	SavedError string
 }
 
 // companyCatalogCache keeps the directory stable while the reader moves
@@ -56,12 +82,6 @@ func (c *companyCatalogCache) get(key string, load func() ([]CompanyCategory, er
 	return cats, nil
 }
 
-func (c *companyCatalogCache) clear() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.key, c.cats = "", nil
-}
-
 func (d *stockTabData) loadCompany(gate, block string, extra StockExtraService) (CompanyView, error) {
 	out := CompanyView{Block: block}
 	cats, err := d.companyCatalog.get(gate, func() ([]CompanyCategory, error) {
@@ -81,6 +101,16 @@ func (d *stockTabData) loadCompany(gate, block string, extra StockExtraService) 
 		return out, nil
 	}
 	out.Content = content
+	// 读回这个栏目上次保存的美化结果：重启之后还看得到，也能拿来判断
+	// 原文是不是已经变了——变了，旧的方案就该被认出来是过期的。
+	if d.beautifier != nil {
+		saved, err := d.beautifier.F10BeautifySaved(d.sources.code, block)
+		if err != nil {
+			out.SavedError = stockReadError("F10 美化结果", err, d.offline)
+		} else {
+			out.Saved = saved
+		}
+	}
 	return out, nil
 }
 
@@ -141,24 +171,48 @@ func stockCompanyPanel(data *stockTabData) {
 							ui.Current().Clipboard().SetText(data.company.Peek().Content.Text)
 						})
 					})
+					ui.Show(func() bool { return strings.TrimSpace(data.company.Get().Block) != "" }, func() {
+						f10BeautifyButton(data)
+					})
 				})
-				ui.Show(func() bool { return data.company.Get().ContentError != "" }, func() {
-					StatusBanner("blocked", func() string { return data.company.Get().ContentError })
+				// 源数据与美化后之间可以切换：两个面讲的是同一栏目的内容，
+				// 读者随时可以对照着看。
+				ui.DynamicOn(func() string { return strings.TrimSpace(data.company.Get().Block) }, func(block string) {
+					if block == "" {
+						return
+					}
+					f10ViewSwitch(data, block)
 				})
-				ui.Show(func() bool { return data.company.Get().Block == "" }, func() {
-					noteCard("点一个栏目查看公司资料。")
+				ui.Show(func() bool { return f10ViewMode(data) == f10ViewSource }, func() {
+					ui.Show(func() bool { return data.company.Get().ContentError != "" }, func() {
+						StatusBanner("blocked", func() string { return data.company.Get().ContentError })
+					})
+					ui.Show(func() bool { return data.company.Get().Block == "" }, func() {
+						noteCard("点一个栏目查看公司资料。")
+					})
+					ui.Show(func() bool {
+						v := data.company.Get()
+						return v.Block != "" && v.ContentError == "" && strings.TrimSpace(v.Content.Text) == ""
+					}, func() {
+						noteCard("这个栏目没有正文。")
+					})
+					ui.Show(func() bool {
+						v := data.company.Get()
+						return v.ContentError == "" && len(v.Content.Sections) > 0
+					}, func() {
+						// The body is made anew for every column: each column
+						// has a scroll of its own, and keeps the place it was
+						// left in.
+						ui.DynamicOn(func() string { return data.company.Get().Block }, func(block string) {
+							companyBody(data, block)
+						})
+					})
+					ui.Show(func() bool { return data.company.Get().SavedError != "" }, func() {
+						ui.Text(func() string { return data.company.Get().SavedError }).Style(shellMutedText)
+					})
 				})
-				ui.Show(func() bool {
-					v := data.company.Get()
-					return v.Block != "" && v.ContentError == "" && strings.TrimSpace(v.Content.Text) == ""
-				}, func() {
-					noteCard("这个栏目没有正文。")
-				})
-				ui.Show(func() bool {
-					v := data.company.Get()
-					return v.ContentError == "" && len(v.Content.Sections) > 0
-				}, func() {
-					companyBody(data)
+				ui.Show(func() bool { return f10ViewMode(data) == f10ViewBeauty }, func() {
+					f10BeautifyPanel(data)
 				})
 			})
 		})
@@ -167,8 +221,14 @@ func stockCompanyPanel(data *stockTabData) {
 
 // companyBody shows the sections of a block: a heading for each of them,
 // a table for the tables TDX draws, and the lines of prose between them.
-func companyBody(data *stockTabData) {
-	ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0))).Children(func() {
+//
+// The body scrolls on its own, and every column has a scroll of its own:
+// one column does not move the other, and a column comes back to the place
+// it was left in.
+func companyBody(data *stockTabData, block string) {
+	ui.ScrollView().TrackScroll(data.sources.companyScroll.of(block)).Style(style.Of(
+		style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0),
+	)).Children(func() {
 		ui.Column().Style(style.Of(style.Width(style.Fill), style.MinWidth(0), style.Gap(14))).Children(func() {
 			ui.For(func() []companySectionRow {
 				return companySectionRows(data.company.Get().Content.Sections)
@@ -302,6 +362,11 @@ type companyGridRow struct {
 }
 
 // companyGridView shows a grid of figures as a table.
+//
+// The table does not scroll on its own: the block around it scrolls as one
+// document, so the reader has one scroll bar and not a table that scrolls
+// inside a body that scrolls as well. A table wider than the panel keeps
+// its own horizontal scroll bar.
 func companyGridView(section CompanySection) {
 	rows := make([]companyGridRow, 0, len(section.Rows))
 	width := len(section.Header)
@@ -332,10 +397,9 @@ func companyGridView(section CompanySection) {
 				style.TextColor(shell.Text),
 			))
 		},
-	).RowHeight(0).ScrollbarAxes(true, true).Style(style.Of(
+	).RowHeight(0).ScrollbarAxes(true, false).Style(style.Of(
 		style.Width(style.Fill),
 		style.MinWidth(0),
-		style.MaxHeight(companyTableHeight),
 	))
 }
 

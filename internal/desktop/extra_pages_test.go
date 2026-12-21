@@ -14,10 +14,13 @@ import (
 // the list the page renders.
 type fakeWatchlist struct {
 	*fakePages
-	added   []watchlist.WatchlistStock
-	removed []string
-	notes   map[string]string
-	groups  map[string]string
+	added     []watchlist.WatchlistStock
+	removed   []string
+	notes     map[string]string
+	groups    map[string]string
+	newGroups []string
+	renamed   [][2]string
+	deleted   []string
 }
 
 func newFakeWatchlist() *fakeWatchlist {
@@ -43,6 +46,21 @@ func (f *fakeWatchlist) UpdateWatchlistNote(code, note string) error {
 func (f *fakeWatchlist) UpdateWatchlistGroup(code, group string) error {
 	f.groups[code] = group
 	return nil
+}
+
+func (f *fakeWatchlist) AddWatchlistGroup(name string) error {
+	f.newGroups = append(f.newGroups, name)
+	return nil
+}
+
+func (f *fakeWatchlist) RenameWatchlistGroup(oldName, newName string) error {
+	f.renamed = append(f.renamed, [2]string{oldName, newName})
+	return nil
+}
+
+func (f *fakeWatchlist) DeleteWatchlistGroup(name string) (int, error) {
+	f.deleted = append(f.deleted, name)
+	return 0, nil
 }
 
 // fakeBlocks is the board service of the 板块 page: it holds the block

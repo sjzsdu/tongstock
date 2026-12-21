@@ -15,6 +15,7 @@ import (
 // PoolFormService is what the writable stock pool page calls.
 type PoolFormService interface {
 	ListPageService
+	PoolDetail(id string) (PoolDetail, error)
 	SavePool(in PoolInput) (stockpool.StockPool, error)
 	DeletePool(id string) error
 }
@@ -22,16 +23,45 @@ type PoolFormService interface {
 // poolFormHint is what the pool dialog says its fields take.
 const poolFormHint = "填写名称与筛选条件；点「添加条件」逐条配置，保存后立即生效。"
 
-// PoolPage is 股票池 with its write paths: create, edit and delete. A click
-// on a row edits that pool, 新建股票池 opens an empty form, and both writes
-// take their input on the window thread and write in the background, so the
-// window never waits on the write lock; delete asks first.
-func PoolPage(svc PoolFormService) shell.Page {
+// The pool page has two views: the list of pools, and the detail of one
+// pool with the stocks its conditions match right now.
+const (
+	poolViewList = iota
+	poolViewDetail
+)
+
+// poolMemberColumns are the columns of the 成分股 table in the detail view.
+var poolMemberColumns = []PageColumn{
+	{"code", "代码"}, {"name", "名称"}, {"exchange", "交易所"},
+	{"price", "现价"}, {"change", "涨跌幅"}, {"cap", "流通市值（亿）"},
+	{"turnover", "换手率"},
+}
+
+// PoolPage is 股票池 with its write paths, create, edit and delete, and a
+// detail view of one pool. A click on a row opens the detail of that pool;
+// the detail shows its conditions in Chinese and the stocks they match
+// against the current securities master. 新建股票池 opens an empty form,
+// and both writes take their input on the window thread and write in the
+// background, so the window never waits on the write lock; delete asks
+// first.
+func PoolPage(svc PoolFormService, navigate func(string)) shell.Page {
 	return func(string) {
 		revision := ui.NewSignal(0)
 		data := ui.NewAsync(func() int { return revision.Get() }, func(ctx context.Context, _ int) (PageData, error) {
 			return svc.Page(ctx, PageBlocks)
 		})
+		detailID := ui.NewSignal("")
+		detail := ui.NewAsync(func() string {
+			return fmt.Sprintf("%d|%s", revision.Get(), detailID.Get())
+		}, func(ctx context.Context, key string) (PoolDetail, error) {
+			id := key[strings.Index(key, "|")+1:]
+			if id == "" {
+				return PoolDetail{}, nil
+			}
+			return svc.PoolDetail(id)
+		})
+		view := ui.NewSignal(poolViewList)
+		meta := ui.NewSignal("")
 		id := ui.NewSignal("")
 		name := ui.NewSignal("")
 		desc := ui.NewSignal("")
@@ -48,7 +78,7 @@ func PoolPage(svc PoolFormService) shell.Page {
 		confirmDelete := ui.NewSignal(false)
 		// pendingDelete is the ID the open confirmation names, taken on the
 		// window thread when the user asks to delete.
-		pendingDelete := ""
+		pendingDelete := ui.NewSignal("")
 		// seq numbers the condition rows, so a row keeps its key and its
 		// labels while its neighbours come and go.
 		seq := 0
@@ -69,16 +99,30 @@ func PoolPage(svc PoolFormService) shell.Page {
 			message.Set("")
 			formOpen.Set(true)
 		}
-		// openEdit opens the dialog with the pool the row names already in
-		// it: the user changes what they want and saves.
-		openEdit := func(row PageRow) {
-			id.Set(row.Cells["id"])
-			name.Set(row.Cells["name"])
-			desc.Set(row.Cells["desc"])
-			rows.Set(poolFilterRowsFromJSON(row.Cells["filtersJSON"], nextSeq))
+		// openEditPool opens the dialog with the pool already in it: the
+		// user changes what they want and saves.
+		openEditPool := func(pid, pname, pdesc, filtersJSON string) {
+			id.Set(pid)
+			name.Set(pname)
+			desc.Set(pdesc)
+			rows.Set(poolFilterRowsFromJSON(filtersJSON, nextSeq))
 			errText.Set("")
 			message.Set("")
 			formOpen.Set(true)
+		}
+		// openDetail shows the detail view of the pool whose ID it is.
+		openDetail := func(row PageRow) {
+			detailID.Set(row.Cells["id"])
+			meta.Set("")
+			view.Set(poolViewDetail)
+			refresh()
+		}
+		// backToList returns to the pool list.
+		backToList := func() {
+			detailID.Set("")
+			meta.Set("")
+			view.Set(poolViewList)
+			refresh()
 		}
 		addRow := func() {
 			row := newPoolFilterRow(nextSeq())
@@ -159,50 +203,137 @@ func PoolPage(svc PoolFormService) shell.Page {
 						id.Set("")
 						formOpen.Set(false)
 					}
+					if view.Peek() == poolViewDetail && detailID.Peek() == target {
+						detailID.Set("")
+						meta.Set("")
+						view.Set(poolViewList)
+					}
 					refresh()
 				})
 			}()
 		}
+		// askDelete opens the confirmation for the pool the detail shows.
+		askDelete := func(target string) {
+			target = strings.TrimSpace(target)
+			if target == "" {
+				errText.Set("请先选择要删除的股票池")
+				return
+			}
+			pendingDelete.Set(target)
+			confirmDelete.Set(true)
+		}
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
-			followData(refresh)
-			PageHeader("股票池", nil, func() {
-				ui.PrimaryButton("新建股票池").
-					Disabled(func() bool { return busy.Get() }).
-					OnClick(openNew)
-			})
-			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
-				ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(16))).Children(func() {
-					OfflineBanner(svc)
-					ui.Show(func() bool { return message.Get() != "" }, func() {
-						ui.Text(func() string { return message.Get() }).Style(shellMutedText)
+			PageHeader("股票池", func() string { return meta.Get() }, func() {
+				ui.Show(func() bool { return view.Get() == poolViewList }, func() {
+					ui.Button("刷新").Disabled(func() bool { return busy.Get() }).OnClick(refresh)
+					ui.PrimaryButton("新建股票池").
+						Disabled(func() bool { return busy.Get() }).
+						OnClick(openNew)
+				})
+				ui.Show(func() bool { return view.Get() == poolViewDetail }, func() {
+					ui.Button("返回股票池").OnClick(backToList)
+					ui.Button("编辑股票池").Disabled(func() bool { return busy.Get() }).OnClick(func() {
+						d := detail.Get()
+						if d.ID == "" {
+							return
+						}
+						openEditPool(d.ID, d.Name, d.Description, d.FiltersJSON)
 					})
-					ui.Errored(func(err error, reset func()) {
-						ErrorState(err, reset)
-					}, func() {
-						ui.Loading(func() {
-							LoadingRows(3)
+					ui.Button("删除股票池").
+						Disabled(func() bool { return busy.Get() }).
+						OnClick(func() { askDelete(detail.Get().ID) })
+				})
+			})
+			OfflineBanner(svc)
+			ui.Show(func() bool { return message.Get() != "" }, func() {
+				ui.Text(func() string { return message.Get() }).Style(shellMutedText)
+			})
+			ui.Show(func() bool { return errText.Get() != "" && !formOpen.Get() }, func() {
+				ui.Text(func() string { return errText.Get() }).Style(shellErrorText)
+			})
+
+			// ---- list view -------------------------------------------------
+			ui.Show(func() bool { return view.Get() == poolViewList }, func() {
+				ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
+					ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(16))).Children(func() {
+						ui.Errored(func(err error, reset func()) {
+							ErrorState(err, reset)
 						}, func() {
-							listEmptyNote(data)
-							ui.Show(func() bool { return len(data.Get().Rows) > 0 }, func() {
-								ui.Text("点击某一行可编辑该股票池。").Style(shellMutedText)
-							})
-							ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(320))).Children(func() {
-								deskTableOf(data, DeskTableOptions{
-									PageID: PageBlocks,
-									// A row opens its pool for editing: the
-									// ID column is the key the row carries.
-									DrillKey:   "id",
-									Rows:       func() []PageRow { return data.Get().Rows },
-									OnActivate: openEdit,
-									EmptyTitle: "没有数据",
-									EmptyHint:  func() string { return data.Get().Note },
+							ui.Loading(func() {
+								LoadingRows(3)
+							}, func() {
+								listEmptyNote(data)
+								ui.Show(func() bool { return len(data.Get().Rows) > 0 }, func() {
+									ui.Text("点击某一行查看股票池详情。").Style(shellMutedText)
+								})
+								ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(320))).Children(func() {
+									deskTableOf(data, DeskTableOptions{
+										PageID: PageBlocks,
+										// A row opens the detail of its
+										// pool: the ID column is the key
+										// the row carries.
+										DrillKey:   "id",
+										Rows:       func() []PageRow { return data.Get().Rows },
+										OnActivate: openDetail,
+										EmptyTitle: "没有数据",
+										EmptyHint:  func() string { return data.Get().Note },
+									})
 								})
 							})
 						})
 					})
 				})
 			})
+
+			// ---- detail view ----------------------------------------------
+			ui.Show(func() bool { return view.Get() == poolViewDetail }, func() {
+				ui.Errored(func(err error, reset func()) { ErrorState(err, reset) }, func() {
+					ui.Watch(func() string {
+						d := detail.Get()
+						if d.ID == "" {
+							return ""
+						}
+						parts := []string{d.Name}
+						if strings.TrimSpace(d.Description) != "" {
+							parts = append(parts, d.Description)
+						}
+						parts = append(parts, fmt.Sprintf("成分股 %d 只", d.Count))
+						return strings.Join(parts, " · ")
+					}, func(v, _ string) { meta.Set(v) })
+					ui.Loading(func() { LoadingRows(3) }, func() {
+						getDetail := detail.Get
+						// The cards rebuild when the detail lands: their
+						// figures are formatted once, so the reactive
+						// boundary re-runs them on the async change.
+						ui.Dynamic(func() {
+							poolDetailCards(getDetail)
+							poolDetailConditions(getDetail)
+							poolDetailNote(getDetail)
+						})
+						ui.Column().Style(style.Of(
+							style.Width(style.Fill),
+							style.Grow(1),
+							style.MinHeight(220),
+						)).Children(func() {
+							DeskTable(DeskTableOptions{
+								PageID:  PagePoolMembers,
+								Columns: poolMemberColumns,
+								Rows:    func() []PageRow { return poolMemberRows(getDetail().Members) },
+								OnActivate: func(row PageRow) {
+									openStock(navigate, row.Cells["code"])
+								},
+								FillHeight: true,
+								EmptyTitle: "没有符合条件的股票",
+								EmptyHint: func() string {
+									return "当前筛选条件下没有匹配的股票。若刚同步证券主数据，可返回列表后点刷新。"
+								},
+							})
+						})
+					})
+				})
+			})
+
 			// Adding and editing a pool happen in a dialog over the list,
 			// so the table keeps the room it has. The panel is wider than
 			// a one-field form: a condition row carries several controls.
@@ -230,8 +361,7 @@ func PoolPage(svc PoolFormService) shell.Page {
 								errText.Set("请先选择要删除的股票池")
 								return
 							}
-							pendingDelete = target
-							confirmDelete.Set(true)
+							askDelete(target)
 						})
 					})
 					ui.Button("取消").Disabled(func() bool { return busy.Get() }).OnClick(func() {
@@ -241,14 +371,92 @@ func PoolPage(svc PoolFormService) shell.Page {
 					ui.PrimaryButton("保存").Disabled(func() bool { return busy.Get() }).OnClick(save)
 				})
 			})
-			ConfirmDialog(confirmDelete, "删除股票池", func() string {
-				if pendingDelete == "" {
+			confirmDialogOf(confirmDelete, "删除股票池", func() string {
+				id := pendingDelete.Get()
+				if id == "" {
 					return "将删除该股票池，删除后不可恢复。"
 				}
-				return fmt.Sprintf("将删除股票池 %s，删除后不可恢复。", pendingDelete)
-			}(), func() {
-				remove(pendingDelete)
+				return fmt.Sprintf("将删除股票池 %s，删除后不可恢复。", id)
+			}, func() {
+				remove(pendingDelete.Get())
 			})
 		})
 	}
+}
+
+// ---- detail cards ----------------------------------------------------------
+
+// poolDetailCards lays the overview tiles of the detail view out in a
+// wrapping row: member count, market cap, average change, advance/decline
+// and the time the pool was last saved.
+func poolDetailCards(get func() PoolDetail) {
+	d := get()
+	updated := "—"
+	if !d.UpdatedAt.IsZero() {
+		updated = d.UpdatedAt.Format(dateLayout)
+	}
+	ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Wrap(true))).Children(func() {
+		StatTile("成分股", fmt.Sprintf("%d 只", d.Count), nil)
+		StatTile("流通市值合计（亿）", formatCap(d.LiuCap), nil)
+		StatTile("平均涨跌", formatChange(d.AvgChange, d.Up+d.Down+d.Flat > 0), func() string { return changeTone(d.AvgChange) })
+		StatTile("上涨 / 下跌", fmt.Sprintf("%d / %d", d.Up, d.Down), nil)
+		StatTile("更新时间", updated, nil)
+	})
+}
+
+// poolDetailConditions shows the stored conditions of the pool in Chinese.
+func poolDetailConditions(get func() PoolDetail) {
+	d := get()
+	if d.ID == "" {
+		return
+	}
+	SectionCard("筛选条件", "", func() {
+		ui.Text(poolFilterSummaryFromJSON(d.FiltersJSON)).Style(shellBodyText)
+	})
+}
+
+// poolDetailNote is the line under the conditions: where the members come
+// from and what the missing figures mean.
+func poolDetailNote(get func() PoolDetail) {
+	d := get()
+	if d.ID == "" {
+		return
+	}
+	noteCard("成分股按当前筛选条件从本地证券主数据实时计算；证券主数据同步更新后，名单会随之变化。" +
+		"行情、市值与换手率缺失时以「—」显示，不记为 0。默认按流通市值从高到低排列。")
+}
+
+// poolMemberRows are the rows of the member table in the detail view.
+func poolMemberRows(members []PoolMember) []PageRow {
+	out := make([]PageRow, 0, len(members))
+	for _, m := range members {
+		price, change, turnover := "—", "—", "—"
+		hasQuote := m.Price > 0 || m.ChangePct != 0
+		if m.Price > 0 {
+			price = fmt.Sprintf("%.2f", m.Price)
+		}
+		if hasQuote {
+			change = formatChange(m.ChangePct, true)
+		}
+		if m.TurnoverRate > 0 {
+			turnover = fmt.Sprintf("%.2f%%", m.TurnoverRate)
+		}
+		name := m.Name
+		if strings.TrimSpace(name) == "" {
+			name = m.Code
+		}
+		if m.ST {
+			name += "（ST）"
+		}
+		out = append(out, pageRow(map[string]string{
+			"code":     m.Code,
+			"name":     name,
+			"exchange": universeExchangeName(m.Exchange),
+			"price":    price,
+			"change":   change,
+			"cap":      formatCap(m.MarketCap),
+			"turnover": turnover,
+		}))
+	}
+	return out
 }

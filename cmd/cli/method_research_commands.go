@@ -103,7 +103,7 @@ func firstNonEmptyResearch(values ...string) string {
 }
 
 func init() {
-	methodResearchCmd.Flags().StringVar(&methodResearchName, "name", "", "方法名称，例如：杨永兴隔夜套利法")
+	methodResearchCmd.Flags().StringVar(&methodResearchName, "name", "", "方法名称，例如：隔夜套利法")
 	methodResearchCmd.Flags().StringVar(&methodResearchURL, "url", "", "方法资料 URL（AI 会交叉核验）")
 	methodResearchCmd.Flags().StringVar(&methodResearchText, "text", "", "方法自然语言描述（AI 会查找来源）")
 	methodResearchCmd.Flags().StringVar(&methodResearchCode, "code", "", "可选真实股票代码；存在时自动创建验证交接")

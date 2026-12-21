@@ -80,6 +80,15 @@ type stockTabSources struct {
 	// whether the tab shows the chart or the table.
 	indicatorSub  *ui.Signal[int]
 	indicatorView *ui.Signal[int]
+	// companyScroll keeps where every F10 column was left: each column
+	// scrolls on its own, so one column does not move the other.
+	companyScroll companyScrollStates
+	// companyBeauty keeps the AI beautification of every F10 column: one
+	// column does not disturb another.
+	companyBeauty companyBeautyStates
+	// companyView keeps which face every F10 column is showing: the column
+	// itself or its beautified face, each column a face of its own.
+	companyView companyViewModes
 }
 
 func newStockTabSources(code string) *stockTabSources {
@@ -147,6 +156,7 @@ func (s *stockTabSources) companyKey() string {
 // they never create their own fetch, so switching tabs reuses the answer.
 type stockTabData struct {
 	extra      StockExtraService
+	beautifier F10BeautifyService
 	offline    bool
 	sources    *stockTabSources
 	detail     *ui.Async[StockDetail]
@@ -162,9 +172,9 @@ type stockTabData struct {
 	companyCatalog companyCatalogCache
 }
 
-func newStockTabData(extra StockExtraService, sources *stockTabSources, detail *ui.Async[StockDetail], bars *ui.Async[KlineSeries]) *stockTabData {
+func newStockTabData(extra StockExtraService, beautifier F10BeautifyService, sources *stockTabSources, detail *ui.Async[StockDetail], bars *ui.Async[KlineSeries]) *stockTabData {
 	d := &stockTabData{
-		extra: extra, offline: stockIsOffline(extra), sources: sources,
+		extra: extra, beautifier: beautifier, offline: stockIsOffline(extra), sources: sources,
 		detail: detail, bars: bars,
 	}
 	d.finance = ui.NewAsync(func() string { return sources.gate(tabFinance) },
@@ -245,37 +255,15 @@ func newStockTabData(extra StockExtraService, sources *stockTabSources, detail *
 	return d
 }
 
-// refresh reloads only the source of the tab that is showing. The overview
-// owns the detail, the chart and the one shared finance read.
-func (d *stockTabData) refresh(i int) {
-	switch i {
-	case tabOverview:
-		ui.Refresh(d.detail)
-		ui.Refresh(d.bars)
-		ui.Refresh(d.finance)
-	case tabFinance:
-		ui.Refresh(d.finance)
-	case tabXdxr:
-		ui.Refresh(d.xdxr)
-	case tabCompany:
-		d.companyCatalog.clear()
-		ui.Refresh(d.company)
-	case tabNews:
-		ui.Refresh(d.news)
-	case tabIndicators:
-		ui.Refresh(d.indicators)
-	case tabAuction:
-		ui.Refresh(d.auction)
-	case tabBlocks:
-		ui.Refresh(d.blocks)
-	}
-}
-
-// stockDetailTabs renders the tabs of the detail page over the page-scoped
-// data. The gate is armed when a tab first becomes current.
+// stockDetailTabs renders the basic information of the stock and the tabs
+// of the detail page over the page-scoped data. The gate is armed when a
+// tab first becomes current.
 func stockDetailTabs(data *stockTabData, actions stockHeaderActions) {
+	// The basic information stands above the tabs: it is what the reader
+	// keeps in view while the tab below changes.
+	stockBasicInfo(data, actions)
 	if data.extra == nil {
-		stockOverviewPanel(data, actions)
+		stockOverviewPanel(data)
 		return
 	}
 	ui.Watch(func() int { return data.sources.tab.Get() }, func(i, _ int) {
@@ -285,11 +273,9 @@ func stockDetailTabs(data *stockTabData, actions stockHeaderActions) {
 		style.Width(style.Fill), style.Align(style.Center), style.Gap(8),
 	)).Children(func() {
 		ui.Tabs(data.sources.tab, stockTabLabels...)
-		ui.Spacer()
-		ui.Button("刷新").OnClick(func() { data.refresh(data.sources.tab.Peek()) })
 	})
 	ui.TabPanels(data.sources.tab,
-		func() { stockOverviewPanel(data, actions) },
+		func() { stockOverviewPanel(data) },
 		func() { stockFinancePanel(data) },
 		func() { stockXdxrPanel(data) },
 		func() { stockCompanyPanel(data) },
@@ -351,16 +337,22 @@ func stockNeedsDataNote(d StockDetail) bool {
 	}
 }
 
-// stockOverviewPanel keeps the quote, the six cells and the small chart.
-func stockOverviewPanel(data *stockTabData, actions stockHeaderActions) {
+// stockOverviewPanel keeps the small chart, the finance summary and the
+// note about the data. The quote itself stands above the tabs, in the basic
+// information of the stock. What is left of the panel scrolls, so the
+// summary stays reachable in a window too short for all of it.
+func stockOverviewPanel(data *stockTabData) {
 	tabColumn(func() {
-		stockQuoteHeader(data.detail, data.sources.code, actions)
-		stockSubDataError(data.detail)
-		stockQuoteGrid(data.detail)
-		stockDailyChart(data.detail, data.bars)
-		stockFinanceSummary(data)
-		ui.Show(func() bool { return stockNeedsDataNote(data.detail.Get()) }, func() {
-			ui.Text(func() string { return "数据说明：" + data.detail.Get().Reason }).Style(shellMutedText)
+		ui.ScrollView().Style(style.Of(
+			style.Width(style.Fill), style.Grow(1), style.MinHeight(0),
+		)).Children(func() {
+			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(12))).Children(func() {
+				stockDailyChart(data.detail, data.bars)
+				stockFinanceSummary(data)
+				ui.Show(func() bool { return stockNeedsDataNote(data.detail.Get()) }, func() {
+					ui.Text(func() string { return "数据说明：" + data.detail.Get().Reason }).Style(shellMutedText)
+				})
+			})
 		})
 	})
 }

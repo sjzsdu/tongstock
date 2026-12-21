@@ -206,6 +206,56 @@ func TestTheChartKeepsRoomForTheLabelsBetweenItsPlots(t *testing.T) {
 	}
 }
 
+// The ticks of the volume axis are in 万手: a busy day trades millions of
+// hands, and the labels of the axis would take seven digits each.
+func TestTheVolumeAxisNamesItsTicksInTenThousands(t *testing.T) {
+	bars := chartBars(120)
+	for i := range bars.Points {
+		bars.Points[i].Volume = 1_800_000 + float64(i)*1000
+	}
+	tt := newChartPage(t, &chartStock{series: bars}, "600519")
+
+	named := false
+	for _, text := range tt.Texts() {
+		// The axis label carries no blank; the summary row says its unit
+		// with one, as 「成交量 180.00 万手」.
+		if strings.HasSuffix(text, "万手") && !strings.Contains(text, " ") {
+			named = true
+		}
+		if strings.Contains(text, "1800000") || strings.Contains(text, "1900000") {
+			t.Errorf("成交量轴还在写手数全文：%q", text)
+		}
+	}
+	if !named {
+		t.Errorf("成交量轴没有用万手；texts %q", tt.Texts())
+	}
+}
+
+// The block of the crosshair says the move of the bar it is on: the sign
+// and the percent of the change from the bar before it, not the verb of a
+// number format that has none.
+func TestTheCrosshairSaysTheMoveOfItsBar(t *testing.T) {
+	bars := chartBars(120)
+	for i := range bars.Points {
+		bars.Points[i].Close = 100 + float64(i)
+	}
+	tt := newChartPage(t, &chartStock{series: bars}, "600519")
+
+	if err := tt.Focus("K线图"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyRight)
+	settle(tt)
+
+	// The newest bar closes at 219 after 218: a move of 0.46%.
+	if !tt.HasText("涨跌幅 +0.46%") {
+		t.Errorf("十字光标没有说出这一根的涨跌幅；texts %q", tt.Texts())
+	}
+	if tt.HasText("%+%") {
+		t.Errorf("涨跌幅写成了格式本身；texts %q", tt.Texts())
+	}
+}
+
 // The candles and the sub chart under them stand in the same columns: the
 // right axis of each keeps the same width, so that a bar is right above
 // its volume rather than shifted by the wider labels of the one below.

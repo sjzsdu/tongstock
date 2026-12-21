@@ -1162,6 +1162,34 @@ CREATE TRIGGER IF NOT EXISTS trg_forward_observation_evaluation_immutable BEFORE
 -- 主因。索引只含 (ktype,date)，构建后该查询退化为索引扫描。
 CREATE INDEX IF NOT EXISTS idx_kline_ktype_date ON kline(ktype, date);
 `},
+	{version: 31, name: "watchlist_groups", sql: `
+-- 自选股的分组独立存在：没有股票的分组也能先建好再分股票，重命名与删除
+-- 分组是改这张表，而不是碰自选股的行。历史行里的分组一并登记，default
+-- 恒在（空分组的兜底）。
+CREATE TABLE IF NOT EXISTS watchlist_group (
+	name TEXT PRIMARY KEY,
+	created_at INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO watchlist_group (name, created_at)
+	SELECT DISTINCT "group", CAST(strftime('%s','now') AS INTEGER)
+	FROM watchlist WHERE "group" <> '';
+INSERT OR IGNORE INTO watchlist_group (name, created_at)
+	VALUES ('default', CAST(strftime('%s','now') AS INTEGER));
+`},
+	{version: 32, name: "f10_beautify", sql: `
+-- AI 美化后的 F10 栏目留在这里：它花了一次模型调用，读者重启之后还应当
+-- 看得见。方案连同它依据的原文指纹一起存下——原文变了，指纹就不同，旧的
+-- 方案因此能被认出来已经过期，而不是被当成还管用的结果。
+CREATE TABLE IF NOT EXISTS f10_beautify (
+	code TEXT NOT NULL,
+	block TEXT NOT NULL,
+	source_hash TEXT NOT NULL DEFAULT '',
+	plan TEXT NOT NULL,
+	model TEXT NOT NULL DEFAULT '',
+	created_at INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (code, block)
+);
+`},
 }
 
 // Migrate upgrades the SQLite database transactionally. Store constructors

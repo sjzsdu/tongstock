@@ -44,16 +44,22 @@ func (r *Resolver) Resolve(ctx context.Context, poolID string) ([]string, error)
 	if err != nil {
 		return nil, fmt.Errorf("load stock info: %w", err)
 	}
-	if len(pool.Filters) == 0 {
-		return codesOf(infos), nil
+	return codesOf(FilterInfos(infos, pool.Filters)), nil
+}
+
+// FilterInfos returns the stocks that match every filter, in the order of
+// infos. An empty filter list matches every stock.
+func FilterInfos(infos []stockinfo.StockInfo, filters []stockpool.StockPoolFilter) []stockinfo.StockInfo {
+	if len(filters) == 0 {
+		return append([]stockinfo.StockInfo(nil), infos...)
 	}
-	var matched []stockinfo.StockInfo
+	matched := make([]stockinfo.StockInfo, 0, len(infos))
 	for _, info := range infos {
-		if matchAll(info, pool.Filters) {
+		if matchAll(info, filters) {
 			matched = append(matched, info)
 		}
 	}
-	return codesOf(matched), nil
+	return matched
 }
 
 func codesOf(infos []stockinfo.StockInfo) []string {

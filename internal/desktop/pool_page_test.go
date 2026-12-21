@@ -17,6 +17,7 @@ type fakePoolWrite struct {
 	mu        sync.Mutex
 	page      PageData
 	pageCalls int
+	detils    map[string]PoolDetail
 	saves     []PoolInput
 	deletes   []string
 
@@ -29,6 +30,13 @@ func (f *fakePoolWrite) Page(context.Context, string) (PageData, error) {
 	defer f.mu.Unlock()
 	f.pageCalls++
 	return f.page, nil
+}
+
+func (f *fakePoolWrite) PoolDetail(id string) (PoolDetail, error) {
+	if d, ok := f.detils[id]; ok {
+		return d, nil
+	}
+	return poolSampleDetail(), nil
 }
 
 func (f *fakePoolWrite) SavePool(in PoolInput) (stockpool.StockPool, error) {
@@ -92,6 +100,21 @@ func poolSamplePage() PageData {
 	}
 }
 
+// poolSampleDetail is the detail view of the sample pool: two stocks of the
+// local master match its condition.
+func poolSampleDetail() PoolDetail {
+	return PoolDetail{
+		ID: "pool-1", Name: "核心持仓", Description: "蓝筹",
+		UpdatedAt:   time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC),
+		FiltersJSON: `[{"field":"marketCap","operator":"gt","value":100}]`,
+		Count:       2, LiuCap: 1800, Up: 1, Down: 1, AvgChange: 0.5,
+		Members: []PoolMember{
+			{Code: "600519", Name: "贵州茅台", Exchange: "sh", Price: 1500, ChangePct: 1.5, TurnoverRate: 0.85, MarketCap: 1500},
+			{Code: "000001", Name: "平安银行", Exchange: "sz", Price: 11.2, ChangePct: -0.5, TurnoverRate: 1.2, MarketCap: 300},
+		},
+	}
+}
+
 // openPoolForm opens the dialog a new pool is made in.
 func openPoolForm(t *testing.T, tt *ui.Tester) {
 	t.Helper()
@@ -125,7 +148,7 @@ func clickLabeled(t *testing.T, tt *ui.Tester, label string) {
 // when it lands and the list is refreshed.
 func TestThePoolPageSavesInTheBackgroundWithASnapshotOfTheForm(t *testing.T) {
 	svc := &fakePoolWrite{page: poolSamplePage(), started: make(chan PoolInput, 1), release: make(chan struct{})}
-	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
+	tt := ui.NewTester(func() { PoolPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
 	openPoolForm(t, tt)
@@ -180,7 +203,7 @@ func TestThePoolPageSavesInTheBackgroundWithASnapshotOfTheForm(t *testing.T) {
 // the filter JSON the pool stores.
 func TestThePoolPageBuildsConditionsFromTheEditor(t *testing.T) {
 	svc := &fakePoolWrite{page: poolSamplePage()}
-	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
+	tt := ui.NewTester(func() { PoolPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
 	openPoolForm(t, tt)
@@ -218,14 +241,15 @@ func TestThePoolPageBuildsConditionsFromTheEditor(t *testing.T) {
 }
 
 // TestThePoolPageEditsThePoolOfTheChosenRow opens a pool by a click on its
-// row: the dialog shows the pool with its conditions loaded, and a save
-// writes the same ID back.
+// row, then 编辑股票池: the dialog shows the pool with its conditions loaded,
+// and a save writes the same ID back.
 func TestThePoolPageEditsThePoolOfTheChosenRow(t *testing.T) {
 	svc := &fakePoolWrite{page: poolSamplePage()}
-	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
+	tt := ui.NewTester(func() { PoolPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
 	clickLabeled(t, tt, "核心持仓")
+	clickLabeled(t, tt, "编辑股票池")
 	if !tt.HasText("正在编辑股票池 pool-1") {
 		t.Fatalf("the dialog does not say which pool it edits; texts %q", tt.Texts())
 	}
@@ -252,7 +276,7 @@ func TestThePoolPageEditsThePoolOfTheChosenRow(t *testing.T) {
 // lower and an upper bound and saves them as one range.
 func TestThePoolPageEditsARangeCondition(t *testing.T) {
 	svc := &fakePoolWrite{page: poolSamplePage()}
-	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
+	tt := ui.NewTester(func() { PoolPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
 	openPoolForm(t, tt)
@@ -280,7 +304,7 @@ func TestThePoolPageEditsARangeCondition(t *testing.T) {
 // value is refused before anything is written, with the row it means.
 func TestThePoolPageSaysWhatAConditionNeeds(t *testing.T) {
 	svc := &fakePoolWrite{page: poolSamplePage()}
-	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
+	tt := ui.NewTester(func() { PoolPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
 	openPoolForm(t, tt)
@@ -300,7 +324,7 @@ func TestThePoolPageSaysWhatAConditionNeeds(t *testing.T) {
 // nothing, and the confirmation names the pool it will delete.
 func TestThePoolPageAsksBeforeItDeletes(t *testing.T) {
 	svc := &fakePoolWrite{page: poolSamplePage()}
-	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
+	tt := ui.NewTester(func() { PoolPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
 	clickLabeled(t, tt, "核心持仓")
@@ -324,7 +348,7 @@ func TestThePoolPageAsksBeforeItDeletes(t *testing.T) {
 // confirmation named, closes the dialog and refreshes the list.
 func TestThePoolPageDeletesAfterTheConfirmation(t *testing.T) {
 	svc := &fakePoolWrite{page: poolSamplePage()}
-	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
+	tt := ui.NewTester(func() { PoolPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
 	clickLabeled(t, tt, "核心持仓")
@@ -347,11 +371,48 @@ func TestThePoolPageDeletesAfterTheConfirmation(t *testing.T) {
 	}
 }
 
+// TestThePoolPageShowsTheDetailAndOpensTheStockOfAMember clicks a pool row to
+// open its detail: the conditions are read back in Chinese, the members carry
+// their quotes, back returns to the list and a member opens its stock page.
+func TestThePoolPageShowsTheDetailAndOpensTheStockOfAMember(t *testing.T) {
+	svc := &fakePoolWrite{page: poolSamplePage()}
+	var routes []string
+	tt := ui.NewTester(func() {
+		PoolPage(svc, func(path string) { routes = append(routes, path) })("")
+	}, 1280, 800)
+	settle(tt)
+
+	clickLabeled(t, tt, "核心持仓")
+	for _, want := range []string{
+		"条件：流通市值 > 100 亿元", "成分股 2 只",
+		"600519", "贵州茅台", "1500.00", "+1.50%", "0.85%",
+		"000001", "平安银行", "-0.50%", "更新时间", "2026-12-20",
+		"返回股票池", "编辑股票池", "删除股票池",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("the detail does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("新建股票池") {
+		t.Fatalf("the list stays visible in the detail; texts %q", tt.Texts())
+	}
+
+	clickLabeled(t, tt, "贵州茅台")
+	if len(routes) != 1 || routes[0] != "/stock/600519" {
+		t.Fatalf("a member went to %v, want /stock/600519", routes)
+	}
+
+	clickLabeled(t, tt, "返回股票池")
+	if !tt.HasText("新建股票池") || tt.HasText("返回股票池") {
+		t.Fatalf("返回股票池 does not return to the list; texts %q", tt.Texts())
+	}
+}
+
 // TestThePoolPageHidesDeleteOnANewPool checks that a pool that is not saved
 // yet cannot be deleted: the dialog offers no delete button.
 func TestThePoolPageHidesDeleteOnANewPool(t *testing.T) {
 	svc := &fakePoolWrite{page: poolSamplePage()}
-	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
+	tt := ui.NewTester(func() { PoolPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
 	openPoolForm(t, tt)
@@ -368,7 +429,7 @@ func TestThePoolPageScrollsAtNarrowHeight(t *testing.T) {
 		page.Rows = append(page.Rows, page.Rows[0])
 	}
 	svc := &fakePoolWrite{page: page}
-	tt := ui.NewTester(func() { PoolPage(svc)("") }, 960, 640)
+	tt := ui.NewTester(func() { PoolPage(svc, nil)("") }, 960, 640)
 	settle(tt)
 
 	headerBefore, ok := tt.Find("股票池")

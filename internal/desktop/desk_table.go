@@ -37,6 +37,10 @@ func narrowHiddenColumn(pageID string) string {
 // rows drill down to the stock of the member, as the rows of a list page do.
 const PageBlocksMembers = "blocks-members"
 
+// PagePoolMembers is the read model id of the member table of one stock
+// pool in its detail view: its rows drill down to the stock of the member.
+const PagePoolMembers = "pool-members"
+
 // PageBlockList is the read model id of the block list page itself. It is
 // separate from PageBlocks (the stock pool) so the two tables' column
 // preferences do not share one id.
@@ -50,7 +54,7 @@ func drillCellKey(pageID string) string {
 	switch pageID {
 	case PageMethods:
 		return "id"
-	case PageSelection, PageWatchlist, PageUniverse, PageTopics, PageBlocksMembers:
+	case PageSelection, PageWatchlist, PageUniverse, PageTopics, PageBlocksMembers, PagePoolMembers:
 		return "code"
 	default:
 		return ""
@@ -117,6 +121,7 @@ var listColumnSpecs = map[string]listColumnSpec{
 	"amount":      {width: 136},
 	"cap":         {width: 136},
 	"exchange":    {width: 88},
+	"turnover":    {width: 88},
 	"mentions":    {width: 80},
 	"hot":         {width: 80},
 	"coverage":    {width: 96},
@@ -188,6 +193,7 @@ var columnSortKinds = map[string]SortKind{
 	"cost":      SortNumber,
 	"pnl":       SortNumber,
 	"pct":       SortNumber,
+	"turnover":  SortNumber,
 	"mentions":  SortNumber,
 	"hot":       SortNumber,
 	"coverage":  SortNumber,

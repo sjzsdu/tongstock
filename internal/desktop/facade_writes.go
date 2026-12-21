@@ -48,9 +48,36 @@ func (f *Facade) nameOf(code string) string {
 	return strings.TrimSpace(info.Name)
 }
 
-// AddWatchlist adds or updates one stock of the watchlist.
+// resolveWatchlistCode accepts what the add form takes: a stock code in
+// any of the forms it is written in, or the 简称 of a stock, which the
+// local securities master resolves to the code it belongs to. A name that
+// several stocks carry resolves to the one whose name it is exactly.
+func (f *Facade) resolveWatchlistCode(raw string) (string, error) {
+	if code, err := normalizeStockCode(raw); err == nil {
+		return code, nil
+	}
+	query := strings.TrimSpace(raw)
+	if query == "" {
+		return "", fmt.Errorf("代码为空")
+	}
+	if f.stockinfo != nil {
+		if hits, err := f.SearchStocks(context.Background(), query); err == nil && len(hits) > 0 {
+			for _, hit := range hits {
+				if strings.EqualFold(hit.Name, query) {
+					return hit.Code, nil
+				}
+			}
+			return hits[0].Code, nil
+		}
+	}
+	return "", fmt.Errorf("未找到 %q：既不是股票代码（支持 600519 / sh600519 / 600519.SH），本地证券主数据中也没有这个简称", raw)
+}
+
+// AddWatchlist adds or updates one stock of the watchlist. The first
+// argument is a code or the 简称 of a stock; the name is read from the
+// securities master when the caller leaves it out.
 func (f *Facade) AddWatchlist(code, name, group, note string) (watchlist.WatchlistStock, error) {
-	normalized, err := normalizeStockCode(code)
+	normalized, err := f.resolveWatchlistCode(code)
 	if err != nil {
 		return watchlist.WatchlistStock{}, err
 	}
@@ -122,6 +149,68 @@ func (f *Facade) UpdateWatchlistGroup(code, group string) error {
 		return fmt.Errorf("更新分组失败: %w", err)
 	}
 	return nil
+}
+
+// WatchlistGroups lists the groups of the watchlist: the ones registered
+// on their own, plus the ones the rows still carry, with default first.
+func (f *Facade) WatchlistGroups(context.Context) ([]string, error) {
+	groups, err := f.watchlist.Groups()
+	if err != nil {
+		return nil, fmt.Errorf("读取自选股分组失败: %w", err)
+	}
+	return groups, nil
+}
+
+// AddWatchlistGroup creates a group, so a group exists before any stock
+// is put in it.
+func (f *Facade) AddWatchlistGroup(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("分组名称不能为空")
+	}
+	if err := f.withWriteLock(context.Background(), func() error {
+		return f.watchlist.AddGroup(name)
+	}); err != nil {
+		return fmt.Errorf("新建分组失败: %w", err)
+	}
+	return nil
+}
+
+// RenameWatchlistGroup renames a group and the stocks in it. A name
+// another group already holds merges the two.
+func (f *Facade) RenameWatchlistGroup(oldName, newName string) error {
+	oldName, newName = strings.TrimSpace(oldName), strings.TrimSpace(newName)
+	if oldName == "" || newName == "" {
+		return fmt.Errorf("分组名称不能为空")
+	}
+	if oldName == "default" {
+		return fmt.Errorf("default 是兜底分组，不能重命名")
+	}
+	if err := f.withWriteLock(context.Background(), func() error {
+		return f.watchlist.RenameGroup(oldName, newName)
+	}); err != nil {
+		return fmt.Errorf("重命名分组失败: %w", err)
+	}
+	return nil
+}
+
+// DeleteWatchlistGroup deletes a group: its stocks move to default rather
+// than going with it, and the count of them comes back so the page can
+// say what the delete did. default cannot be deleted.
+func (f *Facade) DeleteWatchlistGroup(name string) (int, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || name == "default" {
+		return 0, fmt.Errorf("default 是兜底分组，不能删除")
+	}
+	var moved int64
+	if err := f.withWriteLock(context.Background(), func() error {
+		var err error
+		moved, err = f.watchlist.DeleteGroup(name)
+		return err
+	}); err != nil {
+		return 0, fmt.Errorf("删除分组失败: %w", err)
+	}
+	return int(moved), nil
 }
 
 // PoolInput is what the pool page submits. Filters is the JSON array of

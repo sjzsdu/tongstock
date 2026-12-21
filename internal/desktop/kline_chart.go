@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -381,7 +382,11 @@ func klineSubChart(read func() KlineSeries, zoom func() *chartZoom, cross *chart
 			if side == chart.Bottom {
 				return chartTimeTicks(s.Points[start:end], s.Period)
 			}
-			return subScale(s, chartSubKind(), &scale, start, end).Ticks(chartTickCount)
+			ticks := subScale(s, chartSubKind(), &scale, start, end).Ticks(chartTickCount)
+			if chartSubKind() == chartSubVolume {
+				ticks = chartVolumeTicks(ticks)
+			}
+			return ticks
 		},
 	}, func(area ui.Element) {
 		area.Style(style.Height(chartSubHeight)).Label("副图").Focusable()
@@ -621,7 +626,10 @@ func chartInfoLines(s KlineSeries, cross *chartCrosshair) []string {
 	change := "—"
 	if index > 0 && s.Points[index-1].Close != 0 {
 		move := (p.Close - s.Points[index-1].Close) / s.Points[index-1].Close * 100
-		change = strconv.FormatFloat(move, '+', 2, 64) + "%"
+		// The move carries its sign and a percent: strconv has no verb for
+		// a signed number, so the line is written by sprintf as the
+		// summary row writes it.
+		change = fmt.Sprintf("%+.2f%%", move)
 	}
 	lines := []string{
 		"时间 " + p.Time,
@@ -859,6 +867,32 @@ func klineScale(s KlineSeries, buf *[]float64, start, end int) chart.Linear {
 	}
 	*buf = v
 	return linearOf(v)
+}
+
+// chartVolumeTicks names the ticks of the volume axis in 万手: in hands a
+// busy day writes seven digits on each label, which is wide on the axis
+// and hard to read beside the chart; in 万手 the same tick takes a few
+// characters.
+func chartVolumeTicks(ticks []chart.Tick) []chart.Tick {
+	named := make([]chart.Tick, 0, len(ticks))
+	for _, tick := range ticks {
+		tick.Label = chartVolumeLabel(tick.Value)
+		named = append(named, tick)
+	}
+	return named
+}
+
+// chartVolumeLabel writes a number of hands in 万手, in 亿手 for a day
+// that trades that much, and in hands below a 万手: 2000000 hands are
+// 200万手.
+func chartVolumeLabel(hands float64) string {
+	switch {
+	case hands >= 1e8:
+		return strconv.FormatFloat(hands/1e8, 'f', 1, 64) + "亿手"
+	case hands >= 1e4:
+		return strconv.FormatFloat(hands/1e4, 'f', 0, 64) + "万手"
+	}
+	return strconv.FormatFloat(hands, 'f', 0, 64)
 }
 
 // subScale is the scale of the sub chart under the candles: the volume,

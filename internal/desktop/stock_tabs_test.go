@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
@@ -16,9 +17,12 @@ import (
 // is counted, so a switch back to an opened tab must not ask again.
 type countingStockExtra struct {
 	*quoteCountingStock
-	mu       sync.Mutex
-	counts   map[string]int
-	errs     map[string]error
+	mu     sync.Mutex
+	counts map[string]int
+	errs   map[string]error
+	// saved keeps the beautifications which were made, the way the store
+	// keeps them on the disk.
+	saved    map[string]F10BeautifySaved
 	offline  bool
 	finance  FinanceView
 	xdxr     []XdxrRow
@@ -178,6 +182,40 @@ func (f *countingStockExtra) BlocksOfStock(string) ([]BlockMemberRow, error) {
 	return f.blocks, nil
 }
 
+// F10Beautify answers the beautification of a column with the plan the
+// test wants, so that the panel can be checked without a model. The plan is
+// kept, the way the facade keeps it on the disk.
+func (f *countingStockExtra) F10Beautify(_ context.Context, code, block string, content CompanyContentView) (F10BeautifyResult, error) {
+	f.inc("beautify")
+	if err := f.readErr("beautify"); err != nil {
+		return F10BeautifyResult{}, err
+	}
+	result := F10BeautifyResult{
+		View: F10BeautifyView{
+			Block:   block,
+			Summary: "这是 AI 写的摘要",
+			Metrics: []F10BeautifyMetric{{Label: "每股收益", Value: "1.3514"}},
+		},
+		SourceHash: f10SourceHash(content.Text),
+		Model:      "fake",
+	}
+	f.mu.Lock()
+	if f.saved == nil {
+		f.saved = map[string]F10BeautifySaved{}
+	}
+	f.saved[code+"/"+block] = F10BeautifySaved{Result: result, Saved: true, CreatedAt: time.Now()}
+	f.mu.Unlock()
+	return result, nil
+}
+
+// F10BeautifySaved reads back the plan which was kept for a column.
+func (f *countingStockExtra) F10BeautifySaved(code, block string) (F10BeautifySaved, error) {
+	f.inc("beautifySaved")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.saved[code+"/"+block], nil
+}
+
 func (f *countingStockExtra) AddWatchlist(code, name, group, note string) (watchlist.WatchlistStock, error) {
 	f.inc("watchlist")
 	return watchlist.WatchlistStock{Code: code, Name: name, Group: group, Note: note}, nil
@@ -307,6 +345,132 @@ func TestTheF10PanelStandsOnOneLineAndScrollsItsBody(t *testing.T) {
 	t.Error("the body cannot scroll to the last row of the block")
 }
 
+// TestTheF10BlockIsOneDocument is the promise of the body of a block: it is
+// one document that scrolls, not a table that scrolls inside a body that
+// scrolls as well. A long table therefore takes the height it needs, and
+// the reader scrolls the body to reach its last row.
+func TestTheF10BlockIsOneDocument(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	var block strings.Builder
+	block.WriteString("【1.最新财报】\n")
+	block.WriteString("┌──────────┬──────┬──────┐\n│财务指标   │2026-09-30│2025-12-31│\n├──────────┼──────┼──────┤\n")
+	for i := 0; i < 60; i++ {
+		block.WriteString(fmt.Sprintf("│指标%d      │ %8.2f│ %8.2f│\n", i, float64(i), float64(i)))
+	}
+	block.WriteString("└──────────┴──────┴──────┘\n")
+	stock.contents["公司概况"] = block.String()
+
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+	if err := tt.Click("F10 公司"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("公司概况"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	// The table is laid out whole: it does not scroll in a box of its own.
+	if _, ok := tt.Find("指标59"); !ok {
+		t.Fatalf("the table scrolls on its own; texts %q", tt.Texts())
+	}
+	var tableHeight, bodyHeight float64
+	for _, node := range tt.Access().Nodes {
+		switch node.Role {
+		case ui.RoleTable:
+			tableHeight = node.Bounds.H
+		case ui.RoleScroll:
+			if node.Bounds.X > 300 {
+				bodyHeight = node.Bounds.H
+			}
+		}
+	}
+	if tableHeight <= bodyHeight {
+		t.Errorf("the table is %v high in a body of %v: it has a scroll bar of its own", tableHeight, bodyHeight)
+	}
+
+	// The block is one document: scrolling the body takes the head of the
+	// table with its rows, instead of moving the rows alone.
+	head, _ := tt.Find("财务指标")
+	row, _ := tt.Find("指标0")
+	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 300)
+	settle(tt)
+	headAfter, _ := tt.Find("财务指标")
+	rowAfter, _ := tt.Find("指标0")
+	if headAfter.Y >= head.Y || rowAfter.Y >= row.Y {
+		t.Errorf("the block did not scroll as one: the head at %v -> %v, the row at %v -> %v",
+			head.Y, headAfter.Y, row.Y, rowAfter.Y)
+	}
+}
+
+// longCompanyBlock is a block of figures long enough to scroll. Its table
+// has three columns, so it is shown as a table and not as a listing.
+func longCompanyBlock(title string) string {
+	var block strings.Builder
+	block.WriteString("【1." + title + "】\n")
+	block.WriteString("┌──────────┬──────┬──────┐\n│财务指标   │2026-09-30│2025-12-31│\n├──────────┼──────┼──────┤\n")
+	for i := 0; i < 60; i++ {
+		block.WriteString(fmt.Sprintf("│指标%d      │ %8.2f│ %8.2f│\n", i, float64(i), float64(i)))
+	}
+	block.WriteString("└──────────┴──────┴──────┘\n")
+	return block.String()
+}
+
+// TestEveryF10ColumnScrollsOnItsOwn is the promise of the body of a block:
+// every column of the catalogue scrolls on its own, so one column does not
+// move the other, and a column comes back to the place it was left in.
+func TestEveryF10ColumnScrollsOnItsOwn(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	stock.contents["公司概况"] = longCompanyBlock("公司概况")
+	stock.contents["股东研究"] = longCompanyBlock("股东研究")
+
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+	if err := tt.Click("F10 公司"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("公司概况"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	top, ok := tt.Find("指标0")
+	if !ok {
+		t.Fatalf("the block is not shown; texts %q", tt.Texts())
+	}
+	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 300)
+	settle(tt)
+	scrolled, _ := tt.Find("指标0")
+	if scrolled.Y >= top.Y {
+		t.Fatalf("the block did not scroll: %v -> %v", top.Y, scrolled.Y)
+	}
+
+	// Another column opens at its own top, not where the last one was left.
+	if err := tt.Click("股东研究"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	other, ok := tt.Find("指标0")
+	if !ok {
+		t.Fatalf("the other block is not shown; texts %q", tt.Texts())
+	}
+	if other.Y <= scrolled.Y {
+		t.Errorf("the other column kept the place of the last one: %v, want about %v", other.Y, top.Y)
+	}
+
+	// The first column comes back to the place it was left in.
+	if err := tt.Click("公司概况"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	back, _ := tt.Find("指标0")
+	if back.Y != scrolled.Y {
+		t.Errorf("the column came back at %v, want the %v it was left in", back.Y, scrolled.Y)
+	}
+}
+
 func TestStockDetailTabsDoNotRefetchWhenSwitching(t *testing.T) {
 	stock := newCountingStockExtra(false)
 	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
@@ -347,39 +511,209 @@ func TestStockDetailTabsDoNotRefetchWhenSwitching(t *testing.T) {
 	}
 }
 
-func TestRefreshOnlyRebuildsTheCurrentTab(t *testing.T) {
+// TestTheStockDetailPageHasNoRefreshButton: the page does not reload by
+// hand any more. The shell reloads the data of the page when the data
+// changes, so the tab strip keeps the tabs alone.
+func TestTheStockDetailPageHasNoRefreshButton(t *testing.T) {
 	stock := newCountingStockExtra(false)
 	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
 	settle(tt)
 
-	if err := tt.Click("财务"); err != nil {
-		t.Fatal(err)
+	if _, ok := tt.Find("刷新"); ok {
+		t.Fatalf("the page still has a 刷新 button; texts %q", tt.Texts())
 	}
+	if err := tt.Click("刷新"); err == nil {
+		t.Fatal("the page still answers a click on 刷新")
+	}
+}
+
+// TestTheBasicInfoStaysVisibleWhenTheTabChanges is the promise of the basic
+// information of the stock: it stands above the tabs, so the reader keeps it
+// in view whichever tab is open.
+func TestTheBasicInfoStaysVisibleWhenTheTabChanges(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
 	settle(tt)
-	if err := tt.Click("刷新"); err != nil {
-		t.Fatal(err)
+
+	basic := []string{
+		"贵州茅台", "1452.00", "+1.86%", "今开", "1436.00", "最高", "1458.80",
+		"最低", "1430.20", "昨收", "1425.50", "成交量", "数据日期", "2026-12-18",
 	}
-	settle(tt)
-	if got := stock.count("finance"); got != 2 {
-		t.Fatalf("finance read %d times after refresh, want 2", got)
+	price, ok := tt.Find("1452.00")
+	if !ok {
+		t.Fatalf("the page does not show the quote; texts %q", tt.Texts())
 	}
-	if got := stock.count("news"); got != 0 {
-		t.Fatalf("refreshing 财务 also read news %d times", got)
+	strip, ok := tt.Find("财务")
+	if !ok {
+		t.Fatalf("the page has no tab strip; texts %q", tt.Texts())
+	}
+	if price.Y >= strip.Y {
+		t.Errorf("the basic information is not above the tabs: the price at %v, the strip at %v", price.Y, strip.Y)
 	}
 
-	if err := tt.Click("资讯"); err != nil {
+	for _, tab := range []string{"财务", "除权除息", "F10 公司", "资讯", "技术指标", "集合竞价", "板块归属"} {
+		if err := tt.Click(tab); err != nil {
+			t.Fatalf("click %q: %v", tab, err)
+		}
+		settle(tt)
+		for _, want := range basic {
+			if !tt.HasText(want) {
+				t.Errorf("tab %q hides the basic information %q; texts %q", tab, want, tt.Texts())
+			}
+		}
+		cell, ok := tt.Find("今开")
+		if !ok || cell.Y > 800 {
+			t.Errorf("tab %q puts the basic information out of sight: %v", tab, cell)
+		}
+	}
+}
+
+// TestTheF10PanelOffersTheAIBeautification is the button of the panel: it
+// asks for a plan of the column and shows it. The column itself is one
+// click away, so that the reader can compare the two.
+func TestTheF10PanelOffersTheAIBeautification(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+	if err := tt.Click("F10 公司"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if err := tt.Click("刷新"); err != nil {
+	if err := tt.Click("公司概况"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if got := stock.count("news"); got != 2 {
-		t.Fatalf("news read %d times after refresh, want 2", got)
+
+	if err := tt.Click("AI美化"); err != nil {
+		t.Fatalf("the panel has no AI美化 button: %v", err)
 	}
-	if got := stock.count("finance"); got != 2 {
-		t.Fatalf("refreshing 资讯 also read finance %d times", got)
+	settleUntil(tt, func() bool { return stock.count("beautify") == 1 })
+	settle(tt)
+
+	for _, want := range []string{"AI 美化", "这是 AI 写的摘要", "每股收益", "1.3514"} {
+		if !tt.HasText(want) {
+			t.Errorf("the beautification does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("1.基本资料") {
+		t.Error("the column itself is shown beside the plan; the two are two faces of one column")
+	}
+	if err := tt.Click("源数据"); err != nil {
+		t.Fatalf("the panel has no 源数据 button: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("1.基本资料") {
+		t.Errorf("the column is not shown on the source face; texts %q", tt.Texts())
+	}
+	if tt.HasText("这是 AI 写的摘要") {
+		t.Error("the plan is shown on the source face")
+	}
+	if err := tt.Click("美化后"); err != nil {
+		t.Fatalf("the panel has no 美化后 button: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("这是 AI 写的摘要") {
+		t.Errorf("the plan is not shown on the beautified face; texts %q", tt.Texts())
+	}
+}
+
+// TestTheKeptBeautificationIsThereAfterARestart is what keeping the plan
+// means: the reader finds it again after the app is closed, and the model is
+// not asked a second time.
+func TestTheKeptBeautificationIsThereAfterARestart(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+	if err := tt.Click("F10 公司"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("公司概况"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("AI美化"); err != nil {
+		t.Fatalf("the panel has no AI美化 button: %v", err)
+	}
+	settleUntil(tt, func() bool { return stock.count("beautify") == 1 })
+	settle(tt)
+
+	// 重启：新的页面，同一个本地存储。
+	again := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(again)
+	if err := again.Click("F10 公司"); err != nil {
+		t.Fatal(err)
+	}
+	settle(again)
+	if err := again.Click("公司概况"); err != nil {
+		t.Fatal(err)
+	}
+	settle(again)
+
+	if stock.count("beautify") != 1 {
+		t.Errorf("the model was asked again for a plan which was kept: %d times", stock.count("beautify"))
+	}
+	if err := again.Click("美化后"); err != nil {
+		t.Fatalf("the panel has no 美化后 button: %v", err)
+	}
+	settle(again)
+	if !again.HasText("这是 AI 写的摘要") {
+		t.Errorf("the kept plan is not shown after the restart; texts %q", again.Texts())
+	}
+}
+
+// TestTheBeautificationIsOutOfDateWhenTheColumnChanged is what the reader
+// wants: the F10 column has changed since the plan was made, the plan says
+// so, and a new beautification makes it match the column again.
+func TestTheBeautificationIsOutOfDateWhenTheColumnChanged(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+	if err := tt.Click("F10 公司"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("公司概况"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("AI美化"); err != nil {
+		t.Fatalf("the panel has no AI美化 button: %v", err)
+	}
+	settleUntil(tt, func() bool { return stock.count("beautify") == 1 })
+	settle(tt)
+
+	// 原文变了：公司又发了一次财报。
+	stock.mu.Lock()
+	stock.contents["公司概况"] = "【1.基本资料】\n公司名称\t中远海能\n【2.最新财报】\n每股收益\t1.5000\n"
+	stock.mu.Unlock()
+
+	// 重启之后读到的是新的原文。
+	again := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(again)
+	if err := again.Click("F10 公司"); err != nil {
+		t.Fatal(err)
+	}
+	settle(again)
+	if err := again.Click("公司概况"); err != nil {
+		t.Fatal(err)
+	}
+	settle(again)
+	if err := again.Click("美化后"); err != nil {
+		t.Fatalf("the panel has no 美化后 button: %v", err)
+	}
+	settle(again)
+
+	if !again.HasText("F10 原文已经更新") {
+		t.Errorf("the plan is not marked as out of date; texts %q", again.Texts())
+	}
+	if err := again.Click("重新美化这一栏"); err != nil {
+		t.Fatalf("the panel has no button to beautify again: %v", err)
+	}
+	settleUntil(again, func() bool { return stock.count("beautify") == 2 })
+	settle(again)
+	if again.HasText("F10 原文已经更新") {
+		t.Errorf("the plan is still marked as out of date after it was made again; texts %q", again.Texts())
 	}
 }
 
@@ -513,5 +847,57 @@ func TestQuoteHeaderActions(t *testing.T) {
 	}
 	if got := tt.Clipboard(); got != "600519" {
 		t.Fatalf("clipboard = %q, want 600519", got)
+	}
+}
+
+// TestTheSourceKeepsItsPlaceWhenTheFacesAreSwitched is that switching
+// between the column and its beautified face does not lose the place the
+// reader left the column in.
+func TestTheSourceKeepsItsPlaceWhenTheFacesAreSwitched(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	stock.contents["公司概况"] = longCompanyBlock("公司概况")
+
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+	if err := tt.Click("F10 公司"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("公司概况"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	top, ok := tt.Find("指标0")
+	if !ok {
+		t.Fatalf("the block is not shown; texts %q", tt.Texts())
+	}
+	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 300)
+	settle(tt)
+	scrolled, ok := tt.Find("指标0")
+	if !ok {
+		t.Fatalf("the block is not shown after the scroll; texts %q", tt.Texts())
+	}
+	if scrolled.Y >= top.Y {
+		t.Fatalf("the block did not scroll: %v -> %v", top.Y, scrolled.Y)
+	}
+
+	// 美化过之后，两个面之间来回切。
+	if err := tt.Click("AI美化"); err != nil {
+		t.Fatalf("the panel has no AI美化 button: %v", err)
+	}
+	settleUntil(tt, func() bool { return stock.count("beautify") == 1 })
+	settle(tt)
+	if err := tt.Click("源数据"); err != nil {
+		t.Fatalf("the panel has no 源数据 button: %v", err)
+	}
+	settle(tt)
+
+	back, ok := tt.Find("指标0")
+	if !ok {
+		t.Fatalf("the block is not shown after the faces were switched; texts %q", tt.Texts())
+	}
+	if back.Y != scrolled.Y {
+		t.Errorf("the column lost the place it was left in: %v, want %v", back.Y, scrolled.Y)
 	}
 }

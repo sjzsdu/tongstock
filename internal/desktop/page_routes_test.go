@@ -91,7 +91,7 @@ func TestThePoolPageShowsItsFormAndItsTable(t *testing.T) {
 	svc := &fakeExtra{fakeDashboardService: &fakeDashboardService{
 		fakeShellService: &fakeShellService{stock: sampleStock(), pages: &fakePages{page: samplePage()}},
 	}}
-	tt := ui.NewTester(func() { PoolPage(svc)("") }, 1280, 800)
+	tt := ui.NewTester(func() { PoolPage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
 	for _, want := range []string{"股票池", "新建股票池"} {

@@ -319,9 +319,13 @@ type chartRecentCards struct {
 // chartRecentCardsOf reads the cards of the stocks viewed lately: the
 // quote of each when the service gives one, and the visit alone when it
 // does not. A stock whose quote fails still gets a card: the page says
-// what it knows, not what it could not read.
+// what it knows, not what it could not read. The quote does not always
+// carry the name of the stock — the read of a beat has it, the securities
+// master is the other place it is written —, so the name comes from
+// there whenever the quote leaves it out.
 func chartRecentCardsOf(ctx context.Context, svc ChartService, stocks []chartRecent) (chartRecentCards, error) {
 	quote, _ := svc.(stockQuoteService)
+	master, _ := svc.(stockMasterSearcher)
 	out := chartRecentCards{Cards: make([]chartRecentCard, 0, len(stocks))}
 	for _, stock := range stocks {
 		card := chartRecentCard{Code: stock.Code, At: stock.At}
@@ -333,9 +337,28 @@ func chartRecentCardsOf(ctx context.Context, svc ChartService, stocks []chartRec
 				card.Quoted = detail.Price > 0
 			}
 		}
+		if card.Name == "" && master != nil {
+			card.Name = chartStockName(ctx, master, stock.Code)
+		}
 		out.Cards = append(out.Cards, card)
 	}
 	return out, nil
+}
+
+// chartStockName is the name the securities master writes for a code: the
+// search answers by code with the few stocks it names, and the card takes
+// the one whose code is exactly the one it shows.
+func chartStockName(ctx context.Context, master stockMasterSearcher, code string) string {
+	matches, err := master.SearchStocks(ctx, code)
+	if err != nil {
+		return ""
+	}
+	for _, match := range matches {
+		if strings.EqualFold(strings.TrimSpace(match.Code), code) {
+			return strings.TrimSpace(match.Name)
+		}
+	}
+	return ""
 }
 
 // chartRecentRow is the row of the stocks viewed lately: a card each, with

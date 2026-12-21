@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -188,11 +189,13 @@ func TestTheChartPageOffersTheStocksViewedLately(t *testing.T) {
 	}
 }
 
-// quoteStock is the chart page's service with the quote read: the cards
-// of the stocks viewed lately show what it says of each.
+// quoteStock is the chart page's service with the quote read and the
+// securities master's search: the cards of the stocks viewed lately show
+// what they say of each.
 type quoteStock struct {
 	*fakeStock
 	details map[string]StockDetail
+	names   map[string]string
 }
 
 func (s *quoteStock) StockQuote(ctx context.Context, code string) (StockDetail, error) {
@@ -202,9 +205,18 @@ func (s *quoteStock) StockQuote(ctx context.Context, code string) (StockDetail, 
 	return StockDetail{}, errors.New("没有这只股票的行情")
 }
 
+func (s *quoteStock) SearchStocks(_ context.Context, query string) ([]StockSuggestion, error) {
+	query = strings.TrimSpace(query)
+	if name, ok := s.names[query]; ok {
+		return []StockSuggestion{{Code: query, Name: name}}, nil
+	}
+	return nil, nil
+}
+
 // TestTheChartPageShowsTheQuoteOfTheStocksViewedLately checks the cards:
-// the name of the stock, its price and its move, and the visit alone for
-// a stock the quote does not answer for.
+// the name of the stock from the securities master, its price and its
+// move from the quote, and the visit alone for a stock neither answers
+// for.
 func TestTheChartPageShowsTheQuoteOfTheStocksViewedLately(t *testing.T) {
 	useTempUIState(t)
 	saveUIState(UIState{Version: uiStateVersion, Visits: []RecentVisit{
@@ -214,9 +226,11 @@ func TestTheChartPageShowsTheQuoteOfTheStocksViewedLately(t *testing.T) {
 
 	stock := &quoteStock{
 		fakeStock: sampleStock(),
+		// The quote of a beat does not carry the name of the stock.
 		details: map[string]StockDetail{
-			"600519": {Code: "600519", Name: "贵州茅台", Price: 1452, ChangePct: 0.97},
+			"600519": {Code: "600519", Price: 1452, ChangePct: 0.97},
 		},
+		names: map[string]string{"600519": "贵州茅台"},
 	}
 	tt := ui.NewTester(chartView(ChartPage(stock, &fakeOpener{}, nil), ""), 1280, 800)
 	settle(tt)
@@ -227,7 +241,7 @@ func TestTheChartPageShowsTheQuoteOfTheStocksViewedLately(t *testing.T) {
 			t.Errorf("the card does not show %q; texts %q", want, tt.Texts())
 		}
 	}
-	// The stock the quote does not answer for keeps the visit as its card.
+	// The stock neither answers for keeps the visit as its card.
 	if !tt.HasText("12-19 09:32") || !tt.HasText("600036") {
 		t.Errorf("the card of the stock without a quote says nothing of the visit; texts %q", tt.Texts())
 	}
