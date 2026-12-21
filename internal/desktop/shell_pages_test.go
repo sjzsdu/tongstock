@@ -87,6 +87,7 @@ func (b searchableBackend) Status(context.Context) (shell.Status, error) {
 	return shell.Status{}, nil
 }
 func (b searchableBackend) Syncing() ui.Reader[bool] { return ui.NewSignal(false) }
+func (b searchableBackend) Refresh() error           { return nil }
 func (b searchableBackend) SearchStocks(context.Context, string) ([]shell.StockResult, error) {
 	return b.items, nil
 }

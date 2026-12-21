@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 
@@ -9,13 +10,25 @@ import (
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 )
 
+// The sizes of the F10 panel.
+const (
+	// companyLabelWidth is the width of the column of labels of a
+	// listing. The values of a listing run long — a business scope, a
+	// company profile — so they get the room that is left.
+	companyLabelWidth = 180
+	// companyTableHeight is the height a table of figures takes before
+	// it scrolls on its own: the tables of a block would take the whole
+	// panel otherwise.
+	companyTableHeight = 420
+)
+
 // CompanyView keeps the catalogue and the chosen body in one read model so
 // that a failed directory read does not hide a body that is already loaded,
 // and vice versa.
 type CompanyView struct {
 	Block        string
 	Categories   []CompanyCategory
-	Content      string
+	Content      CompanyContentView
 	CatalogError string
 	ContentError string
 }
@@ -121,9 +134,9 @@ func stockCompanyPanel(data *stockTabData) {
 						}
 						return block
 					}).Style(shellSectionTitle)
-					ui.Show(func() bool { return strings.TrimSpace(data.company.Get().Content) != "" }, func() {
+					ui.Show(func() bool { return strings.TrimSpace(data.company.Get().Content.Text) != "" }, func() {
 						ui.Button("复制全文").OnClick(func() {
-							ui.Current().Clipboard().SetText(data.company.Peek().Content)
+							ui.Current().Clipboard().SetText(data.company.Peek().Content.Text)
 						})
 					})
 				})
@@ -135,25 +148,192 @@ func stockCompanyPanel(data *stockTabData) {
 				})
 				ui.Show(func() bool {
 					v := data.company.Get()
-					return v.Block != "" && v.ContentError == "" && strings.TrimSpace(v.Content) == ""
+					return v.Block != "" && v.ContentError == "" && strings.TrimSpace(v.Content.Text) == ""
 				}, func() {
 					noteCard("这个栏目没有正文。")
 				})
 				ui.Show(func() bool {
 					v := data.company.Get()
-					return v.ContentError == "" && strings.TrimSpace(v.Content) != ""
+					return v.ContentError == "" && len(v.Content.Sections) > 0
 				}, func() {
-					ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1))).Children(func() {
-						ui.For(func() []string { return companyParagraphs(data.company.Get().Content) },
-							func(paragraph string) string { return paragraph },
-							func(paragraph string) {
-								ui.Text(paragraph).Style(shellBodyText)
-							})
-					})
+					companyBody(data)
 				})
 			})
 		})
 	})
+}
+
+// companyBody shows the sections of a block: a heading for each of them,
+// a table for the tables TDX draws, and the lines of prose between them.
+func companyBody(data *stockTabData) {
+	ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1))).Children(func() {
+		ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(14))).Children(func() {
+			ui.For(func() []companySectionRow {
+				return companySectionRows(data.company.Get().Content.Sections)
+			}, func(row companySectionRow) string { return row.key },
+				func(row companySectionRow) { companySectionView(row.section) })
+		})
+	})
+}
+
+// companySectionRow is one section of a block with the place it takes in
+// it: the sections of a block are shown one after the other, and the key
+// of the list is that place.
+type companySectionRow struct {
+	key     string
+	section CompanySection
+}
+
+func companySectionRows(sections []CompanySection) []companySectionRow {
+	out := make([]companySectionRow, 0, len(sections))
+	for i, section := range sections {
+		out = append(out, companySectionRow{key: fmt.Sprintf("%d", i), section: section})
+	}
+	return out
+}
+
+// companySectionView shows one section of a block.
+func companySectionView(section CompanySection) {
+	switch section.Kind {
+	case CompanySectionHeader:
+		ui.Text(section.Title).Style(shellSectionTitle)
+	case CompanySectionTable:
+		companyTableView(section)
+	case CompanySectionText:
+		companyTextView(section.Text)
+	}
+}
+
+// companyTextView shows a line of prose of a block. The markers TDX
+// writes for the reader are dropped: the page has its own way of saying
+// what a line is.
+func companyTextView(text string) {
+	text = companyProseText(text)
+	if text == "" {
+		return
+	}
+	ui.Text(text).Style(shellBodyText)
+}
+
+// companyProseText drops the markers TDX writes around prose: the star
+// of the table of contents of the block, and the brackets of the
+// sections it lists.
+func companyProseText(text string) string {
+	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(strings.TrimPrefix(text, "★"))
+	text = strings.ReplaceAll(text, "】【", " · ")
+	text = strings.ReplaceAll(text, "【", "")
+	text = strings.ReplaceAll(text, "】", "")
+	return strings.TrimSpace(text)
+}
+
+// companyCellText is the text of a cell of a table. TDX marks the head
+// of a table with a symbol, which the name of a column does not need.
+func companyCellText(text string) string {
+	text = strings.TrimSpace(text)
+	return strings.TrimSpace(strings.TrimPrefix(text, "●"))
+}
+
+// companyTableView shows a table of a block.
+//
+// A listing of labels and their values is shown as two columns of text, so
+// that a value that runs long wraps under its label. A grid of figures is
+// shown as a table of its own: the row that names the columns is its head,
+// and the columns keep their width so that the figures line up.
+func companyTableView(section CompanySection) {
+	if len(section.Rows) == 0 {
+		return
+	}
+	if section.Pairs {
+		companyPairsView(section.Rows)
+		return
+	}
+	companyGridView(section)
+}
+
+// companyPair is one label and its value, with the place it takes in the
+// listing: the labels of a listing are not always different.
+type companyPair struct {
+	key   string
+	label string
+	value string
+}
+
+// companyPairsView shows a listing of labels and their values.
+func companyPairsView(rows [][]string) {
+	pairs := make([]companyPair, 0, len(rows))
+	for i, row := range rows {
+		pair := companyPair{key: fmt.Sprintf("%d", i)}
+		if len(row) > 0 {
+			pair.label = companyProseText(row[0])
+		}
+		if len(row) > 1 {
+			pair.value = companyProseText(row[1])
+		}
+		pairs = append(pairs, pair)
+	}
+	ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(6))).Children(func() {
+		ui.For(func() []companyPair { return pairs },
+			func(pair companyPair) string { return pair.key },
+			func(pair companyPair) {
+				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12))).Children(func() {
+					ui.Text(pair.label).Style(style.Of(
+						style.Width(companyLabelWidth),
+						style.FontSize(shell.FontLabel),
+						style.TextColor(shell.TextMuted),
+					))
+					ui.Text(pair.value).Style(style.Of(
+						style.Width(style.Fill),
+						style.FontSize(shell.FontBody),
+						style.TextColor(shell.Text),
+					))
+				})
+			})
+	})
+}
+
+// companyGridRow is one row of a grid of figures, with the place it takes
+// in the grid.
+type companyGridRow struct {
+	key   string
+	cells []string
+}
+
+// companyGridView shows a grid of figures as a table.
+func companyGridView(section CompanySection) {
+	rows := make([]companyGridRow, 0, len(section.Rows))
+	width := len(section.Header)
+	for i, row := range section.Rows {
+		if len(row) > width {
+			width = len(row)
+		}
+		rows = append(rows, companyGridRow{key: fmt.Sprintf("%d", i), cells: row})
+	}
+	columns := make([]ui.TableColumn, 0, width)
+	for i := 0; i < width; i++ {
+		title := ""
+		if i < len(section.Header) {
+			title = companyCellText(section.Header[i])
+		}
+		columns = append(columns, ui.TableColumn{Title: title, ID: fmt.Sprintf("c%d", i)})
+	}
+	ui.Table(
+		func() []companyGridRow { return rows },
+		func(row companyGridRow) string { return row.key },
+		columns,
+		func(row companyGridRow, col int) {
+			if col >= len(row.cells) {
+				return
+			}
+			ui.Text(companyCellText(row.cells[col])).Style(style.Of(
+				style.FontSize(shell.FontBody),
+				style.TextColor(shell.Text),
+			))
+		},
+	).RowHeight(0).ScrollbarAxes(true, true).Style(style.Of(
+		style.Width(style.Fill),
+		style.MaxHeight(companyTableHeight),
+	))
 }
 
 func filteredCompanyCategories(cats []CompanyCategory, query string) []CompanyCategory {
@@ -168,15 +348,4 @@ func filteredCompanyCategories(cats []CompanyCategory, query string) []CompanyCa
 		}
 	}
 	return out
-}
-
-func companyParagraphs(content string) []string {
-	normalized := strings.ReplaceAll(content, "\r\n", "\n")
-	paragraphs := make([]string, 0, 8)
-	for _, part := range strings.Split(normalized, "\n\n") {
-		if text := strings.TrimSpace(part); text != "" {
-			paragraphs = append(paragraphs, text)
-		}
-	}
-	return paragraphs
 }

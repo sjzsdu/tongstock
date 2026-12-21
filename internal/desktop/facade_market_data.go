@@ -52,13 +52,13 @@ type BlockSummary struct {
 	Name         string  `json:"name"`
 	File         string  `json:"file"`
 	Count        int     `json:"count"`
-	LiuCap       float64 `json:"liu_cap"`       // 流通市值合计（亿元）
-	TotalCap     float64 `json:"total_cap"`     // 总市值合计（亿元）
-	Up           int     `json:"up"`           // 上涨家数
-	Down         int     `json:"down"`         // 下跌家数
-	Flat         int     `json:"flat"`         // 平盘家数
-	NoQuote      int     `json:"no_quote"`     // 无行情家数
-	AvgChange    float64 `json:"avg_change"`   // 平均涨跌幅（%，仅计有行情者）
+	LiuCap       float64 `json:"liu_cap"`    // 流通市值合计（亿元）
+	TotalCap     float64 `json:"total_cap"`  // 总市值合计（亿元）
+	Up           int     `json:"up"`         // 上涨家数
+	Down         int     `json:"down"`       // 下跌家数
+	Flat         int     `json:"flat"`       // 平盘家数
+	NoQuote      int     `json:"no_quote"`   // 无行情家数
+	AvgChange    float64 `json:"avg_change"` // 平均涨跌幅（%，仅计有行情者）
 	LeaderCode   string  `json:"leader_code"`
 	LeaderName   string  `json:"leader_name"`
 	LeaderChange float64 `json:"leader_change"`
@@ -103,24 +103,24 @@ type BlockMember struct {
 // BlockDetail is the read model of the block detail page: the members with
 // their quotes, plus the aggregates the page lays out as distribution cards.
 type BlockDetail struct {
-	File     string            `json:"file"`
-	FileName string            `json:"file_name"`
-	Desc     string            `json:"desc"`
-	Name     string            `json:"name"`
-	Count    int               `json:"count"`
-	LiuCap   float64           `json:"liu_cap"`
-	TotalCap float64           `json:"total_cap"`
-	Up       int               `json:"up"`
-	Down     int               `json:"down"`
-	Flat     int               `json:"flat"`
-	NoQuote  int               `json:"no_quote"`
-	AvgChange float64          `json:"avg_change"`
-	Exchanges map[string]int    `json:"exchanges"`
-	BigCap   int               `json:"big_cap"`   // ≥500 亿
-	MidCap   int               `json:"mid_cap"`   // 100–500 亿
-	SmallCap int               `json:"small_cap"` // <100 亿
-	NoCap    int               `json:"no_cap"`    // 市值缺失
-	Members  []BlockMember     `json:"members"`
+	File      string         `json:"file"`
+	FileName  string         `json:"file_name"`
+	Desc      string         `json:"desc"`
+	Name      string         `json:"name"`
+	Count     int            `json:"count"`
+	LiuCap    float64        `json:"liu_cap"`
+	TotalCap  float64        `json:"total_cap"`
+	Up        int            `json:"up"`
+	Down      int            `json:"down"`
+	Flat      int            `json:"flat"`
+	NoQuote   int            `json:"no_quote"`
+	AvgChange float64        `json:"avg_change"`
+	Exchanges map[string]int `json:"exchanges"`
+	BigCap    int            `json:"big_cap"`   // ≥500 亿
+	MidCap    int            `json:"mid_cap"`   // 100–500 亿
+	SmallCap  int            `json:"small_cap"` // <100 亿
+	NoCap     int            `json:"no_cap"`    // 市值缺失
+	Members   []BlockMember  `json:"members"`
 }
 
 // BlockDetail reads one block by name: its members with master figures and

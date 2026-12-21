@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/pkg/config"
@@ -696,4 +697,105 @@ func TestTheSettingsPageScrollsAtNarrowHeight(t *testing.T) {
 		t.Fatalf("the save button is not reachable in the window: %v", err)
 	}
 	settle(tt)
+}
+
+// TestTheSettingsPageOffersTheAutoSyncInterval checks that the periodic
+// sync of the watched codes is configurable from the 行情数据 theme: the
+// interval with its value, and what the window it runs in is.
+func TestTheSettingsPageOffersTheAutoSyncInterval(t *testing.T) {
+	view := sampleSettingsView()
+	view.AutoSyncMinutes = ""
+	svc := &fakeSettings{view: view}
+	tt := ui.NewTester(func() { SettingsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if tt.HasText("有未保存修改") {
+		t.Fatalf("the page opens unsaved before anything was typed; texts %q", tt.Texts())
+	}
+	if err := tt.Click("行情数据"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	for _, want := range []string{"自动同步", "同步间隔", "09:15–15:15", "留空用默认的 5 分钟"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the market data theme does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+	// Typing a new interval marks the page unsaved, and the value reaches
+	// the save like every other field.
+	if err := tt.Click("同步间隔"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("3")
+	settle(tt)
+	if !tt.HasText("有未保存修改") {
+		t.Fatalf("the page does not mark the typed interval as unsaved; texts %q", tt.Texts())
+	}
+	if err := tt.Click("保存配置"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if len(svc.saved) != 1 {
+		t.Fatalf("the page saved %d times, want one", len(svc.saved))
+	}
+	if got := svc.saved[0].AutoSyncMinutes; !strings.Contains(got, "3") {
+		t.Fatalf("the typed interval did not reach the save: %q", got)
+	}
+}
+
+// TestTheAutoSyncIntervalIsValidatedAndWritten checks the round trip of
+// the interval: shown from the configuration, refused when it is not a
+// whole number of at least one minute, and written back as one.
+func TestTheAutoSyncIntervalIsValidatedAndWritten(t *testing.T) {
+	// Shown: the configured minutes, or nothing when the default applies.
+	if got := settingsView(&config.Config{Sync: config.SyncConfig{AutoIntervalMinutes: 10}}).AutoSyncMinutes; got != "10" {
+		t.Fatalf("settingsView().AutoSyncMinutes = %q, want 10", got)
+	}
+	if got := settingsView(&config.Config{}).AutoSyncMinutes; got != "" {
+		t.Fatalf("settingsView().AutoSyncMinutes = %q, want empty for the default", got)
+	}
+
+	// Refused: the field is validated before anything is written.
+	for _, tc := range []struct {
+		in      string
+		message string
+	}{
+		{"soon", "自动同步间隔不是整数"},
+		{"0", "自动同步间隔至少 1 分钟"},
+		{"-5", "自动同步间隔至少 1 分钟"},
+	} {
+		issues := settingsIssues(SettingsInput{AutoSyncMinutes: tc.in})
+		found := false
+		for _, issue := range issues {
+			if issue.Field == "auto_sync_minutes" {
+				found = true
+				if !strings.Contains(issue.Message, tc.message) {
+					t.Errorf("message = %q, want it to contain %q", issue.Message, tc.message)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("settingsIssues(%q) has no auto_sync_minutes issue: %+v", tc.in, issues)
+		}
+	}
+	if got := settingsIssues(SettingsInput{AutoSyncMinutes: "15"}); len(got) != 0 {
+		t.Fatalf("settingsIssues(15) = %+v, want no issues", got)
+	}
+
+	// Written: the interval lands in the configuration the page saves.
+	cfg, err := settingsConfig(config.DefaultConfig(), SettingsInput{AutoSyncMinutes: "15"})
+	if err != nil {
+		t.Fatalf("settingsConfig: %v", err)
+	}
+	if cfg.Sync.AutoIntervalMinutes != 15 || cfg.Sync.AutoInterval() != 15*time.Minute {
+		t.Fatalf("cfg.Sync = %+v, want 15 minutes", cfg.Sync)
+	}
+	// Empty means the default applies rather than a zero interval.
+	cfg, err = settingsConfig(config.DefaultConfig(), SettingsInput{})
+	if err != nil {
+		t.Fatalf("settingsConfig: %v", err)
+	}
+	if cfg.Sync.AutoIntervalMinutes != 0 || cfg.Sync.AutoInterval() != 5*time.Minute {
+		t.Fatalf("cfg.Sync = %+v, want the default 5 minutes", cfg.Sync)
+	}
 }

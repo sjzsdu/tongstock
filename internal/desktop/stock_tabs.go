@@ -20,7 +20,7 @@ type StockExtraService interface {
 	Finance(code string) (FinanceView, error)
 	Xdxr(code string) ([]XdxrRow, error)
 	Company(code string) ([]CompanyCategory, error)
-	CompanyContent(code, block string) (string, error)
+	CompanyContent(code, block string) (CompanyContentView, error)
 	StockNews(ctx context.Context, code string) (NewsView, error)
 	Indicators(ctx context.Context, code, period string) (IndicatorView, error)
 	Auction(code string) ([]AuctionRow, error)

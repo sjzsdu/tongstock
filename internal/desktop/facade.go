@@ -390,7 +390,7 @@ func (c *SyncController) Start(codes []string) (<-chan SyncProgress, error) {
 	if lockPath == "" {
 		lockPath = dblock.DefaultPath()
 	}
-	c.tasks.Run("desktop-sync", func(taskCtx context.Context) {
+	c.tasks.Run(syncTaskName, func(taskCtx context.Context) {
 		defer close(progress)
 		// Take the same exclusive lock as CLI write commands, but only for
 		// the duration of this sync. The desktop session itself holds no
@@ -438,9 +438,13 @@ func (c *SyncController) Start(codes []string) (<-chan SyncProgress, error) {
 // Cancel cancels the running sync task, if any.
 func (c *SyncController) Cancel() {
 	if c.tasks != nil {
-		c.tasks.Cancel("desktop-sync")
+		c.tasks.Cancel(syncTaskName)
 	}
 }
+
+// syncTaskName is the name every sync task runs under, so that the one
+// sync at a time can be seen — and cancelled — through the task runner.
+const syncTaskName = "desktop-sync"
 
 // syncAllChunk bounds how many codes go to one SyncDailyKlines call, so that
 // progress lands between them and a cancel is noticed quickly.
@@ -456,7 +460,7 @@ func (c *SyncController) StartAll() (<-chan SyncProgress, error) {
 		return nil, fmt.Errorf("缓存离线模式不支持同步；请联网后重启桌面端")
 	}
 	progress := make(chan SyncProgress, 8)
-	c.tasks.Run("desktop-sync", func(taskCtx context.Context) {
+	c.tasks.Run(syncTaskName, func(taskCtx context.Context) {
 		defer close(progress)
 		send := func(p SyncProgress) {
 			select {
@@ -522,7 +526,7 @@ func (c *SyncController) StartStockInfo() (<-chan SyncProgress, error) {
 		return nil, fmt.Errorf("缓存离线模式不支持同步；请联网后重启桌面端")
 	}
 	progress := make(chan SyncProgress, 8)
-	c.tasks.Run("desktop-sync", func(taskCtx context.Context) {
+	c.tasks.Run(syncTaskName, func(taskCtx context.Context) {
 		defer close(progress)
 		send := func(p SyncProgress) {
 			select {
@@ -543,6 +547,22 @@ func (c *SyncController) StartStockInfo() (<-chan SyncProgress, error) {
 		send(SyncProgress{Done: 1, Total: 1, Message: "证券主数据已就绪", Ended: true})
 	})
 	return progress, nil
+}
+
+// Running reports whether a sync task runs now. It reads the task
+// runner's own state, which carries a lock and may be read from any
+// goroutine — unlike the shell's signal, which belongs to the main
+// thread. The periodic sync asks it from its own ticker.
+func (c *SyncController) Running() bool {
+	if c.tasks == nil {
+		return false
+	}
+	for _, status := range c.tasks.Status() {
+		if status.Name == syncTaskName && status.Running {
+			return true
+		}
+	}
+	return false
 }
 
 // acquireLock takes the same exclusive file lock as the CLI writers, for the

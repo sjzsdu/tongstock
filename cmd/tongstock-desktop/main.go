@@ -49,12 +49,21 @@ func main() {
 	// gives a typed IPC surface for any future non-native view.
 	mygo.Bind(desktop.NewBoundFacade(facade))
 	sync := desktop.NewTrackedSync(facade.SyncController())
+	// The top bar's 上次刷新时间 outlives a session: it is read from the
+	// app's own cache table and written back whenever a sync ends.
+	sync.SetRefreshPersistence(facade.LastRefresh, facade.SetLastRefresh)
 
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { sync.Cancel() })
 
 	// The shell is the window's chrome and the router behind it. The pages
 	// it shows are mounted by the issues that migrate them.
 	desktopShell := shell.New(shell.Options{Backend: desktop.NewShellBackend(facade, sync)})
+
+	// The periodic sync of the watched codes: it only ever starts a sync
+	// on the window's main thread, so it waits for the window to exist
+	// and stops when the app quits.
+	stopAutoSync := desktop.StartAutoSync(facade, sync, desktopShell.Post)
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { stopAutoSync() })
 
 	// The pages already in the shell: the detail page of a stock and its
 	// K-line page. The K-line page opens the window of its own.

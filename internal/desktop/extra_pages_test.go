@@ -640,19 +640,25 @@ func TestTheBlockMembersScrollAtNarrowHeight(t *testing.T) {
 	if !ok {
 		t.Fatal("the page has no header")
 	}
-	lastBefore, ok := tt.Find("银行股40")
+	first, ok := tt.Find("银行股1")
 	if !ok {
-		t.Fatalf("the last member is not on the page; texts %q", tt.Texts())
+		t.Fatalf("the first member is not on the page; texts %q", tt.Texts())
 	}
-	clickAfterScrollProbe(t, tt, "银行股40", 640)
+	// Scroll inside the member list until the last row comes into view.
+	for i := 0; i < 40; i++ {
+		if _, ok := tt.Find("银行股40"); ok {
+			break
+		}
+		tt.Scroll(ui.Point{X: 300, Y: first.Y + 60}, 0, 400)
+		settle(tt)
+	}
 
 	headerAfter, ok := tt.Find("板块")
 	if !ok || headerAfter != headerBefore {
 		t.Fatalf("the header scrolled with the body: before %v after %v (found=%v)", headerBefore, headerAfter, ok)
 	}
-	lastAfter, ok := tt.Find("银行股40")
-	if !ok || lastAfter.Y >= lastBefore.Y {
-		t.Fatalf("the members did not scroll: last before %v after %v (found=%v)", lastBefore, lastAfter, ok)
+	if _, ok := tt.Find("银行股40"); !ok {
+		t.Fatalf("the members cannot scroll to the last row; texts %q", tt.Texts())
 	}
 }
 

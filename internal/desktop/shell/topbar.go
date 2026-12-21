@@ -27,6 +27,12 @@ func (s *Shell) topBar(c *ui.Context) {
 		)).Children(func() {
 			ui.Spacer()
 			ui.Button("搜索 / 命令").OnClick(func() { s.OpenPalette("") })
+			// The full refresh of the data, the same chain as 今日决策's
+			// 一键初始化. It is disabled while a sync runs and while the
+			// app is on cached data only, where there is nothing to ask.
+			ui.Button("刷新数据").
+				Disabled(func() bool { return s.backend.Syncing().Get() || s.backend.IsOffline() }).
+				OnClick(s.startRefresh)
 			ui.Errored(func(err error, reset func()) {
 				ui.Text("数据状态读取失败").Style(mutedStyle)
 				ui.Button("重试").OnClick(reset)
@@ -39,6 +45,15 @@ func (s *Shell) topBar(c *ui.Context) {
 							return dataDateText(s.statusValue().DataDate, compact())
 						}).Style(mutedStyle)
 						freshnessBadge(func() string { return s.statusValue().Freshness })
+						// When the data was last refreshed, beside the
+						// date it belongs to: recorded by the last
+						// sync, kept across restarts, and absent
+						// until one has run at all.
+						ui.Show(func() bool { return s.statusValue().RefreshedAt != "" }, func() {
+							ui.Text(func() string {
+								return "上次刷新 " + s.statusValue().RefreshedAt
+							}).Style(mutedStyle)
+						})
 					})
 				})
 			})
@@ -46,6 +61,17 @@ func (s *Shell) topBar(c *ui.Context) {
 		ui.Divider()
 		ui.Show(func() bool { return s.backend.IsOffline() }, func() {
 			ui.Text(offlineText).Style(style.Of(
+				style.Width(style.Fill),
+				style.Padding(6, 20),
+				style.FontSize(fontSizeBody),
+				style.TextColor(colorStatusAttention),
+				style.Background(style.Hex("#1c1917")),
+			))
+		})
+		// What a refresh refused is said under the bar, in the line the
+		// offline banner uses, until the next attempt clears it.
+		ui.Show(func() bool { return s.refreshError.Get() != "" }, func() {
+			ui.Text(func() string { return "刷新失败：" + s.refreshError.Get() }).Style(style.Of(
 				style.Width(style.Fill),
 				style.Padding(6, 20),
 				style.FontSize(fontSizeBody),

@@ -55,7 +55,6 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 		name := ui.NewSignal("")
 		newGroup := ui.NewSignal("default")
 		newNote := ui.NewSignal("")
-		meta := ui.NewSignal("")
 		busy := ui.NewSignal(false)
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
@@ -328,7 +327,7 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 		}
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
-			PageHeader("自选股", func() string { return meta.Get() }, func() {
+			PageHeader("自选股", nil, func() {
 				ui.Button("刷新").Disabled(func() bool { return busy.Get() }).OnClick(refresh)
 				ui.PrimaryButton("添加自选股").
 					Disabled(func() bool { return busy.Get() }).
@@ -340,7 +339,6 @@ func WatchlistPage(svc WatchlistFormService) shell.Page {
 					ui.Errored(func(err error, reset func()) {
 						ErrorState(err, reset)
 					}, func() {
-						ui.Watch(func() string { return listMetaText(data) }, func(v, _ string) { meta.Set(v) })
 						ui.Loading(func() {
 							LoadingRows(3)
 						}, func() {

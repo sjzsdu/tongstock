@@ -3,7 +3,9 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"log"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
@@ -38,11 +40,96 @@ func (b *ShellBackend) Status(ctx context.Context) (shell.Status, error) {
 		DataDate:      today.Data.LatestKlineDate,
 		Freshness:     shellFreshness(today),
 		UrgentActions: today.Positions.UrgentActions,
+		RefreshedAt:   refreshLabel(b.sync.lastRefresh()),
 	}, nil
 }
 
 // Syncing tells whether a sync task is running now.
 func (b *ShellBackend) Syncing() ui.Reader[bool] { return b.sync.Running() }
+
+// Refresh starts the full refresh of the data — securities master →
+// full-market daily bars → today's snapshot, the same chain as 今日决策's
+// 一键初始化 — and returns at once; the chrome follows it through Syncing.
+func (b *ShellBackend) Refresh() error {
+	if b.facade.IsOffline() {
+		return fmt.Errorf("离线模式下不能刷新数据；请联网后重启桌面端")
+	}
+	if b.sync == nil {
+		return fmt.Errorf("同步服务不可用")
+	}
+	ch, err := b.sync.StartAll()
+	if err != nil {
+		return err
+	}
+	// The progress channel has to be drained, or the tracker blocks on it
+	// and the shell never hears that the sync ended.
+	go func() {
+		for range ch {
+		}
+	}()
+	return nil
+}
+
+// refreshLayout is how the time of the last refresh is stored: in the
+// app's own cache table, so the top bar still knows it after a restart.
+const refreshLayout = "2006-01-02 15:04"
+
+// refreshLabel is the last refresh time as the top bar shows it: the
+// clock of it when it is today, the date and the clock otherwise, and ""
+// when nothing has refreshed yet or what is stored cannot be read.
+func refreshLabel(raw string) string {
+	when, err := time.ParseInLocation(refreshLayout, raw, time.Local)
+	if err != nil {
+		return ""
+	}
+	if when.Format(dateLayout) == time.Now().Format(dateLayout) {
+		return when.Format("15:04")
+	}
+	return when.Format("01-02 15:04")
+}
+
+// The last refresh time is kept in the app's own cache table, under a
+// bucket of its own: one row, so the top bar still knows when the data
+// was last refreshed after a restart.
+const (
+	refreshBucket = "shell"
+	refreshKey    = "refreshed_at"
+)
+
+// LastRefresh returns when a sync last finished, as an earlier session
+// stored it: refreshLayout shaped, "" when none has or the row cannot be
+// read.
+func (f *Facade) LastRefresh() string {
+	if f == nil || f.engine == nil || f.engine.Storage == nil {
+		return ""
+	}
+	var raw []byte
+	err := f.engine.Storage.DB().QueryRow(
+		`SELECT value FROM cache WHERE bucket = ? AND key = ?`,
+		refreshBucket, refreshKey,
+	).Scan(&raw)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+// SetLastRefresh records when a sync finished, for the top bar to show
+// after a restart. It is best effort: a write that fails leaves the
+// session's own record, which the bar still reads.
+func (f *Facade) SetLastRefresh(at string) {
+	if f == nil || f.engine == nil || f.engine.Storage == nil || at == "" {
+		return
+	}
+	_, err := f.engine.Storage.DB().Exec(
+		`INSERT INTO cache (bucket, key, value, created_at) VALUES (?, ?, ?, ?)
+		 ON CONFLICT(bucket, key) DO UPDATE SET value = excluded.value, created_at = excluded.created_at`,
+		refreshBucket, refreshKey, at, time.Now().Unix(),
+	)
+	if err != nil {
+		log.Printf("写入上次刷新时间失败，忽略：%v", err)
+	}
+}
 
 // shellFreshness is the state of the data the chrome shows: blocked when
 // there is no data at all, attention when the data is not fresh, ok
@@ -59,7 +146,8 @@ func shellFreshness(today *dashboard.Today) string {
 }
 
 // TrackedSync is a SyncService that remembers whether a sync is running,
-// so that the shell's sidebar can show it beside 今日决策.
+// so that the shell's sidebar can show it beside 今日决策. It also
+// remembers when a sync last finished, for the top bar's 上次刷新时间.
 type TrackedSync struct {
 	inner   SyncService
 	running *ui.Signal[bool]
@@ -67,11 +155,42 @@ type TrackedSync struct {
 	// flag on its main thread: MyGo's signal is not safe to write from
 	// another goroutine.
 	ended atomic.Bool
+	// refreshedAt is the time of the last finished sync, in refreshLayout
+	// shape. It is written by the tracker's goroutine and read by the
+	// status fetch, so it is kept as an atomic.
+	refreshedAt atomic.Value
+	// refreshLoad and refreshSave keep that time across restarts: the
+	// load answers what an earlier session saved, the save records what
+	// this one did. Both may be nil; the time is then this session's.
+	refreshLoad func() string
+	refreshSave func(string)
 }
 
 // NewTrackedSync wraps a sync service and follows what it does.
 func NewTrackedSync(inner SyncService) *TrackedSync {
 	return &TrackedSync{inner: inner, running: ui.NewSignal(false)}
+}
+
+// SetRefreshPersistence tells the tracker where the last refresh time is
+// kept: read when the top bar first asks, written when a sync ends. It is
+// called once at startup, before any sync runs.
+func (t *TrackedSync) SetRefreshPersistence(load func() string, save func(string)) {
+	t.refreshLoad, t.refreshSave = load, save
+}
+
+// lastRefresh is when a sync last finished: what this session recorded,
+// or what an earlier one persisted, "" when neither has an answer.
+func (t *TrackedSync) lastRefresh() string {
+	if v, ok := t.refreshedAt.Load().(string); ok && v != "" {
+		return v
+	}
+	if t.refreshLoad != nil {
+		if v := t.refreshLoad(); v != "" {
+			t.refreshedAt.Store(v)
+			return v
+		}
+	}
+	return ""
 }
 
 // Start starts the sync and follows it, so that the shell knows while it
@@ -94,6 +213,13 @@ func (t *TrackedSync) track(source <-chan SyncProgress) <-chan SyncProgress {
 		defer close(progress)
 		for p := range source {
 			progress <- p
+		}
+		// The sync is over: record when, for the top bar's 上次刷新时间,
+		// before the shell is told to ask for its state again.
+		now := time.Now().Format(refreshLayout)
+		t.refreshedAt.Store(now)
+		if t.refreshSave != nil {
+			t.refreshSave(now)
 		}
 		if c != nil {
 			// The flag is let go of on the main thread, where the shell

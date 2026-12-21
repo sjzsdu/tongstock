@@ -18,6 +18,30 @@ type Config struct {
 	Cache    CacheConfig    `yaml:"cache"`
 	Database DatabaseConfig `yaml:"database"`
 	Agent    AgentConfig    `yaml:"agent"`
+	Sync     SyncConfig     `yaml:"sync"`
+}
+
+// SyncConfig 数据同步配置：桌面端开着的时候怎么自己把数据保持新鲜。
+type SyncConfig struct {
+	// AutoIntervalMinutes 是交易时段内自动同步关注代码（自选股、持仓）
+	// 的间隔，单位分钟。0 表示用默认的 5 分钟，负数表示不自动同步。
+	AutoIntervalMinutes int `yaml:"auto_interval_minutes"`
+}
+
+// DefaultAutoSyncMinutes 是自动同步的默认间隔。
+const DefaultAutoSyncMinutes = 5
+
+// AutoInterval 是自动同步的间隔：0（未配置）用默认的 5 分钟，负数是
+// 关掉自动同步，正数是配置的分钟数。
+func (c SyncConfig) AutoInterval() time.Duration {
+	if c.AutoIntervalMinutes < 0 {
+		return 0
+	}
+	minutes := c.AutoIntervalMinutes
+	if minutes == 0 {
+		minutes = DefaultAutoSyncMinutes
+	}
+	return time.Duration(minutes) * time.Minute
 }
 
 // TDXConfig 通达信相关配置
@@ -164,6 +188,7 @@ func DefaultConfig() *Config {
 		TDX:      TDXConfig{Hosts: nil},
 		Cache:    CacheConfig{Backend: "sqlite", Dir: CacheDir()},
 		Database: DatabaseConfig{Driver: "sqlite3", DSN: DBPath()},
+		Sync:     SyncConfig{AutoIntervalMinutes: DefaultAutoSyncMinutes},
 	}
 }
 
@@ -192,6 +217,11 @@ database:
   driver: sqlite3
   # 连接字符串
   # dsn: ~/.tongstock/cache/tongstock.db
+
+# 数据同步配置（桌面端开着的时候自动保持数据新鲜）
+# 交易时段内每隔 auto_interval_minutes 分钟同步一次自选股与持仓的日线。
+sync:
+  auto_interval_minutes: 5
 
 # AI Agent 配置（可选；桌面端与 CLI 共用同一段配置）
 # 模型访问统一走 TongStock 自有的 OpenAI-compatible 适配层。
@@ -317,6 +347,9 @@ func parseConfig(data []byte) (*Config, error) {
 	}
 	if tmp.Agent.StockAgent != "" {
 		merged.Agent.StockAgent = tmp.Agent.StockAgent
+	}
+	if tmp.Sync.AutoIntervalMinutes != 0 {
+		merged.Sync.AutoIntervalMinutes = tmp.Sync.AutoIntervalMinutes
 	}
 
 	return merged, nil

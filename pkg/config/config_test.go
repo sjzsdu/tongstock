@@ -137,6 +137,40 @@ func TestParseConfigIgnoresRetiredServerSettings(t *testing.T) {
 	}
 }
 
+// The auto-sync interval is read from the `sync` section; an absent one
+// keeps the default, and a negative one turns the periodic sync off.
+func TestParseConfigReadsTheAutoSyncInterval(t *testing.T) {
+	cases := []struct {
+		name string
+		yaml string
+		want time.Duration
+	}{
+		{"absent", "tdx:\n  hosts: [127.0.0.1:7709]\n", 5 * time.Minute},
+		{"configured", "sync:\n  auto_interval_minutes: 15\n", 15 * time.Minute},
+		{"explicit default", "sync:\n  auto_interval_minutes: 0\n", 5 * time.Minute},
+		{"disabled", "sync:\n  auto_interval_minutes: -1\n", 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := parseConfig([]byte(tc.yaml))
+			if err != nil {
+				t.Fatalf("parseConfig: %v", err)
+			}
+			if got := cfg.Sync.AutoInterval(); got != tc.want {
+				t.Fatalf("AutoInterval() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The default configuration is what a fresh install runs with: five
+// minutes between two auto-syncs.
+func TestDefaultConfigAutoSyncsEveryFiveMinutes(t *testing.T) {
+	if got := DefaultConfig().Sync.AutoInterval(); got != 5*time.Minute {
+		t.Fatalf("DefaultConfig().Sync.AutoInterval() = %v, want 5m", got)
+	}
+}
+
 func TestExpandHome(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {

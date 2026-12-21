@@ -21,6 +21,7 @@ var narrowHiddenColumns = map[string]string{
 	PageSelection: "date",
 	PageWatchlist: "added",
 	PageBlocks:    "desc",
+	PageBlockList: "ud",
 	PageUniverse:  "updated",
 	PageTopics:    "sources",
 	PageMarket:    "universe",
@@ -35,6 +36,11 @@ func narrowHiddenColumn(pageID string) string {
 // PageBlocksMembers is the read model id of the members of one block: its
 // rows drill down to the stock of the member, as the rows of a list page do.
 const PageBlocksMembers = "blocks-members"
+
+// PageBlockList is the read model id of the block list page itself. It is
+// separate from PageBlocks (the stock pool) so the two tables' column
+// preferences do not share one id.
+const PageBlockList = "block-list"
 
 // drillCellKey is the cell of a row that names the stock its click drills
 // into: the method row carries its ID, the signal and watchlist rows the

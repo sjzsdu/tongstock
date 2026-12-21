@@ -132,7 +132,6 @@ func SelectionPage(svc ActionService) shell.Page {
 				ui.Loading(func() {
 					LoadingRows(3)
 				}, func() {
-					listMetaRow(data)
 					deskTableOf(data, DeskTableOptions{
 						PageID:     PageSelection,
 						Rows:       func() []PageRow { return data.Get().Rows },
@@ -498,7 +497,6 @@ func MethodsPage(svc ActionService) shell.Page {
 						ui.Loading(func() {
 							LoadingRows(3)
 						}, func() {
-							listMetaRow(data)
 							ui.Show(func() bool { return data.Get().Note != "" && len(data.Get().Rows) > 0 }, func() {
 								ui.Text(func() string { return data.Get().Note }).Style(shellMutedText)
 							})
@@ -535,12 +533,12 @@ func MethodsPage(svc ActionService) shell.Page {
 							})
 							ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(320))).Children(func() {
 								DeskTable(DeskTableOptions{
-									PageID: PageMethods,
-									Columns: methodColumns,
-									Rows:    func() []PageRow { return methodRows(data, statusFilter, healthMin) },
-									Cell:    methodCell,
-									Chosen:  chosen,
-									RowKey:  func(r PageRow) string { return r.Cells["id"] },
+									PageID:     PageMethods,
+									Columns:    methodColumns,
+									Rows:       func() []PageRow { return methodRows(data, statusFilter, healthMin) },
+									Cell:       methodCell,
+									Chosen:     chosen,
+									RowKey:     func(r PageRow) string { return r.Cells["id"] },
 									EmptyTitle: "没有数据",
 									EmptyHint:  func() string { return methodsEmptyHint(data) },
 								})

@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"testing"
 	"time"
@@ -15,6 +16,10 @@ type fakeBackend struct {
 	status  Status
 	err     error
 	syncing *ui.Signal[bool]
+	// refreshErr is what Refresh answers with; refreshCalls counts how
+	// often the top bar's button asked for one.
+	refreshErr   error
+	refreshCalls int
 }
 
 func newFakeBackend() *fakeBackend {
@@ -24,6 +29,10 @@ func newFakeBackend() *fakeBackend {
 func (b *fakeBackend) IsOffline() bool                        { return b.offline }
 func (b *fakeBackend) Status(context.Context) (Status, error) { return b.status, b.err }
 func (b *fakeBackend) Syncing() ui.Reader[bool]               { return b.syncing }
+func (b *fakeBackend) Refresh() error {
+	b.refreshCalls++
+	return b.refreshErr
+}
 
 // settle gives a NewAsync fetch, which runs on its own goroutine, a few
 // frames to deliver its result to the main thread.
@@ -518,5 +527,81 @@ func TestThePagesSlideWhenTheDesktopAllowsTheMotion(t *testing.T) {
 
 	if got := s.Router().Transition; got != ui.PageAuto {
 		t.Fatalf("the router's transition is %v, want %v", got, ui.PageAuto)
+	}
+}
+
+func TestTheTopBarOffersTheRefreshAndTheLastRefreshTime(t *testing.T) {
+	backend := newFakeBackend()
+	backend.status = Status{DataDate: "2026-12-18", Freshness: FreshnessOK, RefreshedAt: "15:04"}
+	s := New(Options{Backend: backend})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	for _, want := range []string{"刷新数据", "数据日期 2026-12-18", "上次刷新 15:04"} {
+		if !tt.HasText(want) {
+			t.Errorf("the top bar does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+
+	if err := tt.Click("刷新数据"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if backend.refreshCalls != 1 {
+		t.Fatalf("刷新数据 started %d refreshes, want 1", backend.refreshCalls)
+	}
+}
+
+func TestTheRefreshIsDisabledWhileASyncRuns(t *testing.T) {
+	backend := newFakeBackend()
+	backend.syncing.Set(true)
+	s := New(Options{Backend: backend})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	// The button is there but takes no click while the sync runs.
+	_ = tt.Click("刷新数据")
+	settle(tt)
+	if backend.refreshCalls != 0 {
+		t.Fatalf("刷新数据 started %d refreshes while syncing, want 0", backend.refreshCalls)
+	}
+}
+
+func TestAFailedRefreshIsSaidUnderTheBar(t *testing.T) {
+	backend := newFakeBackend()
+	backend.refreshErr = errors.New("离线模式下不能刷新数据；请联网后重启桌面端")
+	s := New(Options{Backend: backend})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("刷新数据"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if !tt.HasText("刷新失败：离线模式下不能刷新数据；请联网后重启桌面端") {
+		t.Fatalf("the top bar shows no reason for the failed refresh; texts %q", tt.Texts())
+	}
+}
+
+func TestTheChromeAsksAgainWhenASyncEnds(t *testing.T) {
+	backend := newFakeBackend()
+	backend.status = Status{DataDate: "2026-12-18", Freshness: FreshnessOK}
+	s := New(Options{Backend: backend})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if tt.HasText("上次刷新") {
+		t.Fatalf("the top bar shows a last refresh before anything refreshed; texts %q", tt.Texts())
+	}
+
+	backend.syncing.Set(true)
+	settle(tt)
+	backend.status = Status{DataDate: "2026-12-18", Freshness: FreshnessOK, RefreshedAt: "15:04"}
+	backend.syncing.Set(false)
+	settle(tt)
+
+	if !tt.HasText("上次刷新 15:04") {
+		t.Fatalf("the top bar did not ask again when the sync ended; texts %q", tt.Texts())
 	}
 }

@@ -50,7 +50,19 @@ func newCountingStockExtra(offline bool) *countingStockExtra {
 			{Name: "股东研究", Filename: "000002.txt"},
 		},
 		contents: map[string]string{
-			"公司概况": "公司概况正文\n\n第二段说明。",
+			"公司概况": "【1.基本资料】\n" +
+				"┌───────┬───────────────┐\n" +
+				"│公司名称│中远海能         │\n" +
+				"├───────┼───────────────┤\n" +
+				"│证券简称│600026         │\n" +
+				"└───────┴───────────────┘\n" +
+				"【2.最新财报】\n" +
+				"┌──────────┬──────┬──────┐\n" +
+				"│财务指标   │2026-09-30│2025-12-31│\n" +
+				"├──────────┼──────┼──────┤\n" +
+				"│每股收益   │ 1.3514│ 0.8262│\n" +
+				"│净利润     │738910.70│403731.09│\n" +
+				"└──────────┴──────┴──────┘\n",
 			"股东研究": "股东研究正文\n\n户数下降。",
 		},
 		news: NewsView{Code: "600519", Status: "ok", Rows: []NewsRow{
@@ -123,12 +135,13 @@ func (f *countingStockExtra) Company(string) ([]CompanyCategory, error) {
 	return f.cats, nil
 }
 
-func (f *countingStockExtra) CompanyContent(_ string, block string) (string, error) {
+func (f *countingStockExtra) CompanyContent(_ string, block string) (CompanyContentView, error) {
 	f.inc("company_content")
 	if err := f.readErr("company_content"); err != nil {
-		return "", err
+		return CompanyContentView{}, err
 	}
-	return f.contents[block], nil
+	content := f.contents[block]
+	return CompanyContentView{Text: content, Sections: companySections(content)}, nil
 }
 
 func (f *countingStockExtra) StockNews(ctx context.Context, _ string) (NewsView, error) {
@@ -202,6 +215,40 @@ func TestTheStockDetailTabsShowEachFunction(t *testing.T) {
 		for _, want := range c.want {
 			if !tt.HasText(want) {
 				t.Errorf("tab %q does not show %q; texts %q", c.tab, want, tt.Texts())
+			}
+		}
+	}
+}
+
+// TestTheF10PanelShowsATableAsCells is the promise of the F10 panel: the
+// tables TDX draws as text are read as tables, not as the frame TDX draws
+// them with.
+func TestTheF10PanelShowsATableAsCells(t *testing.T) {
+	stock := newCountingStockExtra(false)
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("F10 公司"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("公司概况"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	for _, want := range []string{
+		"1.基本资料", "公司名称", "中远海能", "证券简称", "600026",
+		"2.最新财报", "财务指标", "2026-09-30", "每股收益", "1.3514", "净利润", "738910.70",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("the F10 panel does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+	for _, frame := range []string{"│", "┌", "─"} {
+		for _, text := range tt.Texts() {
+			if strings.Contains(text, frame) {
+				t.Errorf("the F10 panel still shows the frame of TDX in %q", text)
 			}
 		}
 	}

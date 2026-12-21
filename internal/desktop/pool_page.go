@@ -183,7 +183,6 @@ func PoolPage(svc PoolFormService) shell.Page {
 						ui.Loading(func() {
 							LoadingRows(3)
 						}, func() {
-							listMetaRow(data)
 							listEmptyNote(data)
 							ui.Show(func() bool { return len(data.Get().Rows) > 0 }, func() {
 								ui.Text("点击某一行可编辑该股票池。").Style(shellMutedText)

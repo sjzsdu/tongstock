@@ -27,6 +27,10 @@ type Status struct {
 	// UrgentActions is how many positions the last decision run asks to
 	// act on at once.
 	UrgentActions int
+	// RefreshedAt is when the data was last refreshed, as the top bar
+	// shows it: the clock when it is today ("15:04"), the date and the
+	// clock otherwise, "" when nothing has refreshed yet.
+	RefreshedAt string
 }
 
 // Backend is the shell's window onto the desktop kernel: the few facts the
@@ -42,6 +46,11 @@ type Backend interface {
 	// signal is, so the dot beside 今日决策 follows the sync as it starts
 	// and as it ends.
 	Syncing() ui.Reader[bool]
+	// Refresh starts the full refresh of the data — securities master,
+	// full-market daily bars, today's snapshot — and returns at once. The
+	// chrome follows the sync through Syncing; a non-nil error is what
+	// stopped it from starting, said under the top bar.
+	Refresh() error
 }
 
 // nopBackend is the backend of a shell with nothing to show: it keeps the
@@ -57,3 +66,4 @@ func newNopBackend() *nopBackend {
 func (b *nopBackend) IsOffline() bool                        { return false }
 func (b *nopBackend) Status(context.Context) (Status, error) { return Status{}, nil }
 func (b *nopBackend) Syncing() ui.Reader[bool]               { return b.syncing }
+func (b *nopBackend) Refresh() error                         { return nil }

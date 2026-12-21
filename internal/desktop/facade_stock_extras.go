@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
+	"github.com/sjzsdu/tongstock/pkg/tdx"
 	"github.com/sjzsdu/tongstock/pkg/tdx/protocol"
 )
 
@@ -205,25 +206,92 @@ func (f *Facade) Company(code string) ([]CompanyCategory, error) {
 	return out, nil
 }
 
+// CompanySectionKind is what one piece of an F10 block is.
+type CompanySectionKind int
+
+const (
+	// CompanySectionHeader is a heading of the block.
+	CompanySectionHeader CompanySectionKind = iota
+	// CompanySectionTable is a table of the block.
+	CompanySectionTable
+	// CompanySectionText is a line of prose.
+	CompanySectionText
+)
+
+// CompanySection is one piece of an F10 block.
+//
+// TDX writes F10 as plain text: a table is a run of lines between box
+// drawing characters, and a cell too long for its column wraps into the
+// line below it. Read as one string, the columns of a table lose their
+// alignment and the reader has to tell where one cell ends and the next
+// begins — so the block is parsed into sections before the page shows it.
+type CompanySection struct {
+	// Kind is what the section is.
+	Kind CompanySectionKind
+	// Title is the heading of a header section.
+	Title string
+	// Header names the columns of a table. It is empty for a listing of
+	// labels and their values, which TDX writes without a header row.
+	Header []string
+	// Pairs tells that the rows of a table are labels and their values.
+	Pairs bool
+	// Rows are the rows of a table.
+	Rows [][]string
+	// Text is the line of a text section.
+	Text string
+}
+
+// CompanyContentView is one F10 block: the text as it came, and the
+// sections it is made of.
+type CompanyContentView struct {
+	// Text is the block as TDX wrote it.
+	Text string
+	// Sections are the pieces of the block.
+	Sections []CompanySection
+}
+
 // CompanyContent reads one F10 block of one stock.
-func (f *Facade) CompanyContent(code, block string) (string, error) {
+func (f *Facade) CompanyContent(code, block string) (CompanyContentView, error) {
 	code = strings.TrimSpace(code)
 	block = strings.TrimSpace(block)
 	if code == "" {
-		return "", fmt.Errorf("请输入股票代码")
+		return CompanyContentView{}, fmt.Errorf("请输入股票代码")
 	}
 	if block == "" {
-		return "", fmt.Errorf("请选择 F10 栏目")
+		return CompanyContentView{}, fmt.Errorf("请选择 F10 栏目")
 	}
 	up, err := f.upstream()
 	if err != nil {
-		return "", err
+		return CompanyContentView{}, err
 	}
 	content, err := up.FetchCompanyBlock(code, block)
 	if err != nil {
-		return "", fmt.Errorf("获取 F10 内容失败: %w", err)
+		return CompanyContentView{}, fmt.Errorf("获取 F10 内容失败: %w", err)
 	}
-	return content, nil
+	return CompanyContentView{Text: content, Sections: companySections(content)}, nil
+}
+
+// companySections maps the sections of a block into the read model of
+// the page.
+func companySections(content string) []CompanySection {
+	parsed := tdx.ParseCompanyText(content)
+	out := make([]CompanySection, 0, len(parsed))
+	for _, section := range parsed {
+		item := CompanySection{
+			Title: section.Title, Header: section.Header,
+			Pairs: section.Pairs, Rows: section.Rows, Text: section.Text,
+		}
+		switch section.Kind {
+		case tdx.CompanySectionHeader:
+			item.Kind = CompanySectionHeader
+		case tdx.CompanySectionTable:
+			item.Kind = CompanySectionTable
+		default:
+			item.Kind = CompanySectionText
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 // AuctionRow is one call-auction print.

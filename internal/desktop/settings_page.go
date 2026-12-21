@@ -199,6 +199,7 @@ type settingsForm struct {
 	maxTokens *ui.Signal[string]
 	session   *ui.Signal[string]
 	hosts     *ui.Signal[string]
+	autoSync  *ui.Signal[string]
 
 	// current is the configuration the page shows: the one it was built
 	// with, then the one a save returned.
@@ -220,6 +221,7 @@ func newSettingsForm(svc SettingsService, view SettingsView) *settingsForm {
 		maxTokens: ui.NewSignal(view.MaxTokens),
 		session:   ui.NewSignal(view.Session),
 		hosts:     ui.NewSignal(view.TDXHosts),
+		autoSync:  ui.NewSignal(view.AutoSyncMinutes),
 		current:   ui.NewSignal(view),
 	}
 }
@@ -227,16 +229,17 @@ func newSettingsForm(svc SettingsService, view SettingsView) *settingsForm {
 // input is what the user typed, read when the page acts on it.
 func (f *settingsForm) input() SettingsInput {
 	return SettingsInput{
-		AgentEnabled: f.enabled.Peek(),
-		Provider:     f.provider.Peek(),
-		BaseURL:      f.baseURL.Peek(),
-		Model:        f.model.Peek(),
-		APIKeyEnv:    f.apiKeyEnv.Peek(),
-		Timeout:      f.timeout.Peek(),
-		MaxTokens:    f.maxTokens.Peek(),
-		Streaming:    f.streaming.Peek(),
-		Session:      f.session.Peek(),
-		TDXHosts:     f.hosts.Peek(),
+		AgentEnabled:    f.enabled.Peek(),
+		Provider:        f.provider.Peek(),
+		BaseURL:         f.baseURL.Peek(),
+		Model:           f.model.Peek(),
+		APIKeyEnv:       f.apiKeyEnv.Peek(),
+		Timeout:         f.timeout.Peek(),
+		MaxTokens:       f.maxTokens.Peek(),
+		Streaming:       f.streaming.Peek(),
+		Session:         f.session.Peek(),
+		TDXHosts:        f.hosts.Peek(),
+		AutoSyncMinutes: f.autoSync.Peek(),
 	}
 }
 
@@ -244,16 +247,17 @@ func (f *settingsForm) input() SettingsInput {
 // the head of the page follows every edit through it.
 func (f *settingsForm) typedInput() SettingsInput {
 	return SettingsInput{
-		AgentEnabled: f.enabled.Get(),
-		Provider:     f.provider.Get(),
-		BaseURL:      f.baseURL.Get(),
-		Model:        f.model.Get(),
-		APIKeyEnv:    f.apiKeyEnv.Get(),
-		Timeout:      f.timeout.Get(),
-		MaxTokens:    f.maxTokens.Get(),
-		Streaming:    f.streaming.Get(),
-		Session:      f.session.Get(),
-		TDXHosts:     f.hosts.Get(),
+		AgentEnabled:    f.enabled.Get(),
+		Provider:        f.provider.Get(),
+		BaseURL:         f.baseURL.Get(),
+		Model:           f.model.Get(),
+		APIKeyEnv:       f.apiKeyEnv.Get(),
+		Timeout:         f.timeout.Get(),
+		MaxTokens:       f.maxTokens.Get(),
+		Streaming:       f.streaming.Get(),
+		Session:         f.session.Get(),
+		TDXHosts:        f.hosts.Get(),
+		AutoSyncMinutes: f.autoSync.Get(),
 	}
 }
 
@@ -271,6 +275,7 @@ func (f *settingsForm) apply(v SettingsView) {
 	f.timeout.Set(v.Timeout)
 	f.maxTokens.Set(v.MaxTokens)
 	f.session.Set(v.Session)
+	f.autoSync.Set(v.AutoSyncMinutes)
 
 	f.hosts.Set(v.TDXHosts)
 }
@@ -331,14 +336,23 @@ func settingsAgentPanel(f *settingsForm) {
 }
 
 // settingsMarketPanel is the market data theme: where the quotes come
-// from.
+// from, and how often the app keeps them fresh on its own.
 func settingsMarketPanel(f *settingsForm) {
-	SectionCard("通达信主机", "行情来自通达信服务器；多个主机用逗号分隔，留空使用内置默认地址。", func() {
-		ui.Form(func() {
-			ui.Field("主机", func() {
-				ui.Autocomplete(f.hosts, hostSuggestions, ui.AutocompleteOptions{OpenOnClick: true}).
-					Placeholder("124.71.187.122:7709, 122.51.120.217:7709")
-			}).Description("通达信行情服务器的地址，形如 ip:端口；下拉里是内置的主机，多个用逗号分隔，留空用内置的主机列表。")
+	ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(16))).Children(func() {
+		SectionCard("通达信主机", "行情来自通达信服务器；多个主机用逗号分隔，留空使用内置默认地址。", func() {
+			ui.Form(func() {
+				ui.Field("主机", func() {
+					ui.Autocomplete(f.hosts, hostSuggestions, ui.AutocompleteOptions{OpenOnClick: true}).
+						Placeholder("124.71.187.122:7709, 122.51.120.217:7709")
+				}).Description("通达信行情服务器的地址，形如 ip:端口；下拉里是内置的主机，多个用逗号分隔，留空用内置的主机列表。")
+			})
+		})
+		SectionCard("自动同步", "桌面端开着的时候，自己把关注的数据保持新鲜。", func() {
+			ui.Form(func() {
+				ui.Field("同步间隔", func() {
+					ui.TextInput(f.autoSync).Placeholder("5")
+				}).Description("交易时段（09:15–15:15，工作日）内每隔多少分钟同步一次自选股与持仓的日线，单位分钟；留空用默认的 5 分钟。顶栏「刷新数据」不受此限制，随时可以手动刷新全市场。")
+			})
 		})
 	})
 }
@@ -379,16 +393,17 @@ func settingsStoragePanel(f *settingsForm) {
 // cannot change them.
 func settingsInputOf(v SettingsView) SettingsInput {
 	return SettingsInput{
-		AgentEnabled: v.AgentEnabled,
-		Provider:     v.Provider,
-		BaseURL:      v.BaseURL,
-		Model:        v.Model,
-		APIKeyEnv:    v.APIKeyEnv,
-		Timeout:      v.Timeout,
-		MaxTokens:    v.MaxTokens,
-		Streaming:    v.Streaming,
-		Session:      v.Session,
-		TDXHosts:     v.TDXHosts,
+		AgentEnabled:    v.AgentEnabled,
+		Provider:        v.Provider,
+		BaseURL:         v.BaseURL,
+		Model:           v.Model,
+		APIKeyEnv:       v.APIKeyEnv,
+		Timeout:         v.Timeout,
+		MaxTokens:       v.MaxTokens,
+		Streaming:       v.Streaming,
+		Session:         v.Session,
+		TDXHosts:        v.TDXHosts,
+		AutoSyncMinutes: v.AutoSyncMinutes,
 	}
 }
 

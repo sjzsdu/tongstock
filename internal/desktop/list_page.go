@@ -27,30 +27,26 @@ func MountListPages(sh *shell.Shell, svc ListPageService) {
 }
 
 // ListPage renders one migrated list page in the shell: the head with the
-// title, the data date and the refresh, then the table of the read model
-// (desktop-shell spec §3). Empty, error and loading are explicit, as
-// states.md asks.
+// title and the refresh, then the table of the read model (desktop-shell
+// spec §3). Empty, error and loading are explicit, as states.md asks.
+// The date and status of the data are the shell's business now: the top
+// bar shows them once for every page.
 func ListPage(svc ListPageService, pageID string, navigate func(string)) shell.Page {
 	return func(string) {
 		revision := ui.NewSignal(0)
 		data := ui.NewAsync(func() int { return revision.Get() }, func(ctx context.Context, _ int) (PageData, error) {
 			return svc.Page(ctx, pageID)
 		})
-		meta := ui.NewSignal("")
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
 		ui.Column().Style(shellPageStyle).Children(func() {
-			PageHeader(pageTitle(pageID), func() string { return meta.Get() }, func() {
+			PageHeader(pageTitle(pageID), nil, func() {
 				ui.Button("刷新").OnClick(refresh)
 			})
 			OfflineBanner(svc)
 			ui.Errored(func(err error, reset func()) {
 				ErrorState(err, reset)
 			}, func() {
-				// The line of the data date and the status is read inside
-				// the error boundary, so that a failed read shows the
-				// error and not a panic.
-				ui.Watch(func() string { return listMetaText(data) }, func(v, _ string) { meta.Set(v) })
 				ui.Loading(func() {
 					LoadingRows(3)
 				}, func() {
@@ -59,34 +55,6 @@ func ListPage(svc ListPageService, pageID string, navigate func(string)) shell.P
 			})
 		})
 	}
-}
-
-// listMetaText is the line of the data date and the status of the data,
-// which the head of the page shows under its title.
-func listMetaText(data *ui.Async[PageData]) string {
-	d := data.Get()
-	out := ""
-	if d.DataDate != "" {
-		out += "数据日期 " + d.DataDate
-	}
-	if d.Status != "" {
-		if out != "" {
-			out += " · "
-		}
-		out += "状态 " + d.Status
-	}
-	return out
-}
-
-// listMetaRow is the line of the data date and the status of the data,
-// under the head of the page.
-func listMetaRow(data *ui.Async[PageData]) {
-	ui.Show(func() bool {
-		d := data.Get()
-		return d.DataDate != "" || d.Status != ""
-	}, func() {
-		ui.Text(listMetaText(data)).Style(shellMutedText)
-	})
 }
 
 // listEmptyNote is what the page says when the list has no rows: the

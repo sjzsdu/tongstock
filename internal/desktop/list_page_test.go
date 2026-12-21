@@ -105,28 +105,23 @@ func countText(texts []string, want string) int {
 	return n
 }
 
-func TestTheListPageShowsTheColumnsTheRowsAndTheDataDate(t *testing.T) {
+func TestTheListPageShowsTheColumnsTheRowsAndTheRefresh(t *testing.T) {
 	svc := &fakePages{page: samplePage()}
 	tt := ui.NewTester(listPageView(ListPage(svc, PageMethods, nil)), 1280, 800)
 	settle(tt)
 
 	for _, want := range []string{
-		"我的选股方法", "数据日期 2026-12-16", "刷新",
+		"我的选股方法", "刷新",
 		"ID", "名称", "状态", "均线突破", "verified", "放量回踩",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the page does not show %q; texts %q", want, tt.Texts())
 		}
 	}
-}
-
-func TestTheListPageShowsTheDataStatusBesideTheDataDate(t *testing.T) {
-	svc := &fakePages{page: selectionPageData()}
-	tt := ui.NewTester(listPageView(ListPage(svc, PageSelection, nil)), 1280, 800)
-	settle(tt)
-
-	if !tt.HasText("数据日期 2026-12-17 · 状态 succeeded") {
-		t.Fatalf("the page does not show the status; texts %q", tt.Texts())
+	// The date and status of the data belong to the shell's top bar now,
+	// once for every page; the head of a page says them no more.
+	if tt.HasText("数据日期") || tt.HasText("状态 succeeded") {
+		t.Errorf("the page still shows the data date or status; texts %q", tt.Texts())
 	}
 }
 

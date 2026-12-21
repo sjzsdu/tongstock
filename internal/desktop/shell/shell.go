@@ -115,6 +115,14 @@ type Shell struct {
 	// status is the data state the chrome shows, fetched off the main
 	// thread.
 	status *ui.Async[Status]
+	// refreshError is what the top bar's refresh was answered with, kept
+	// until the next attempt so a failed refresh is said under the bar.
+	refreshError *ui.Signal[string]
+	// mainCtx is the window's main thread, kept so that work started from
+	// a goroutine — the periodic sync — can come back to it. The shell's
+	// signals may only be written there.
+	mainCtxMu sync.RWMutex
+	mainCtx   *ui.Context
 	// onSearch is what the search box does when the user presses Enter.
 	onSearch func(code string)
 	// stockSearcher is the backend's optional local search, used by the
@@ -143,6 +151,7 @@ func New(opts Options) *Shell {
 		revision:      ui.NewSignal(0),
 		search:        ui.NewSignal(""),
 		searchError:   ui.NewSignal(""),
+		refreshError:  ui.NewSignal(""),
 		navElements:   map[string]ui.Element{},
 		stockSearcher: stockSearcher,
 	}
@@ -254,6 +263,37 @@ func (s *Shell) Refresh() {
 	s.revision.Update(func(n int) int { return n + 1 })
 }
 
+// startRefresh asks the backend for the full refresh, and keeps what it
+// answers for the top bar to show under itself until the next attempt.
+func (s *Shell) startRefresh() {
+	s.refreshError.Set("")
+	if err := s.backend.Refresh(); err != nil {
+		s.refreshError.Set(err.Error())
+	}
+}
+
+// setMain remembers the window's main thread, which Post runs work on.
+func (s *Shell) setMain(c *ui.Context) {
+	s.mainCtxMu.Lock()
+	s.mainCtx = c
+	s.mainCtxMu.Unlock()
+}
+
+// Post runs fn on the window's main thread, from any goroutine: the way
+// to write the shell's signals from work the UI did not start. It reports
+// false when the window has no main thread yet, so the caller can try
+// again on its next tick instead of writing a signal from where it stands.
+func (s *Shell) Post(fn func()) bool {
+	s.mainCtxMu.RLock()
+	c := s.mainCtx
+	s.mainCtxMu.RUnlock()
+	if c == nil {
+		return false
+	}
+	c.Post(fn)
+	return true
+}
+
 // Content returns the content of the main window: the top bar, the sidebar
 // and the router's pages.
 func (s *Shell) Content() *ui.Content {
@@ -267,10 +307,18 @@ func (s *Shell) View() func() { return s.build }
 // build makes the window's chrome, once.
 func (s *Shell) build() {
 	c := ui.Current()
+	s.setMain(c)
 	c.SetTheme(shellTheme())
 	s.followMotionPreference(c)
 	s.status = ui.NewAsync(func() int { return s.revision.Get() }, func(ctx context.Context, _ int) (Status, error) {
 		return s.backend.Status(ctx)
+	})
+	// The chrome asks for the data state again when a sync ends: the top
+	// bar's date, badge and last-refresh time are the sync's result.
+	ui.Watch(func() bool { return s.backend.Syncing().Get() }, func(now, was bool) {
+		if was && !now {
+			s.Refresh()
+		}
 	})
 
 	// The sidebar stands at the left of the window, full height; the top

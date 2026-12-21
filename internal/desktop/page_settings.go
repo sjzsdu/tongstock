@@ -57,6 +57,9 @@ type SettingsView struct {
 	Streaming    bool   `json:"streaming"`
 	Session      string `json:"session"`
 	TDXHosts     string `json:"tdx_hosts"`
+	// AutoSyncMinutes is the interval of the periodic sync of the watched
+	// codes, in minutes; empty means the default applies.
+	AutoSyncMinutes string `json:"auto_sync_minutes"`
 	// The read-only ones: the database and the cache are opened when the
 	// app starts, so changing them needs a restart.
 	DatabaseDriver string `json:"database_driver"`
@@ -68,16 +71,17 @@ type SettingsView struct {
 
 // SettingsInput is what the user typed on the 配置 page.
 type SettingsInput struct {
-	AgentEnabled bool   `json:"agent_enabled"`
-	Provider     string `json:"provider"`
-	BaseURL      string `json:"base_url"`
-	Model        string `json:"model"`
-	APIKeyEnv    string `json:"api_key_env"`
-	Timeout      string `json:"timeout"`
-	MaxTokens    string `json:"max_tokens"`
-	Streaming    bool   `json:"streaming"`
-	Session      string `json:"session"`
-	TDXHosts     string `json:"tdx_hosts"`
+	AgentEnabled    bool   `json:"agent_enabled"`
+	Provider        string `json:"provider"`
+	BaseURL         string `json:"base_url"`
+	Model           string `json:"model"`
+	APIKeyEnv       string `json:"api_key_env"`
+	Timeout         string `json:"timeout"`
+	MaxTokens       string `json:"max_tokens"`
+	Streaming       bool   `json:"streaming"`
+	Session         string `json:"session"`
+	TDXHosts        string `json:"tdx_hosts"`
+	AutoSyncMinutes string `json:"auto_sync_minutes"`
 }
 
 // ConfigIssue is one thing that is wrong with the configuration. It says
@@ -118,21 +122,22 @@ func settingsView(cfg *config.Config) SettingsView {
 		return SettingsView{}
 	}
 	view := SettingsView{
-		AgentEnabled:   cfg.Agent.Enabled,
-		Provider:       cfg.Agent.Provider,
-		BaseURL:        cfg.Agent.BaseURL,
-		Model:          cfg.Agent.Model,
-		APIKeyEnv:      cfg.Agent.APIKeyEnv,
-		Timeout:        cfg.Agent.Timeout,
-		MaxTokens:      settingsMaxTokens(cfg.Agent.MaxTokens),
-		Streaming:      cfg.Agent.Streaming,
-		Session:        cfg.Agent.Session,
-		TDXHosts:       settingsHostsText(cfg.TDX.Hosts),
-		DatabaseDriver: cfg.Database.Driver,
-		DatabaseDSN:    cfg.Database.DSN,
-		CacheBackend:   cfg.Cache.Backend,
-		CacheDir:       cfg.Cache.Dir,
-		ConfigPath:     config.ConfigPath(),
+		AgentEnabled:    cfg.Agent.Enabled,
+		Provider:        cfg.Agent.Provider,
+		BaseURL:         cfg.Agent.BaseURL,
+		Model:           cfg.Agent.Model,
+		APIKeyEnv:       cfg.Agent.APIKeyEnv,
+		Timeout:         cfg.Agent.Timeout,
+		MaxTokens:       settingsMaxTokens(cfg.Agent.MaxTokens),
+		Streaming:       cfg.Agent.Streaming,
+		Session:         cfg.Agent.Session,
+		TDXHosts:        settingsHostsText(cfg.TDX.Hosts),
+		AutoSyncMinutes: settingsAutoSyncMinutes(cfg.Sync),
+		DatabaseDriver:  cfg.Database.Driver,
+		DatabaseDSN:     cfg.Database.DSN,
+		CacheBackend:    cfg.Cache.Backend,
+		CacheDir:        cfg.Cache.Dir,
+		ConfigPath:      config.ConfigPath(),
 	}
 	if env := strings.TrimSpace(cfg.Agent.APIKeyEnv); env != "" {
 		// The value of the key is never read into the page: the page
@@ -151,6 +156,15 @@ func settingsMaxTokens(maxTokens int) string {
 		return ""
 	}
 	return strconv.Itoa(maxTokens)
+}
+
+// settingsAutoSyncMinutes is the auto-sync interval as the input shows
+// it: empty when the default applies, for the same reason.
+func settingsAutoSyncMinutes(sync config.SyncConfig) string {
+	if sync.AutoIntervalMinutes <= 0 {
+		return ""
+	}
+	return strconv.Itoa(sync.AutoIntervalMinutes)
 }
 
 // settingsIssues are the things that are wrong with what the user typed.
@@ -179,6 +193,15 @@ func settingsIssues(in SettingsInput) []ConfigIssue {
 			add("max_tokens", "最大 Token 不是整数："+tokens)
 		case n <= 0:
 			add("max_tokens", "最大 Token 必须是正整数："+tokens)
+		}
+	}
+	if minutes := strings.TrimSpace(in.AutoSyncMinutes); minutes != "" {
+		n, err := strconv.Atoi(minutes)
+		switch {
+		case err != nil:
+			add("auto_sync_minutes", "自动同步间隔不是整数："+minutes)
+		case n < 1:
+			add("auto_sync_minutes", "自动同步间隔至少 1 分钟："+minutes)
 		}
 	}
 	if env := strings.TrimSpace(in.APIKeyEnv); env != "" && !validEnvName(env) {
@@ -248,5 +271,13 @@ func settingsConfig(base *config.Config, in SettingsInput) (*config.Config, erro
 	}
 	next.Agent = agent
 	next.TDX = config.TDXConfig{Hosts: settingsHosts(in.TDXHosts)}
+	next.Sync = config.SyncConfig{}
+	if minutes := strings.TrimSpace(in.AutoSyncMinutes); minutes != "" {
+		n, err := strconv.Atoi(minutes)
+		if err != nil {
+			return nil, fmt.Errorf("自动同步间隔不是整数：%s", minutes)
+		}
+		next.Sync.AutoIntervalMinutes = n
+	}
 	return &next, nil
 }
