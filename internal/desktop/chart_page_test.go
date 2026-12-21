@@ -163,6 +163,9 @@ func TestTheChartPageOffersTheStocksViewedLately(t *testing.T) {
 	navigate := func(path string) { routes = append(routes, path) }
 	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, navigate), ""), 1280, 800)
 	settle(tt)
+	// The cards read their quotes off the main thread: the stocks are
+	// there once that read lands.
+	settleUntil(tt, func() bool { return tt.HasText("600519") })
 
 	if !tt.HasText("最近查看") {
 		t.Fatalf("the page does not offer the stocks viewed lately; texts %q", tt.Texts())
@@ -182,6 +185,51 @@ func TestTheChartPageOffersTheStocksViewedLately(t *testing.T) {
 	settle(tt)
 	if len(routes) != 1 || routes[0] != "/chart/600519" {
 		t.Fatalf("the card went to %v, want [/chart/600519]", routes)
+	}
+}
+
+// quoteStock is the chart page's service with the quote read: the cards
+// of the stocks viewed lately show what it says of each.
+type quoteStock struct {
+	*fakeStock
+	details map[string]StockDetail
+}
+
+func (s *quoteStock) StockQuote(ctx context.Context, code string) (StockDetail, error) {
+	if detail, ok := s.details[code]; ok {
+		return detail, nil
+	}
+	return StockDetail{}, errors.New("没有这只股票的行情")
+}
+
+// TestTheChartPageShowsTheQuoteOfTheStocksViewedLately checks the cards:
+// the name of the stock, its price and its move, and the visit alone for
+// a stock the quote does not answer for.
+func TestTheChartPageShowsTheQuoteOfTheStocksViewedLately(t *testing.T) {
+	useTempUIState(t)
+	saveUIState(UIState{Version: uiStateVersion, Visits: []RecentVisit{
+		{Route: shell.RouteChartOf, Code: "600519", At: time.Date(2026, 12, 20, 15, 4, 0, 0, time.Local)},
+		{Route: shell.RouteChartOf, Code: "600036", At: time.Date(2026, 12, 19, 9, 32, 0, 0, time.Local)},
+	}})
+
+	stock := &quoteStock{
+		fakeStock: sampleStock(),
+		details: map[string]StockDetail{
+			"600519": {Code: "600519", Name: "贵州茅台", Price: 1452, ChangePct: 0.97},
+		},
+	}
+	tt := ui.NewTester(chartView(ChartPage(stock, &fakeOpener{}, nil), ""), 1280, 800)
+	settle(tt)
+	settleUntil(tt, func() bool { return tt.HasText("贵州茅台") })
+
+	for _, want := range []string{"贵州茅台", "1452.00", "+0.97%", "600519"} {
+		if !tt.HasText(want) {
+			t.Errorf("the card does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+	// The stock the quote does not answer for keeps the visit as its card.
+	if !tt.HasText("12-19 09:32") || !tt.HasText("600036") {
+		t.Errorf("the card of the stock without a quote says nothing of the visit; texts %q", tt.Texts())
 	}
 }
 

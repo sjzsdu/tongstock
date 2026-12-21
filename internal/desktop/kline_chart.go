@@ -38,6 +38,11 @@ const (
 	// price's, and an axis as wide as its labels alone would make the sub
 	// chart's plot narrower than the candles over it.
 	chartAxisWidth = 84
+	// chartPlotGap is the room between the candles and the sub chart: the
+	// price's lowest label hangs below its plot and the volume's highest
+	// above its own, so the gap holds the half of each that overlaps and
+	// leaves a few DIPs between them.
+	chartPlotGap = 24
 )
 
 // chartAxisLabel is what a tick of the chart says: its label on one line,
@@ -274,7 +279,11 @@ func klineChart(read func() KlineSeries, zoom func() *chartZoom, height int, vol
 	col := ui.Column().Style(style.Of(
 		style.Width(style.Fill),
 		style.Overflow(style.ClipX),
-		style.Gap(8),
+		// The axis labels are centered on their ticks, so the lowest price
+		// hangs below the candles and the highest volume above the bars:
+		// the two plots keep chartPlotGap between them, room enough for a
+		// label of each, so that neither covers the other.
+		style.Gap(chartPlotGap),
 	))
 	if height <= 0 {
 		col.Style(style.Of(style.Grow(1), style.MinHeight(0)))

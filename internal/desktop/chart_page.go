@@ -146,6 +146,17 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 		// recent are the stocks the user viewed lately, newest first:
 		// what the page without a code offers before anything else.
 		recent := chartRecentStocks()
+		// cards add the quote of each of them: the name, the price and
+		// how far it moved, read off the main thread, so that the page
+		// shows what it has meanwhile.
+		recentKeys := make([]string, 0, len(recent))
+		for _, stock := range recent {
+			recentKeys = append(recentKeys, stock.Code)
+		}
+		cards := ui.NewAsync(func() string { return strings.Join(recentKeys, ",") },
+			func(ctx context.Context, _ string) (chartRecentCards, error) {
+				return chartRecentCardsOf(ctx, svc, recent)
+			})
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			PageHeader("K 线与指标", func() string {
@@ -202,7 +213,7 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 				// note that says what the page is for and where else to
 				// pick a stock, not a dead end.
 				if len(recent) > 0 {
-					chartRecentRow(navigate, recent)
+					chartRecentRow(navigate, cards)
 				} else {
 					ui.Column().Style(style.Of(
 						style.Grow(1),
@@ -248,7 +259,7 @@ func ChartPage(svc ChartService, opener ChartWindowOpener, navigate func(string)
 						})
 					})
 				})
-				chartRecentRow(navigate, recent)
+				chartRecentRow(navigate, cards)
 			}
 		})
 	}
@@ -287,13 +298,51 @@ func chartRecentStocks() []chartRecent {
 	return stocks
 }
 
-// chartRecentRow is the row of the stocks viewed lately: a card each,
-// which opens its K-line page and says when it was viewed. It is given
-// what it shows, so that a page reads the visits once.
-func chartRecentRow(navigate func(string), stocks []chartRecent) {
-	if len(stocks) == 0 {
-		return
+// chartRecentCard is what a card of a stock viewed lately shows: the name
+// the quote gives it, its code, and how it stands now.
+type chartRecentCard struct {
+	Code      string
+	Name      string
+	Price     float64
+	ChangePct float64
+	Quoted    bool
+	At        time.Time
+}
+
+// chartRecentCards is what the row of the stocks viewed lately reads: the
+// cards in a value of their own, as an async holds one value and builds
+// what reads it once that value lands.
+type chartRecentCards struct {
+	Cards []chartRecentCard
+}
+
+// chartRecentCardsOf reads the cards of the stocks viewed lately: the
+// quote of each when the service gives one, and the visit alone when it
+// does not. A stock whose quote fails still gets a card: the page says
+// what it knows, not what it could not read.
+func chartRecentCardsOf(ctx context.Context, svc ChartService, stocks []chartRecent) (chartRecentCards, error) {
+	quote, _ := svc.(stockQuoteService)
+	out := chartRecentCards{Cards: make([]chartRecentCard, 0, len(stocks))}
+	for _, stock := range stocks {
+		card := chartRecentCard{Code: stock.Code, At: stock.At}
+		if quote != nil {
+			if detail, err := quote.StockQuote(ctx, stock.Code); err == nil {
+				card.Name = strings.TrimSpace(detail.Name)
+				card.Price = detail.Price
+				card.ChangePct = detail.ChangePct
+				card.Quoted = detail.Price > 0
+			}
+		}
+		out.Cards = append(out.Cards, card)
 	}
+	return out, nil
+}
+
+// chartRecentRow is the row of the stocks viewed lately: a card each, with
+// the name of the stock, its price and its move, which opens its K-line
+// page on a click. It is given the cards as the page reads them, so that
+// the quotes land off the main thread.
+func chartRecentRow(navigate func(string), cards *ui.Async[chartRecentCards]) {
 	ui.Column().Style(style.Of(
 		style.Width(style.Fill),
 		style.Gap(shell.Space8),
@@ -303,56 +352,133 @@ func chartRecentRow(navigate func(string), stocks []chartRecent) {
 			style.FontWeight(style.Bold),
 			style.TextColor(shell.Text),
 		))
+		ui.Loading(func() {
+			LoadingRows(2)
+		}, func() {
+			ui.Row().Style(style.Of(
+				style.Width(style.Fill),
+				style.Gap(shell.Space8),
+				style.Align(style.Center),
+				style.Wrap(true),
+			)).Children(func() {
+				// The cards are read in a For, so that what waits for the
+				// quotes is the list and not the page: the row is built
+				// again when they land.
+				ui.For(func() []chartRecentCard { return cards.Get().Cards },
+					func(card chartRecentCard) string { return card.Code },
+					func(card chartRecentCard) { chartRecentCardView(navigate, card) })
+			})
+		})
+	})
+}
+
+// chartRecentCardView draws one card of a stock viewed lately: its name,
+// its code, its price and its move, over the paper of a card, which opens
+// the K-line page of the stock on a click.
+func chartRecentCardView(navigate func(string), card chartRecentCard) {
+	ui.Column().Style(style.Of(
+		style.Width(190),
+		style.Background(shell.Surface),
+		style.BorderColor(shell.Border),
+		style.BorderWidth(1),
+		style.Radius(shell.Radius12),
+		style.Padding(shell.Space12),
+		style.Gap(shell.Space4),
+		style.Cursor(style.CursorPointer),
+		// The card says it opens on hover: its border takes the color of
+		// the links of the shell.
+		style.Hover(style.BorderColor(shell.Primary)),
+	)).Label("最近查看 " + card.Code).OnClick(func() {
+		if navigate != nil {
+			navigate(shell.ChartPath(card.Code))
+		}
+	}).Children(func() {
+		// The name over the code: the name is what the user knows the
+		// stock by, the code what tells it apart.
+		title := card.Name
+		if title == "" {
+			title = card.Code
+		}
 		ui.Row().Style(style.Of(
 			style.Width(style.Fill),
 			style.Gap(shell.Space8),
 			style.Align(style.Center),
-			style.Wrap(true),
 		)).Children(func() {
-			for _, stock := range stocks {
-				recent := stock
-				ui.Column().Style(style.Of(
-					style.Width(176),
-					style.Background(shell.Surface),
-					style.BorderColor(shell.Border),
-					style.BorderWidth(1),
-					style.Radius(shell.Radius12),
-					style.Padding(shell.Space12),
-					style.Gap(shell.Space4),
-					style.Cursor(style.CursorPointer),
-					// The card says it opens on hover: its border takes the
-					// color of the links of the shell.
-					style.Hover(style.BorderColor(shell.Primary)),
-				)).Label("最近查看 " + recent.Code).OnClick(func() {
-					if navigate != nil {
-						navigate(shell.ChartPath(recent.Code))
-					}
-				}).Children(func() {
-					ui.Row().Style(style.Of(
-						style.Width(style.Fill),
-						style.Gap(shell.Space8),
-						style.Align(style.Center),
-					)).Children(func() {
-						ui.Text(recent.Code).Style(style.Of(
-							style.FontSize(16),
-							style.FontWeight(style.Bold),
-							style.TextColor(shell.Text),
-							style.Font(monoFont),
-						))
-						ui.Spacer()
-						ui.Icon(chartArrowIcon).Style(style.Of(
-							style.FontSize(14),
-							style.TextColor(shell.TextMuted),
-						))
-					})
-					ui.Text(chartRecentTime(recent.At)).Style(style.Of(
-						style.FontSize(shell.FontSizeMuted),
-						style.TextColor(shell.TextMuted),
-					))
-				})
+			ui.Text(title).Style(style.Of(
+				style.FontSize(shell.FontSizeSection),
+				style.FontWeight(style.Bold),
+				style.TextColor(shell.Text),
+				style.NoWrap(true),
+			))
+			ui.Spacer()
+			if card.Quoted {
+				ui.Text(chartRecentChange(card)).Style(style.Of(
+					style.FontSize(shell.FontSizeMuted),
+					style.TextColor(chartSummaryColor(chartRecentDir(card))),
+					style.Font(monoFont),
+				))
+			} else {
+				ui.Icon(chartArrowIcon).Style(style.Of(
+					style.FontSize(14),
+					style.TextColor(shell.TextMuted),
+				))
+			}
+		})
+		ui.Row().Style(style.Of(
+			style.Width(style.Fill),
+			style.Gap(shell.Space8),
+			style.Align(style.Center),
+		)).Children(func() {
+			if card.Quoted {
+				ui.Text(chartRecentPrice(card)).Style(style.Of(
+					style.FontSize(16),
+					style.FontWeight(style.Bold),
+					style.TextColor(chartSummaryColor(chartRecentDir(card))),
+					style.Font(monoFont),
+				))
+				ui.Spacer()
+				ui.Text(card.Code).Style(style.Of(
+					style.FontSize(shell.FontSizeMuted),
+					style.TextColor(shell.TextMuted),
+					style.Font(monoFont),
+				))
+			} else {
+				ui.Text(chartRecentTime(card.At)).Style(style.Of(
+					style.FontSize(shell.FontSizeMuted),
+					style.TextColor(shell.TextMuted),
+				))
+				ui.Spacer()
+				ui.Icon(chartArrowIcon).Style(style.Of(
+					style.FontSize(14),
+					style.TextColor(shell.TextMuted),
+				))
 			}
 		})
 	})
+}
+
+// chartRecentDir is the direction of the move of a stock: up, down, or
+// flat, as the colors of the page read it.
+func chartRecentDir(card chartRecentCard) int {
+	switch {
+	case card.ChangePct > 0:
+		return 1
+	case card.ChangePct < 0:
+		return -1
+	}
+	return 0
+}
+
+// chartRecentPrice is the price of a stock in the card, two decimals as
+// the market quotes it.
+func chartRecentPrice(card chartRecentCard) string {
+	return strconv.FormatFloat(card.Price, 'f', 2, 64)
+}
+
+// chartRecentChange is the move of a stock in the card, signed as the
+// summary row of the chart writes it.
+func chartRecentChange(card chartRecentCard) string {
+	return fmt.Sprintf("%+.2f%%", card.ChangePct)
 }
 
 // chartRecentTime is when a stock was viewed: the day and the minute, or

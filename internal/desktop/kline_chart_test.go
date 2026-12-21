@@ -186,6 +186,26 @@ func TestTheChartZoomStopsAtItsMinimumAndAtAllItsBars(t *testing.T) {
 	}
 }
 
+// The lowest price label hangs below the candles and the highest volume
+// label above the bars, so the two plots keep room between them: without
+// it the labels stand over each other and the bottom of the chart is
+// unreadable.
+func TestTheChartKeepsRoomForTheLabelsBetweenItsPlots(t *testing.T) {
+	tt := newChartPage(t, &chartStock{series: chartBars(300)}, "600519")
+
+	price, ok := tt.Find("K线图")
+	if !ok {
+		t.Fatal("K 线页没有画出主图")
+	}
+	sub, ok := tt.Find("副图")
+	if !ok {
+		t.Fatal("K 线页没有画出副图")
+	}
+	if gap := sub.Y - (price.Y + price.H); gap < chartPlotGap {
+		t.Errorf("主图与副图只隔 %v，低于 %v：两边的刻度会叠在一起", gap, chartPlotGap)
+	}
+}
+
 // The candles and the sub chart under them stand in the same columns: the
 // right axis of each keeps the same width, so that a bar is right above
 // its volume rather than shifted by the wider labels of the one below.
