@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -38,6 +39,14 @@ func SettingsPage(svc SettingsService) shell.Page {
 		}
 
 		form := newSettingsForm(svc, view)
+		// pools 是「默认股票池」能选的池：内置池 + 用户自建池。服务不支持
+		// 读目录时退回内置目录。
+		pools := ui.NewAsync(func() int { return 0 }, func(ctx context.Context, _ int) ([]MethodPoolOption, error) {
+			if poolSvc, ok := svc.(MethodPoolService); ok {
+				return poolSvc.MethodPools(ctx)
+			}
+			return builtinPoolOptions(), nil
+		})
 		issues := ui.NewSignalFunc[[]ConfigIssue](nil, slices.Equal)
 		checked := ui.NewSignal("")
 		saving := ui.NewSignal(false)
@@ -152,7 +161,7 @@ func SettingsPage(svc SettingsService) shell.Page {
 				OfflineBanner(svc)
 				ui.TabPanels(tab,
 					func() { settingsAgentPanel(form) },
-					func() { settingsMarketPanel(form) },
+					func() { settingsMarketPanel(form, pools) },
 					func() { settingsStoragePanel(form) },
 				)
 				// The answer of a check is the detail of a check the
@@ -202,6 +211,8 @@ type settingsForm struct {
 	autoSync  *ui.Signal[string]
 	// autoRevalidate 是「数据更新后自动重验」这个开关。
 	autoRevalidate *ui.Signal[bool]
+	// defaultPool 是不声明股票池时用的池。
+	defaultPool *ui.Signal[string]
 
 	// current is the configuration the page shows: the one it was built
 	// with, then the one a save returned.
@@ -225,6 +236,7 @@ func newSettingsForm(svc SettingsService, view SettingsView) *settingsForm {
 		hosts:          ui.NewSignal(view.TDXHosts),
 		autoSync:       ui.NewSignal(view.AutoSyncMinutes),
 		autoRevalidate: ui.NewSignal(view.AutoRevalidateMethods),
+		defaultPool:    ui.NewSignal(view.DefaultPool),
 		current:        ui.NewSignal(view),
 	}
 }
@@ -244,6 +256,7 @@ func (f *settingsForm) input() SettingsInput {
 		TDXHosts:              f.hosts.Peek(),
 		AutoSyncMinutes:       f.autoSync.Peek(),
 		AutoRevalidateMethods: f.autoRevalidate.Peek(),
+		DefaultPool:           f.defaultPool.Peek(),
 	}
 }
 
@@ -263,6 +276,7 @@ func (f *settingsForm) typedInput() SettingsInput {
 		TDXHosts:              f.hosts.Get(),
 		AutoSyncMinutes:       f.autoSync.Get(),
 		AutoRevalidateMethods: f.autoRevalidate.Get(),
+		DefaultPool:           f.defaultPool.Get(),
 	}
 }
 
@@ -282,6 +296,7 @@ func (f *settingsForm) apply(v SettingsView) {
 	f.session.Set(v.Session)
 	f.autoSync.Set(v.AutoSyncMinutes)
 	f.autoRevalidate.Set(v.AutoRevalidateMethods)
+	f.defaultPool.Set(v.DefaultPool)
 
 	f.hosts.Set(v.TDXHosts)
 }
@@ -343,7 +358,7 @@ func settingsAgentPanel(f *settingsForm) {
 
 // settingsMarketPanel is the market data theme: where the quotes come
 // from, and how often the app keeps them fresh on its own.
-func settingsMarketPanel(f *settingsForm) {
+func settingsMarketPanel(f *settingsForm, pools *ui.Async[[]MethodPoolOption]) {
 	ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(16))).Children(func() {
 		SectionCard("通达信主机", "行情来自通达信服务器；多个主机用逗号分隔，留空使用内置默认地址。", func() {
 			ui.Form(func() {
@@ -351,6 +366,13 @@ func settingsMarketPanel(f *settingsForm) {
 					ui.Autocomplete(f.hosts, hostSuggestions, ui.AutocompleteOptions{OpenOnClick: true}).
 						Placeholder("124.71.187.122:7709, 122.51.120.217:7709")
 				}).Description("通达信行情服务器的地址，形如 ip:端口；下拉里是内置的主机，多个用逗号分隔，留空用内置的主机列表。")
+			})
+		})
+		SectionCard("默认股票池", "方法没有声明股票池时用它；每个方法也可以在向导里挑自己的池。", func() {
+			ui.Form(func() {
+				ui.Field("默认股票池", func() {
+					methodPoolPicker(pools, f.defaultPool)
+				}).Description("默认池是「全市场可交易」：除 ST、停牌、退市、上市不满 60 天的 A 股。换成一个更窄的池，新方法默认就在那个池里选股和验证。")
 			})
 		})
 		SectionCard("自动同步", "桌面端开着的时候，自己把关注的数据保持新鲜。", func() {
@@ -414,6 +436,7 @@ func settingsInputOf(v SettingsView) SettingsInput {
 		TDXHosts:              v.TDXHosts,
 		AutoSyncMinutes:       v.AutoSyncMinutes,
 		AutoRevalidateMethods: v.AutoRevalidateMethods,
+		DefaultPool:           v.DefaultPool,
 	}
 }
 

@@ -248,6 +248,115 @@ func TestTheScreenCardKeepsTheCodesWhenTheSignalsChange(t *testing.T) {
 	}
 }
 
+// fakeSignalPageService serves the whole 信号筛选 page: the read models of
+// the run that took part in it, and the batch screen.
+type fakeSignalPageService struct {
+	*fakeSelectionService
+	*fakeScreener
+}
+
+// The page opens on the code screen when the service supports it: the
+// whole-market run is the other tab, not a card over the code screen.
+func TestTheSelectionPageOpensOnTheCodeScreen(t *testing.T) {
+	svc := &fakeSignalPageService{
+		fakeSelectionService: &fakeSelectionService{
+			fakeActionService: &fakeActionService{pages: map[string]PageData{PageSelection: selectionResultsModel()}},
+			view:              SelectionMethodsView{RunID: "selection-1", RunDate: "2026-12-21"},
+		},
+		fakeScreener: &fakeScreener{rows: map[string][]ScreenRow{}},
+	}
+	page := SelectionPageWithNavigate(svc, func(string) {})
+	tt := ui.NewTester(func() { page("") }, 1280, 800)
+	settle(tt)
+
+	for _, want := range []string{"按代码筛选", "全市场选股", "批量检查输入的代码", "筛选结果"} {
+		if !tt.HasText(want) {
+			t.Errorf("the page does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("运行选股") {
+		t.Errorf("the full-market run shows on the code tab; texts %q", tt.Texts())
+	}
+}
+
+// Switching tabs shows the other job and hides the first one, and coming
+// back keeps the codes, the signals and the rows the user left there.
+func TestTheSelectionPageKeepsTheCodeScreenWhenTheTabChanges(t *testing.T) {
+	svc := &fakeSignalPageService{
+		fakeSelectionService: &fakeSelectionService{
+			fakeActionService: &fakeActionService{pages: map[string]PageData{PageSelection: selectionResultsModel()}},
+			view:              SelectionMethodsView{RunID: "selection-1", RunDate: "2026-12-21"},
+		},
+		fakeScreener: &fakeScreener{rows: map[string][]ScreenRow{
+			"golden_cross": {{Code: "600519", Date: "2026-12-18", Close: 1452}},
+		}},
+	}
+	page := SelectionPageWithNavigate(svc, func(string) {})
+	tt := ui.NewTester(func() { page("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Focus("股票代码"); err != nil {
+		t.Fatalf("the page has no code field: %v", err)
+	}
+	tt.Type("600519")
+	if err := tt.Click("金叉"); err != nil {
+		t.Fatalf("the page has no 金叉 checkbox: %v", err)
+	}
+	if err := tt.Click("筛选"); err != nil {
+		t.Fatalf("the page has no 筛选 button: %v", err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("筛选完成") })
+
+	if err := tt.Click("全市场选股"); err != nil {
+		t.Fatalf("the page has no 全市场选股 tab: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("运行选股") || !tt.HasText("选股结果") {
+		t.Errorf("the full-market tab does not show the run and its results; texts %q", tt.Texts())
+	}
+	if tt.HasText("批量检查输入的代码") {
+		t.Errorf("the code screen still shows on the full-market tab; texts %q", tt.Texts())
+	}
+
+	if err := tt.Click("按代码筛选"); err != nil {
+		t.Fatalf("the page has no 按代码筛选 tab: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("筛选完成：1 只") || !tt.HasText("600519") {
+		t.Errorf("the code screen lost its rows when the tab changed; texts %q", tt.Texts())
+	}
+}
+
+// A row of the code screen opens the stock it names.
+func TestTheScreenCardOpensTheStockOfAHit(t *testing.T) {
+	svc := &fakeScreener{rows: map[string][]ScreenRow{
+		"golden_cross": {{Code: "600519", Date: "2026-12-18", Close: 1452}},
+	}}
+	var opened string
+	tt := ui.NewTester(func() { screenCardWithNavigate(svc, func(path string) { opened = path }) }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Focus("股票代码"); err != nil {
+		t.Fatalf("the card has no code field: %v", err)
+	}
+	tt.Type("600519")
+	if err := tt.Click("金叉"); err != nil {
+		t.Fatalf("the card has no 金叉 checkbox: %v", err)
+	}
+	if err := tt.Click("筛选"); err != nil {
+		t.Fatalf("the card has no 筛选 button: %v", err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("2026-12-18") })
+
+	if err := tt.Click("2026-12-18"); err != nil {
+		t.Fatalf("the row cannot be clicked: %v", err)
+	}
+	settle(tt)
+	if opened != "/stock/600519" {
+		t.Fatalf("the row opened %q, want /stock/600519", opened)
+	}
+}
+
 // fakeActionService is the action service of the pages of the tests: it
 // answers the read models it was given and does nothing else.
 type fakeActionService struct {
@@ -339,7 +448,7 @@ func TestTheScreenCardSaysThatItChecksOnlyTheCodesTheUserGave(t *testing.T) {
 	if !tt.HasText("批量检查输入的代码") {
 		t.Fatalf("the card does not say what it does; texts %q", tt.Texts())
 	}
-	if !tt.HasText("只检查你输入的代码；全市场选股请用今日决策/我的选股方法。") {
+	if !tt.HasText("只检查你输入的代码；全市场选股请切到「全市场选股」。") {
 		t.Fatalf("the card does not say the range of the screen; texts %q", tt.Texts())
 	}
 }

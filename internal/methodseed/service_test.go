@@ -132,7 +132,9 @@ type seedHarness struct {
 	evidence *fakeEvidenceSink
 }
 
-func newSeedHarness(t *testing.T) *seedHarness {
+// newSeedHarness 造一个种子服务的测试替身。传入 pools 时，服务会按方法
+// 声明的股票池解析成分股。
+func newSeedHarness(t *testing.T, pools ...PoolResolver) *seedHarness {
 	t.Helper()
 	store, err := storage.New(storage.Config{Driver: "sqlite3", DSN: filepath.Join(t.TempDir(), "registry.db")})
 	if err != nil {
@@ -151,14 +153,18 @@ func newSeedHarness(t *testing.T) *seedHarness {
 		t.Fatal(err)
 	}
 	evidence := &fakeEvidenceSink{}
-	svc, err := NewService(Deps{
+	deps := Deps{
 		Registry:  registry,
 		Snapshots: fakeSnapshots{},
 		Bars:      fakeBars{},
 		Benchmark: fakeBenchmark{},
 		Evidence:  evidence,
 		Universe:  fakeUniverse{codes: []string{"600000", "600001", "600002", "600003", "600004", "600005"}},
-	})
+	}
+	if len(pools) > 0 {
+		deps.Pools = pools[0]
+	}
+	svc, err := NewService(deps)
 	if err != nil {
 		t.Fatal(err)
 	}

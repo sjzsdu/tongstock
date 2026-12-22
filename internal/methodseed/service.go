@@ -11,6 +11,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/methodregistry"
 	"github.com/sjzsdu/tongstock/internal/methods"
 	"github.com/sjzsdu/tongstock/internal/paradigm"
+	"github.com/sjzsdu/tongstock/internal/universe"
 	"github.com/sjzsdu/tongstock/internal/validation"
 )
 
@@ -34,6 +35,14 @@ type UniverseResolver interface {
 	ResolveUniverse(ctx context.Context, snapshotID string, minBars, maxCodes int) ([]string, int, error)
 }
 
+// PoolResolver 按股票池解析验证用的成分股（可选）。
+//
+// 它让「方法声明了哪个池」在验证时真的生效：方法在自己的池上回测，
+// 而不是所有方法都摊在整个市场上。没有它时，服务退回默认池。
+type PoolResolver interface {
+	Resolve(ctx context.Context, poolID, date string, pitSafe bool) ([]string, error)
+}
+
 // Deps 是内置示例方法载入的装配依赖。
 type Deps struct {
 	Registry  *methodregistry.Registry
@@ -42,6 +51,8 @@ type Deps struct {
 	Benchmark validation.BenchmarkProvider
 	Evidence  EvidenceSink
 	Universe  UniverseResolver
+	// Pools 按方法声明的股票池解析成分股；没有它时所有方法都在默认池上验证。
+	Pools PoolResolver
 }
 
 // Service 编排「编译 → 真实回测 → 注册」。
@@ -64,7 +75,7 @@ func NewService(deps Deps) (*Service, error) {
 // Run 载入内置示例方法：逐个编译、在冻结真实数据上做全池回测、按真实结果注册到方法库。
 // 任何方法是否可信完全由验证工厂决定；未过门槛的方法如实标注，绝不硬编码为 verified。
 func (s *Service) Run(ctx context.Context, opts Options) (*Result, error) {
-	snapshot, universe, skippedUniverse, err := s.resolveInput(ctx, opts)
+	snapshot, defaultUniverse, skippedUniverse, err := s.resolveInput(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +109,7 @@ func (s *Service) Run(ctx context.Context, opts Options) (*Result, error) {
 	}
 	res := &Result{
 		SnapshotID:   snapshot.ID,
-		UniverseSize: len(universe) + skippedUniverse,
+		UniverseSize: len(defaultUniverse) + skippedUniverse,
 		DateStart:    snapshot.DateRange.Start,
 		DateEnd:      snapshot.DateRange.End,
 		Outcomes:     make([]Outcome, 0, len(seeds)),
@@ -112,7 +123,7 @@ func (s *Service) Run(ctx context.Context, opts Options) (*Result, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		outcome := s.loadOne(ctx, seed, snapshot, universe, opts)
+		outcome := s.loadOne(ctx, seed, snapshot, defaultUniverse, opts)
 		res.Outcomes = append(res.Outcomes, outcome)
 		if outcome.MethodID != "" {
 			res.Registered++
@@ -133,11 +144,11 @@ func (s *Service) resolveInput(ctx context.Context, opts Options) (*paradigm.Dat
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("resolve live data source: %w", err)
 	}
-	universe, skipped, err := s.resolveUniverse(ctx, "", opts)
+	defaultUniverse, skipped, err := s.resolveUniverse(ctx, "", opts)
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	return snapshot, universe, skipped, nil
+	return snapshot, defaultUniverse, skipped, nil
 }
 
 func (s *Service) resolveUniverse(ctx context.Context, snapshotID string, opts Options) ([]string, int, error) {
@@ -148,7 +159,7 @@ func (s *Service) resolveUniverse(ctx context.Context, snapshotID string, opts O
 		return nil, 0, fmt.Errorf("no explicit universe and no universe resolver configured")
 	}
 	// MaxCodes<=0 表示不设上限：使用快照内全部合格股票。
-	codes, skipped, err := s.deps.Universe.ResolveUniverse(ctx, snapshotID, 30, opts.MaxCodes)
+	codes, skipped, err := s.deps.Universe.ResolveUniverse(ctx, snapshotID, minValidationBars, opts.MaxCodes)
 	if err != nil {
 		return nil, 0, fmt.Errorf("resolve snapshot universe: %w", err)
 	}
@@ -158,8 +169,15 @@ func (s *Service) resolveUniverse(ctx context.Context, snapshotID string, opts O
 	return codes, skipped, nil
 }
 
+// minValidationBars 是验证要求的最少日线根数：不足这个根数的股票没有
+// 足够的可交易历史，不进任何方法的验证池。
+const minValidationBars = 30
+
 // loadOne 编译、验证并注册单个种子方法。
-func (s *Service) loadOne(ctx context.Context, seed methods.SeedCandidate, snapshot *paradigm.DatasetSnapshot, universe []string, opts Options) Outcome {
+//
+// defaultUniverse 是默认池（活表里所有日线够长的股票）；方法自己声明了
+// 股票池时，回测改在它自己的池上跑。
+func (s *Service) loadOne(ctx context.Context, seed methods.SeedCandidate, snapshot *paradigm.DatasetSnapshot, defaultUniverse []string, opts Options) Outcome {
 	out := Outcome{Key: seed.Key}
 	if seed.Candidate == nil {
 		out.Status = "invalid"
@@ -200,11 +218,28 @@ func (s *Service) loadOne(ctx context.Context, seed methods.SeedCandidate, snaps
 		}
 	}
 
+	// 股票池：这个方法在哪些股票上被验证。方法声明了哪个池，就用哪个池；
+	// 没声明（或池不在目录里）用默认池。调用方显式给了代码列表时以它为准。
+	codes, skipped, poolNote, err := s.resolveSeedUniverse(ctx, compiled, snapshot, defaultUniverse, opts)
+	if err != nil {
+		out.Status = "failed"
+		out.Error = err.Error()
+		return out
+	}
+	out.Universe = poolIDOf(compiled)
+	out.UniverseSize = len(codes)
+	switch {
+	case poolNote != "":
+		out.Note = poolNote
+	case skipped > 0:
+		out.Note = fmt.Sprintf("股票池 %s 里有 %d 只股票日线不足 %d 根，没有参与验证", out.Universe, skipped, minValidationBars)
+	}
+
 	job := validation.ValidationJob{
 		MethodHash:      compiled.ContentHash,
 		MethodName:      compiled.Name,
 		SnapshotID:      snapshot.ID,
-		Universe:        universe,
+		Universe:        codes,
 		DateStart:       snapshot.DateRange.Start,
 		DateEnd:         snapshot.DateRange.End,
 		SplitType:       opts.SplitType,
@@ -359,4 +394,66 @@ func diagnosticsSummary(diags []methods.Diagnostic) string {
 
 func exitSummary(m *methods.CompiledMethod) string {
 	return methods.ExitSummary(m)
+}
+
+// poolIDOf 是这个方法声明的股票池；没声明就是默认池。
+func poolIDOf(compiled *methods.CompiledMethod) string {
+	if compiled == nil {
+		return universe.DefaultPoolID
+	}
+	if id := strings.TrimSpace(compiled.Scope.Universe); id != "" {
+		return id
+	}
+	return universe.DefaultPoolID
+}
+
+// resolveSeedUniverse 决定这个方法在哪些股票上被验证。
+//
+// 口径（按优先级）：
+//  1. 调用方显式给了代码列表（CLI 的 --universe）→ 用它，它压过一切；
+//  2. 方法声明了目录里有的池 → 解析那个池的成分股。历史回测只用时点安全的
+//     条件（板块/交易所/ST/可交易性），市值、价格这类当天的值不进回测；
+//  3. 方法没声明池，或声明的池不在目录里 → 用默认池，并把这个事实写进
+//     Outcome.Note，页面上如实显示。
+//
+// 池里的股票还要有足够的日线：默认池那份列表已经按最少根数过滤过，取交集
+// 就是「在这个池里、且历史够长」的股票。
+func (s *Service) resolveSeedUniverse(ctx context.Context, compiled *methods.CompiledMethod,
+	snapshot *paradigm.DatasetSnapshot, defaultUniverse []string, opts Options) ([]string, int, string, error) {
+	if len(opts.Universe) > 0 {
+		return dedupeCodes(opts.Universe), 0, "调用方指定了股票池", nil
+	}
+	poolID := poolIDOf(compiled)
+	if poolID == universe.DefaultPoolID || s.deps.Pools == nil {
+		note := ""
+		if s.deps.Pools == nil {
+			note = "当前内核不解析股票池，验证在默认池（全市场可交易）上跑"
+		}
+		return defaultUniverse, 0, note, nil
+	}
+	if !universe.IsKnown(poolID) {
+		return defaultUniverse, 0, "股票池 " + poolID + " 不在目录里，验证在默认池（全市场可交易）上跑", nil
+	}
+	date := snapshot.DateRange.End
+	codes, err := s.deps.Pools.Resolve(ctx, poolID, date, true)
+	if err != nil {
+		return nil, 0, "", fmt.Errorf("解析股票池 %s 失败: %w", poolID, err)
+	}
+	enough := make(map[string]bool, len(defaultUniverse))
+	for _, code := range defaultUniverse {
+		enough[code] = true
+	}
+	out := make([]string, 0, len(codes))
+	skipped := 0
+	for _, code := range codes {
+		if enough[code] {
+			out = append(out, code)
+			continue
+		}
+		skipped++
+	}
+	if len(out) == 0 {
+		return nil, 0, "", fmt.Errorf("股票池 %s 在验证窗口里没有足够日线（至少 %d 根）的股票", poolID, minValidationBars)
+	}
+	return out, skipped, "", nil
 }

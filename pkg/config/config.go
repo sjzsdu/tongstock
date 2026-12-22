@@ -19,6 +19,15 @@ type Config struct {
 	Database DatabaseConfig `yaml:"database"`
 	Agent    AgentConfig    `yaml:"agent"`
 	Sync     SyncConfig     `yaml:"sync"`
+	Universe UniverseConfig `yaml:"universe"`
+}
+
+// UniverseConfig 股票池配置：方法不声明股票池时用哪个池。
+type UniverseConfig struct {
+	// DefaultPool 是默认池的 ID（universe_usable / universe_main /
+	// universe_gem / universe_star / universe_beijing，或 pool:<股票池ID>）。
+	// 留空 = 内置默认池（全市场可交易）。
+	DefaultPool string `yaml:"default_pool"`
 }
 
 // SyncConfig 数据同步配置：桌面端开着的时候怎么自己把数据保持新鲜。
@@ -229,6 +238,12 @@ sync:
   # 重验是一次全池回测，代价不小；打开后每次全市场数据更新都会触发。
   # auto_revalidate_methods: false
 
+# 股票池配置：方法不声明股票池时用哪个池（默认全市场可交易）。
+# 可选值：universe_usable / universe_main / universe_gem / universe_star /
+# universe_beijing，或 pool:<「股票池」页里自建池的ID>。
+# universe:
+#   default_pool: universe_usable
+
 # AI Agent 配置（可选；桌面端与 CLI 共用同一段配置）
 # 模型访问统一走 TongStock 自有的 OpenAI-compatible 适配层。
 # 旧字段 backend / home / config 已退役：仍配置它们会在启动时直接报错，
@@ -358,6 +373,9 @@ func parseConfig(data []byte) (*Config, error) {
 		merged.Sync.AutoIntervalMinutes = tmp.Sync.AutoIntervalMinutes
 	}
 	merged.Sync.AutoRevalidateMethods = tmp.Sync.AutoRevalidateMethods
+	if pool := strings.TrimSpace(tmp.Universe.DefaultPool); pool != "" {
+		merged.Universe.DefaultPool = pool
+	}
 
 	return merged, nil
 }

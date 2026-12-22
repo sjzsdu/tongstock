@@ -16,6 +16,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/adapter/paradigmrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/positiondecisionrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/selectionrepo"
+	"github.com/sjzsdu/tongstock/internal/adapter/universerepo"
 	"github.com/sjzsdu/tongstock/internal/automation"
 	"github.com/sjzsdu/tongstock/internal/core"
 	"github.com/sjzsdu/tongstock/internal/ledger"
@@ -82,6 +83,10 @@ func Start(engine *core.Engine) (*Services, error) {
 	selectionEngine, err := selection.NewEngine(snapshots, methods, selections)
 	if err != nil {
 		return nil, fmt.Errorf("初始化选股引擎失败: %w", err)
+	}
+	// 方法声明了哪个股票池，它就只在那个池里选。
+	if pools, err := universerepo.New(store); err == nil {
+		selectionEngine.SetPools(pools)
 	}
 	positionEngine, err := positiondecision.NewEngine(snapshots, holdings, methods, positions)
 	if err != nil {

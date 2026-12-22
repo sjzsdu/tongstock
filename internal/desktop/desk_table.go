@@ -77,6 +77,8 @@ var listColumnSpecs = map[string]listColumnSpec{
 	"code":        {width: 88},
 	"action":      {width: 88},
 	"score":       {width: 80},
+	"signals":     {width: 180, long: true},
+	"err":         {width: 200, long: true},
 	"version":     {width: 64},
 	"health":      {width: 80},
 	"side":        {width: 64},

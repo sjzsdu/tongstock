@@ -4,7 +4,7 @@
 >
 > 文档含：现状诊断（含本机真实数据）→ 设计原则 → 信息架构 → 三个页面的逐块规格 → 文案规范 → 数据契约 → 文件级改动地图 → 验收标准 → 非目标。
 >
-> 状态：设计已定稿并**已实现**（P0 + P1 + P2）。实现状态与两处偏离见文末第 12 章。
+> 状态：设计已定稿并**已实现**（P0 + P1 + P2 + 第 13 章的股票池绑定）。实现状态与两处偏离见文末第 12 章，股票池改造见第 13 章。
 
 ---
 
@@ -590,3 +590,123 @@ ValidateDraft(draft MethodDraft) (MethodDraftDiagnostics, error)  // 编译检�
 | A8 | 通过 | `ForceRevalidate` 让重跑验证真的重跑并追加版本（见 12.2） |
 | A9 | 通过 | 页面不编造数据；未接通后端的按钮不显示 |
 | A10 | 通过 | 验证门槛数值未改动（`validation/critic.go`、`ai_critic/critic.go` 未动） |
+
+---
+
+## 13. 股票池绑定（2026-12-21 追加）
+
+### 13.1 为什么要改
+
+用户原话：**「每一个方法都要对应一个适当的股票池，而不是全部的股票池；当然不指定股票池时，使用的是默认的股票池。」**
+
+改之前，「股票池」这个字段在四个环节上都没有真正生效：
+
+| 环节 | 改前的实际行为 | 问题 |
+|---|---|---|
+| 方法库存 | 15 个内置种子全部标 `universe_usable` | 所有方法一个池，池成了装饰 |
+| 验证 | `methodseed` 整批共用一个池（活表全市场 5185 只） | 证据是「全市场口径」，方法的适用对象没有被表达 |
+| 选股 | `internal/selection/scope.go` 明写 fail-open，池标签被忽略 | 池不参与选股，方法和整个市场仍然绑死 |
+| 向导 | 下拉里给 `universe_csi300` / `csi800` / `csi1000` | 本地没有成分股数据，是假标签 |
+
+结论：池必须从「一个字段」变成「方法契约的一部分」——验证在它上面回测，选股在它里面选，不声明就用默认池。
+
+### 13.2 池目录
+
+`internal/universe` 是池目录（领域层）：一个池就是一组可机器判定的条件 + 一个中文名。
+
+| 池 ID | 中文名 | 成分口径 | 本机解析只数（2026-12-22） |
+|---|---|---|---|
+| `universe_usable` | 全市场可交易 | 沪深主板 + 创业板 + 科创板 + 北交所，去除 ST / 停牌 / 退市 / 上市不满 60 天 | 5221 |
+| `universe_main` | 沪深主板 | 60 / 00 开头，叠加可交易过滤 | 3194 |
+| `universe_gem` | 创业板 | 300 / 301 开头，叠加可交易过滤 | 1410 |
+| `universe_star` | 科创板 | 688 开头，叠加可交易过滤 | 617 |
+| `universe_beijing` | 北交所 | 8 / 4 开头，叠加可交易过滤 | 0 |
+| `pool:<股票池ID>` | 用户自建池 | 池里的自定义条件 + 停牌 / 退市 / 上市天数过滤 | 取决于池 |
+
+- **默认池** = `universe_usable`，设置页可改（配置项 `universe.default_pool`）；方法不声明池时用它。
+- **北交所池如实是 0 只**：本机 `stockinfo` 里没有 8 / 4 开头的代码（5221 只股票 = 1493 只 0 开头主板 + 1410 只创业板 + 2318 只 6 开头），页面显示 0 而不是编一只出来。
+- **不做市值分层池**：方法的 scope 已经有市值下限 / 上限，再加一层市值池就是同一件事两个入口。
+- **删掉 `universe_csi300` / `csi800` / `csi1000`**：本地没有成分股数据，留着就是骗人。
+
+### 13.3 两个环节都生效
+
+| 环节 | 实现 | 口径 |
+|---|---|---|
+| 验证 | `methodseed.resolveSeedUniverse` | 方法的池在验证窗口结束日按 PIT 口径解析，与「日线根数够长」的股票取交集；证据里的 `universe_size` 就是实际参与验证的股票数 |
+| 选股 | `selection.resolveMethodPool` | 池 ∩ 当天快照；池外不逐只记排除，记一条方法级排除 `method_universe_pool`（含池外数量）；池与快照交集为空 → `method_universe_empty` |
+
+三条兜底口径（宁可少限制，也不假装能选）：
+
+1. **方法没声明池** → 不限制，整个快照宇宙参与，与从前一致。
+2. **声明的池不在目录里**（老的、只带标签的方法）→ 同样不限制：不能因为一个看不懂的标签就选不出票；页面把它标成「未知池」。
+3. **池解析失败** → 报错，不静默降级成全市场。
+
+**池进内容哈希** ⇒ 改池等于新变体（新方法），不是新版本 ⇒ 旧的 15 条 `seed-*` 方法行必须作废（审计保留），否则同一个方法会同时存在两套口径的证据。
+
+### 13.4 时点安全
+
+| 属性 | 能否进历史回测 | 理由 |
+|---|---|---|
+| 板块 / 代码前缀 | ✅ | 由代码决定，一辈子不变 |
+| 交易所 | ✅ | 同上 |
+| ST / 停牌 / 退市 / 上市天数 | ✅ | 证券状态而非行情数值，按交易日用状态历史重建 |
+| 市值 / 价格 / 换手率 / 涨跌幅 / 量比 | ❌ | 只有当天的值；拿今天看到的行情去筛昨天买什么，就是未来函数 |
+
+自建池在历史回测里只允许 `exchange` / `board` / `excludeST` 三个字段（`universerepo.pitSafeFields`），其余字段直接跳过——宁可少一个条件，也不能让未来数据混进回测。
+
+**已知边界**：自建池的 `excludeST` 取 `stockinfo.st_flag` 的当前值，不是状态历史（活表状态历史不全时以现值为准），所以自建池的 ST 排除在历史回测里略偏保守；内置池的 ST / 停牌 / 退市 / 上市天数是按交易日重建的，没有这个问题。
+
+### 13.5 数据动作与真实结果
+
+**数据动作**：先删掉 15 条旧 `seed-*` 方法行（审计保留，理由：内置种子重新分配股票池），再按新池重跑全部 15 个种子。
+
+| 方法 | 股票池 | 参与验证股票数 | 样本外交易 | 夏普 | 状态 |
+|---|---|---|---|---|---|
+| ma_alignment 均线多头 | 沪深主板 | 3164 | 10961 | -0.769 | rejected |
+| macd_bull MACD 多头 | 沪深主板 | 3164 | 10320 | -0.113 | rejected |
+| trend_pullback 趋势回踩 | 沪深主板 | 3164 | 12202 | -0.536 | rejected |
+| low_vol_uptrend 低波动趋势 | 沪深主板 | 3164 | 7520 | 0.131 | rejected |
+| kdj_low_uptrend KDJ 低位承接 | 沪深主板 | 3164 | 3893 | -0.915 | rejected |
+| vol_dryup_pullback 缩量回踩 | 沪深主板 | 3164 | 4654 | -0.146 | rejected |
+| volume_breakout 量价突破 | 创业板 | 1402 | 4350 | 0.001 | rejected |
+| gap_up_strength 跳空强势 | 创业板 | 1402 | 3821 | -1.236 | rejected |
+| rsi_oversold 超卖反转 | 全市场可交易 | 5185 | 17781 | -0.141 | rejected |
+| rsi6_extreme_reversal 短周期极端超卖 | 全市场可交易 | 5185 | 11447 | -0.210 | rejected |
+| boll_lower_bounce 布林下轨承接 | 全市场可交易 | 5185 | 1029 | -0.849 | rejected |
+| boll_strong_bounce 下轨强承接 | 全市场可交易 | 5185 | 351 | -1.260 | rejected |
+| kdj_extreme_bounce 极端超卖承接 | 全市场可交易 | 5185 | 375 | -1.090 | rejected |
+| bias20_reversal 乖离超跌反转 | 全市场可交易 | 5185 | 2828 | 0.460 | rejected |
+| bias20_deep_reversal 极端超跌反转 | 全市场可交易 | 5185 | 538 | -0.215 | rejected |
+
+池的分配理由（写在 `internal/methods/seed.go` 的注释里）：
+
+- **趋势与承接类**（均线多头、MACD 多头、趋势回踩、低波动趋势、缩量回踩、KDJ 低位承接）→ 沪深主板：靠的是稳定的趋势结构，主板标的结构最完整。
+- **高弹性动量类**（量价突破、跳空强势）→ 创业板：这类信号主要出现在高弹性板块。
+- **反转与错杀类**（RSI 超卖 / 极端超卖、乖离超跌 / 极端超跌、KDJ 极端超卖、布林下轨承接 / 强承接）→ 全市场可交易：错杀在各个板块都发生，限定板块反而把样本削没。
+
+**诚实结论**：验证门槛数值一个字没改（`internal/validation/critic.go`、`internal/ai_critic/critic.go` 未动），所以 eligible 仍然是 0，今天仍然选不出票。最接近通过的是 `bias20_reversal`：夏普 0.46（门槛 0.50）、样本外 2828 笔。池绑定解决的是「方法适用于谁」，不能让一个没有样本外优势的规则变成能用的方法——选不出票是诚实结果，不是 bug。
+
+### 13.6 改动地图
+
+| 文件 | 改动 |
+|---|---|
+| `internal/universe/universe.go`（新） | 池目录：`Catalog` / `Default` / `ByID` / `IsKnown` / `CustomPoolID` / `Label` / `BoardOf`；默认池 `universe_usable` |
+| `internal/universe/resolver.go`（新） | `Resolver` 接口：`Resolve(ctx, poolID, date, pitSafe)` |
+| `internal/adapter/universerepo/resolver.go`（新） | 内置池走 `SQLiteUniverseProvider.BuildUniverse`（按交易日重建）；自建池走 `stockpoolrepo.FilterInfos` + 可交易过滤；`pitSafeFields` 白名单 |
+| `internal/methodseed/service.go` | `Deps.Pools`、`Options.OnlyCandidates/ForceRevalidate/Revalidations`、`resolveSeedUniverse`、`poolIDOf`；`Outcome` 增加 `Universe/UniverseSize/Note` |
+| `internal/selection/universe.go`（新）+ `engine.go` | `Engine.SetPools`、`resolveMethodPool`；池限定扫描；`method_universe_pool` / `method_universe_empty` 排除 |
+| `internal/methods/seed.go` | 15 个种子按适配的池分配（带中文理由注释） |
+| `internal/desktop/method_view.go` | 卡片显示适用股票池；`MethodPoolOption`；`methodPoolPicker` 行式池选择器（mygo 的 Select 无法动态替换 options，故用可点击行） |
+| `internal/desktop/facade_methods.go` | `MethodPoolService`、`MethodPools`、`DefaultMethodPool`、`poolSize`、`latestTradeDate` |
+| `internal/desktop/method_wizard.go` | 向导第 2 步选池（真实池列表 + 默认池） |
+| `internal/desktop/settings_page.go` + `page_settings.go` | 设置页默认股票池选择 + 配置读写 |
+| `pkg/config/config.go` | `UniverseConfig{DefaultPool}` 与配置项 `universe.default_pool` |
+| `internal/desktop/facade.go`、`facade_decision.go`、`internal/background/background.go`、`cmd/cli/method_seed_commands.go`、`cmd/cli/selection_commands.go` | 接线：注入池解析器、`engine.SetPools`、CLI 侧 `Pools` / `SetPools` |
+
+### 13.7 遗留与边界
+
+- 自建池的 `excludeST` 用当前 `st_flag`（非状态历史），历史回测里偏保守（见 13.4）。
+- 北交所池在本机是空池（`stockinfo` 没有北交所代码）。
+- 池成分按交易日重建，但方法验证用的是**验证窗口结束日**那一天的池成分；历史某一天的池成分没有单独回放。
+- 用户自建的方法（`seed-custom-我的新高放量策略`）仍声明 `universe_usable`：用户的方法不自动改口径，改池要用户自己在向导里选。
+

@@ -14,13 +14,26 @@ type SeedCandidate struct {
 	Family string
 }
 
+// 内置种子各自适用的股票池（见 SeedCandidates 里的 Universe 字段）：
+//
+//   - 趋势与承接类（均线多头、MACD、多头、趋势回踩、低波动上升、缩量回踩、
+//     KDJ 低位承接）用沪深主板：它们靠的是稳定的趋势结构，主板的大市值标的
+//     结构最完整。
+//   - 高弹性动量类（量价突破、跳空强势）用创业板：这类信号主要出现在高弹性
+//     板块。
+//   - 反转与错杀类（RSI 超卖/极端超卖、乖离超跌/极端超跌、KDJ 极端超卖、
+//     布林下轨承接/强承接）用全市场可交易：错杀在各个板块都发生，限定板块
+//     反而会把样本削没。
+//
+// 池不是装饰：方法在自己的池上回测，选股时也只在那个池里选。
+
 // SeedCandidates 返回内置示例方法（冷启动种子）。
 //
 // 设计约束（与选股链路一致，避免「验证通过但选股永不触发」的假象）：
 //   - 全部使用单日可判定的状态条件，不含 cross / in_window（选股只持有
 //     单日冻结特征快照，无法回看历史）。
 //   - 显式声明 FeatureDeps，使选股阶段能对缺失特征 fail closed。
-//   - 股票池为 universe_usable，与市场快照宇宙名一致。
+//   - 股票池按方法适配性分配（见上）；未声明池时用默认池 universe_usable。
 //   - 仓位 10% 等权，满足 critic 的单票权重硬上限。
 func SeedCandidates() []SeedCandidate {
 	return []SeedCandidate{
@@ -51,7 +64,7 @@ func seedMAAlignment() *Candidate {
 		Name:           "均线多头排列",
 		Description:    "收盘价站上 ma5，且 ma5 > ma10 > ma20，趋势结构完好时入场；跌破 ma10 离场。",
 		SourceKind:     "structured",
-		Universe:       "universe_usable",
+		Universe:       "universe_main",
 		FeatureDeps:    []string{"close", "ma5", "ma10", "ma20"},
 		PositionMode:   "pct_equity",
 		PositionPct:    &pct,
@@ -79,7 +92,7 @@ func seedMACDBull() *Candidate {
 		Name:           "MACD 多头",
 		Description:    "DIF 位于 DEA 上方且 MACD 柱为正时入场；DIF 跌破 DEA 离场。",
 		SourceKind:     "structured",
-		Universe:       "universe_usable",
+		Universe:       "universe_main",
 		FeatureDeps:    []string{"macd_dif", "macd_dea", "macd_hist"},
 		PositionMode:   "pct_equity",
 		PositionPct:    &pct,
@@ -106,7 +119,7 @@ func seedVolumeBreakout() *Candidate {
 		Name:           "量价突破",
 		Description:    "收盘价创 20 日新高、成交量高于 20 日均量且站上 ma20 时入场；跌破 ma10 离场。",
 		SourceKind:     "structured",
-		Universe:       "universe_usable",
+		Universe:       "universe_gem",
 		FeatureDeps:    []string{"close", "ma10", "ma20", "prevhigh20", "volume", "volma20"},
 		PositionMode:   "pct_equity",
 		PositionPct:    &pct,
@@ -155,7 +168,7 @@ func seedTrendPullback() *Candidate {
 		Name:           "趋势回踩",
 		Description:    "收盘站在 20 日线上（趋势向上），且 5 日乖离率介于 -3% 与 0 之间（回踩至 5 日线下方但不深）时低吸；乖离率回到 +2% 或跌破 20 日线离场。",
 		SourceKind:     "structured",
-		Universe:       "universe_usable",
+		Universe:       "universe_main",
 		FeatureDeps:    []string{"close", "ma20", "bias5"},
 		PositionMode:   "pct_equity",
 		PositionPct:    &pct,
@@ -189,7 +202,7 @@ func seedLowVolUptrend() *Candidate {
 		Name:           "低波动趋势",
 		Description:    "20 日日波动率低于 2% 且收盘站在 20 日线上（低波动异象 + 短期趋势过滤）时持有；跌破 20 日线离场。",
 		SourceKind:     "structured",
-		Universe:       "universe_usable",
+		Universe:       "universe_main",
 		FeatureDeps:    []string{"volatility20", "close", "ma20"},
 		PositionMode:   "pct_equity",
 		PositionPct:    &pct,
@@ -243,7 +256,7 @@ func seedKDJLowUptrend() *Candidate {
 		Name:           "KDJ 低位承接",
 		Description:    "KDJ J 值小于 0 且 K 值低于 30（极端超卖），且当日收在振幅上 60% 以上（承接迹象）时介入；J 值回到 80 离场。",
 		SourceKind:     "structured",
-		Universe:       "universe_usable",
+		Universe:       "universe_main",
 		FeatureDeps:    []string{"kdj_j", "kdj_k", "closepos"},
 		PositionMode:   "pct_equity",
 		PositionPct:    &pct,
@@ -356,7 +369,7 @@ func seedGapUpStrength() *Candidate {
 		Name:           "跳空强势",
 		Description:    "跳空高开 2% 以上且收盘守住当日振幅上半区（强势未回补）时介入；跌破 5 日线离场。",
 		SourceKind:     "structured",
-		Universe:       "universe_usable",
+		Universe:       "universe_gem",
 		FeatureDeps:    []string{"gap_pct", "closepos", "ma5"},
 		PositionMode:   "pct_equity",
 		PositionPct:    &pct,
@@ -383,7 +396,7 @@ func seedVolDryupPullback() *Candidate {
 		Name:           "缩量回踩",
 		Description:    "趋势向上（收盘站上 20 日线）且回踩 5 日线（乖离 -3%~0）、5 日量比低于 0.6（抛压枯竭）时低吸；乖离回到 +2% 或跌破 20 日线离场。",
 		SourceKind:     "structured",
-		Universe:       "universe_usable",
+		Universe:       "universe_main",
 		FeatureDeps:    []string{"close", "ma20", "bias5", "volratio5"},
 		PositionMode:   "pct_equity",
 		PositionPct:    &pct,

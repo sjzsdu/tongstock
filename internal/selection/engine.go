@@ -15,6 +15,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/marketsnapshot"
 	"github.com/sjzsdu/tongstock/internal/methodregistry"
 	"github.com/sjzsdu/tongstock/internal/methods"
+	"github.com/sjzsdu/tongstock/internal/universe"
 )
 
 type Engine struct {
@@ -31,6 +32,9 @@ type Engine struct {
 	// poolNamer（可选）：MethodPool 展示名称补全（code→name）。快照持久化
 	// 不携带 name，重载后 UniverseMember.Name 为空。
 	poolNamer func(codes []string) map[string]string
+	// pools（可选）：按方法声明的股票池解析成分股。注入后，方法声明了哪个
+	// 池就只在那个池里选；没有它时行为与从前一致（在整个快照宇宙里选）。
+	pools universe.Resolver
 }
 
 func NewEngine(s SnapshotRepository, m MethodRepository, r Repository) (*Engine, error) {
@@ -39,6 +43,10 @@ func NewEngine(s SnapshotRepository, m MethodRepository, r Repository) (*Engine,
 	}
 	return &Engine{snapshots: s, methods: m, runs: r, now: func() time.Time { return time.Now().UTC() }}, nil
 }
+
+// SetPools 注入股票池解析器（可选）。注入后，方法声明了哪个池，它就只在
+// 那个池里选股；方法没声明、或声明的池不在目录里时，行为与从前一致。
+func (e *Engine) SetPools(p universe.Resolver) { e.pools = p }
 
 func (e *Engine) Run(ctx context.Context, req Request) (*Run, error) {
 	if strings.TrimSpace(req.MarketSnapshotID) == "" {
@@ -90,12 +98,32 @@ func (e *Engine) Run(ctx context.Context, req Request) (*Run, error) {
 			}
 		}
 	}
+	codes := selectedCodes(market, feature)
 	eligible := make([]*methodregistry.Method, 0)
+	// pools 是每个方法今天能选的股票集合（按方法声明的池）；poolIDs 是方法
+	// 声明的池 ID，写进排除原因里让人看懂。
+	pools := map[string]map[string]bool{}
+	poolIDs := map[string]string{}
 	for _, m := range allMethods {
 		reason := eligibilityReason(m, market)
 		if reason != "" {
 			run.Exclusions = append(run.Exclusions, Exclusion{MethodID: m.ID, ReasonCode: reason, Detail: eligibilityDetail(m, reason)})
 			continue
+		}
+		// 股票池：方法声明了哪个池，今天就只在那个池里选。池与今天的快照
+		// 没有交集时，这个方法今天选不出东西，如实排除，不让它白占名额。
+		poolID, members, resolved, err := e.resolveMethodPool(ctx, m, market.SnapshotDate, codes)
+		if err != nil {
+			run.Exclusions = append(run.Exclusions, Exclusion{MethodID: m.ID, ReasonCode: "method_universe_unresolved", Detail: err.Error()})
+			continue
+		}
+		if resolved {
+			if len(members) == 0 {
+				run.Exclusions = append(run.Exclusions, Exclusion{MethodID: m.ID, ReasonCode: "method_universe_empty", Detail: fmt.Sprintf("股票池 %s 在今天的快照里没有成分股", poolID)})
+				continue
+			}
+			pools[m.ID] = members
+			poolIDs[m.ID] = poolID
 		}
 		eligible = append(eligible, m)
 	}
@@ -105,7 +133,6 @@ func (e *Engine) Run(ctx context.Context, req Request) (*Run, error) {
 		run.EligibleMethodIDs = append(run.EligibleMethodIDs, m.ID)
 	}
 
-	codes := selectedCodes(market, feature)
 	byCode := make(map[string][]Trigger)
 	methodByID := make(map[string]*methodregistry.Method)
 	for _, m := range eligible {
@@ -118,7 +145,18 @@ func (e *Engine) Run(ctx context.Context, req Request) (*Run, error) {
 			run.Exclusions = append(run.Exclusions, Exclusion{MethodID: m.ID, ReasonCode: "historical_features_unavailable", Detail: "cross/in_window requires immutable historical feature snapshots"})
 			continue
 		}
+		// 池外的股票不参与这个方法。一条方法级排除说明有多少只在池外，
+		// 不逐只记录 —— 逐只记会把运行记录撑成几十万条。
+		if members, ok := pools[m.ID]; ok {
+			outside := len(codes) - len(members)
+			if outside > 0 {
+				run.Exclusions = append(run.Exclusions, Exclusion{MethodID: m.ID, ReasonCode: "method_universe_pool", Detail: fmt.Sprintf("股票池 %s：%d 只股票在池外，本方法只在池内选", poolIDs[m.ID], outside)})
+			}
+		}
 		for _, code := range codes {
+			if members, ok := pools[m.ID]; ok && !members[code] {
+				continue
+			}
 			values := feature.Values[code]
 			inScope, scopeReason, scopeDetail := ResolveScope(v.Method, market, code, values)
 			if !inScope {

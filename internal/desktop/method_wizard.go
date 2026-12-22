@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/internal/methods"
+	"github.com/sjzsdu/tongstock/internal/universe"
 )
 
 // The steps of the wizard. The last one is the compile check and the
@@ -71,7 +72,21 @@ func MethodWizardDialog(svc any, open *ui.Signal[bool], onDone func()) {
 	step := ui.NewSignal(wizardStepName)
 	name := ui.NewSignal("")
 	description := ui.NewSignal("")
-	universe := ui.NewSignal("universe_usable")
+	// universeID 是这个方法适用哪个池。不指定就用设置里的默认池。
+	universeID := ui.NewSignal(universe.DefaultPoolID)
+	// pools 是第 2 步能选的股票池：内置池 + 用户自建池。服务不支持读目录
+	// 时退回内置目录（方法仍然能用，只是选不了自建池）。
+	pools := ui.NewAsync(func() int { return 0 }, func(ctx context.Context, _ int) ([]MethodPoolOption, error) {
+		if poolSvc, ok := svc.(MethodPoolService); ok {
+			return poolSvc.MethodPools(ctx)
+		}
+		return builtinPoolOptions(), nil
+	})
+	if poolSvc, ok := svc.(MethodPoolService); ok {
+		if id := poolSvc.DefaultMethodPool(); id != "" {
+			universeID.Set(id)
+		}
+	}
 	excludeST := ui.NewSignal(true)
 	marketState := ui.NewSignal("")
 	marketCapMin := ui.NewSignal("")
@@ -116,7 +131,7 @@ func MethodWizardDialog(svc any, open *ui.Signal[bool], onDone func()) {
 			Name:           strings.TrimSpace(name.Peek()),
 			Description:    strings.TrimSpace(description.Peek()),
 			SourceKind:     "structured",
-			Universe:       universe.Peek(),
+			Universe:       universeID.Peek(),
 			ExcludeST:      excludeST.Peek(),
 			MaxPositions:   methodInt(maxPositions.Peek()),
 			PositionMode:   positionMode.Peek(),
@@ -236,7 +251,8 @@ func MethodWizardDialog(svc any, open *ui.Signal[bool], onDone func()) {
 				ui.TextArea(description).Placeholder("用一句话说清这个方法在找什么样的股票…").Lines(3, 6).Label("方法说明")
 			})
 			ui.Show(func() bool { return step.Get() == wizardStepScope }, func() {
-				ui.SelectNamed(universe, methodUniverseOptions, methodUniverseOptionLabel).Label("股票池")
+				ui.Text("这个方法在哪个股票池里选股，就在哪个池上验证；不选就用默认池。").Style(shellMutedText)
+				methodPoolPicker(pools, universeID)
 				ui.Checkbox(excludeST, "排除 ST 股").Label("风险偏好")
 				ui.SelectNamed(marketState, methodMarketStateOptions, methodMarketStateLabel).Label("市场状态")
 				ui.TextInput(marketCapMin).Placeholder("例如 50").Label("市值下限（亿）")

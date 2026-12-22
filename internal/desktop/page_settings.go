@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sjzsdu/tongstock/internal/universe"
 	"github.com/sjzsdu/tongstock/pkg/config"
 )
 
@@ -63,6 +64,8 @@ type SettingsView struct {
 	// AutoRevalidateMethods says whether the methods are re-validated with
 	// the new data after a full-market data update.
 	AutoRevalidateMethods bool `json:"auto_revalidate_methods"`
+	// DefaultPool is the pool a method uses when it does not declare one.
+	DefaultPool string `json:"default_pool"`
 	// The read-only ones: the database and the cache are opened when the
 	// app starts, so changing them needs a restart.
 	DatabaseDriver string `json:"database_driver"`
@@ -87,6 +90,8 @@ type SettingsInput struct {
 	AutoSyncMinutes string `json:"auto_sync_minutes"`
 	// AutoRevalidateMethods 是「数据更新后自动重验」这个开关。
 	AutoRevalidateMethods bool `json:"auto_revalidate_methods"`
+	// DefaultPool 是不声明股票池时用的默认池。
+	DefaultPool string `json:"default_pool"`
 }
 
 // ConfigIssue is one thing that is wrong with the configuration. It says
@@ -139,6 +144,7 @@ func settingsView(cfg *config.Config) SettingsView {
 		TDXHosts:              settingsHostsText(cfg.TDX.Hosts),
 		AutoSyncMinutes:       settingsAutoSyncMinutes(cfg.Sync),
 		AutoRevalidateMethods: cfg.Sync.AutoRevalidateMethods,
+		DefaultPool:           settingsDefaultPool(cfg),
 		DatabaseDriver:        cfg.Database.Driver,
 		DatabaseDSN:           cfg.Database.DSN,
 		CacheBackend:          cfg.Cache.Backend,
@@ -162,6 +168,17 @@ func settingsMaxTokens(maxTokens int) string {
 		return ""
 	}
 	return strconv.Itoa(maxTokens)
+}
+
+// settingsDefaultPool 是配置里的默认池：没配（或配的池不在目录里）就用
+// 内置的默认池（全市场可交易）。
+func settingsDefaultPool(cfg *config.Config) string {
+	if cfg != nil {
+		if id := strings.TrimSpace(cfg.Universe.DefaultPool); id != "" && universe.IsKnown(id) {
+			return id
+		}
+	}
+	return universe.DefaultPoolID
 }
 
 // settingsAutoSyncMinutes is the auto-sync interval as the input shows
@@ -286,5 +303,6 @@ func settingsConfig(base *config.Config, in SettingsInput) (*config.Config, erro
 		next.Sync.AutoIntervalMinutes = n
 	}
 	next.Sync.AutoRevalidateMethods = in.AutoRevalidateMethods
+	next.Universe.DefaultPool = strings.TrimSpace(in.DefaultPool)
 	return &next, nil
 }

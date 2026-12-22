@@ -18,6 +18,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/methodregistry"
 	"github.com/sjzsdu/tongstock/internal/methods"
 	"github.com/sjzsdu/tongstock/internal/methodseed"
+	"github.com/sjzsdu/tongstock/internal/universe"
 )
 
 // MethodLibraryService 是方法库页面与详情页读的数据。
@@ -32,6 +33,76 @@ type MethodLibraryService interface {
 // 是什么状态由方法库按它当前保存的证据决定。
 type MethodActivator interface {
 	SetMethodActive(ctx context.Context, id string, active bool) error
+}
+
+// MethodPoolService 是方法页读股票池目录的能力：内置池 + 用户自建池，
+// 以及默认池（设置页可改）。
+type MethodPoolService interface {
+	MethodPools(ctx context.Context) ([]MethodPoolOption, error)
+	DefaultMethodPool() string
+}
+
+// MethodPools 读出方法能选的股票池：内置池 + 用户自建池，每个池带上它
+// 当前有多少只成分股（读不到就写「规模未知」，不写 0）。
+func (f *Facade) MethodPools(ctx context.Context) ([]MethodPoolOption, error) {
+	out := []MethodPoolOption{}
+	defaultID := f.DefaultMethodPool()
+	date := f.latestTradeDate(ctx)
+	for _, p := range universe.Catalog() {
+		opt := MethodPoolOption{ID: p.ID, Name: p.Name, Description: p.Description, Default: p.ID == defaultID}
+		if size, ok := f.poolSize(ctx, p.ID, date); ok {
+			opt.Size, opt.SizeKnown = size, true
+		}
+		out = append(out, opt)
+	}
+	if f.pools != nil {
+		userPools, err := f.pools.GetAll()
+		if err != nil {
+			return nil, fmt.Errorf("读取股票池失败: %w", err)
+		}
+		for _, p := range userPools {
+			opt := MethodPoolOption{ID: universe.CustomPrefix + p.ID, Name: p.Name, Description: p.Description, Custom: true}
+			if size, ok := f.poolSize(ctx, opt.ID, date); ok {
+				opt.Size, opt.SizeKnown = size, true
+			}
+			out = append(out, opt)
+		}
+	}
+	return out, nil
+}
+
+// DefaultMethodPool 是不指定股票池时使用的池。设置页可改；没有配置时用
+// 内置的默认池（全市场可交易）。
+func (f *Facade) DefaultMethodPool() string {
+	if cfg := f.editableConfig(); cfg != nil {
+		if id := strings.TrimSpace(cfg.Universe.DefaultPool); id != "" && universe.IsKnown(id) {
+			return id
+		}
+	}
+	return universe.DefaultPoolID
+}
+
+// poolSize 是这个池现在有多少只成分股；读不出来时第二个返回值是 false，
+// 页面上写「规模未知」而不是 0。
+func (f *Facade) poolSize(ctx context.Context, poolID, date string) (int, bool) {
+	if f.universes == nil || date == "" {
+		return 0, false
+	}
+	codes, err := f.universes.Resolve(ctx, poolID, date, true)
+	if err != nil {
+		return 0, false
+	}
+	return len(codes), true
+}
+
+// latestTradeDate 是本地最新的交易日：股票池的成分按这一天的状态重建。
+func (f *Facade) latestTradeDate(ctx context.Context) string {
+	if f.today != nil {
+		if t, err := f.today.Today(ctx); err == nil && t != nil {
+			return t.Data.LatestKlineDate
+		}
+	}
+	return ""
 }
 
 // MethodWriter 是方法库的写入能力：新增、改规则重验、重跑验证和删除。

@@ -80,6 +80,12 @@ type Outcome struct {
 	ResultHash     string   `json:"result_hash,omitempty"`
 	Blockers       []string `json:"blockers,omitempty"`
 	Error          string   `json:"error,omitempty"`
+	// Universe 是这个方法验证时用的股票池 ID；UniverseSize 是那个池里实际
+	// 参与验证的股票数。Note 写这次验证的口径说明（池不在目录里、验证跑在
+	// 默认池上、池里有股票日线不足），页面上要如实显示。
+	Universe     string `json:"universe,omitempty"`
+	UniverseSize int    `json:"universe_size,omitempty"`
+	Note         string `json:"note,omitempty"`
 }
 
 // Result 是一次内置示例方法载入的整体结果。

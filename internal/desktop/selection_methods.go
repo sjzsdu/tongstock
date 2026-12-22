@@ -169,6 +169,13 @@ func selectionMethodsList(v SelectionMethodsView, navigate func(string)) {
 			name := ui.Text(m.Name)
 			if navigate != nil && m.ID != "" {
 				name.OnClick(func() { navigate(shell.MethodPath(m.ID)) })
+				name.Style(style.Of(
+					style.FontSize(shell.FontBody),
+					style.TextColor(shell.Primary),
+					style.Cursor(style.CursorPointer),
+				)).Tooltip("打开方法详情")
+			} else {
+				name.Style(shellBodyText)
 			}
 			if m.Status != "" {
 				label, tone := deskMethodStatus(m.Status)

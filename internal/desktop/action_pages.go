@@ -54,18 +54,66 @@ func actionCard(title, hint, button string, running *ui.Signal[bool], result *ui
 // selectionCell is the content of a cell of the table of 选股结果: the
 // state of the run that produced the row, in Chinese and in the colour
 // of its tone, and the action of the candidate (hold, watch, reduce,
-// exit) as a badge in the colour of that action.
-func selectionCell(row PageRow, col PageColumn) {
-	switch col.Key {
-	case "status":
-		label, tone := deskSelectionStatus(row.Cells["status"])
-		actionBadge(label, tone)
-		return
-	case "action":
-		actionBadge(deskCandidateActionLabel(row.Cells["action"]), deskCandidateActionTone(row.Cells["action"]))
-		return
+// exit) as a badge in the colour of that action. The other cells keep
+// the click that opens the stock of the row.
+func selectionCell(navigate func(string)) func(PageRow, PageColumn) {
+	return func(row PageRow, col PageColumn) {
+		switch col.Key {
+		case "status":
+			label, tone := deskSelectionStatus(row.Cells["status"])
+			actionBadge(label, tone)
+			return
+		case "action":
+			actionBadge(deskCandidateActionLabel(row.Cells["action"]), deskCandidateActionTone(row.Cells["action"]))
+			return
+		}
+		deskCell(deskRow{row: row}, col, "code", func(r PageRow) {
+			openStock(navigate, r.Cells["code"])
+		})
 	}
-	deskCell(deskRow{row: row}, col, "", nil)
+}
+
+// selectionResultsCard is the card of 选股结果: the candidates of the
+// newest run, with the day they come from, a button that copies their
+// codes and a click on a row that opens the stock. The card reads its
+// data inside its own error and loading boundaries, so a failed read
+// shows the retry instead of an empty table.
+func selectionResultsCard(data *ui.Async[PageData], navigate func(string)) {
+	ui.Column().Style(shellCardStyle).Children(func() {
+		ui.Errored(func(err error, reset func()) {
+			ErrorState(err, reset)
+		}, func() {
+			ui.Loading(func() {
+				LoadingRows(3)
+			}, func() {
+				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center), style.Wrap(true))).Children(func() {
+					ui.Text("选股结果").Style(shellSectionTitle)
+					ui.Show(func() bool { return data.Get().DataDate != "" }, func() {
+						ui.Text(func() string { return "行情日 " + data.Get().DataDate }).Style(shellMutedText)
+					})
+					ui.Spacer()
+					ui.Button("复制候选代码").Disabled(func() bool { return len(data.Get().Rows) == 0 }).OnClick(func() {
+						codes := make([]string, 0, len(data.Get().Rows))
+						for _, r := range data.Get().Rows {
+							if code := r.Cells["code"]; code != "" {
+								codes = append(codes, code)
+							}
+						}
+						ui.Current().Clipboard().SetText(strings.Join(codes, ","))
+					})
+				})
+				deskTableArea(func() {
+					deskTableOf(data, DeskTableOptions{
+						PageID:     PageSelection,
+						Rows:       func() []PageRow { return data.Get().Rows },
+						Cell:       selectionCell(navigate),
+						EmptyTitle: "没有候选",
+						EmptyHint:  func() string { return selectionEmptyHint(data) },
+					})
+				})
+			})
+		})
+	})
 }
 
 // selectionEmptyHint is what the table of the results says when it is
@@ -95,8 +143,17 @@ func SelectionPage(svc ActionService) shell.Page {
 }
 
 // SelectionPageWithNavigate is 信号筛选 with the way to open the detail page
-// of one method: the methods that took part in the last run are named there,
-// and a name opens the page of that method.
+// of one stock or one method. The page holds two jobs that read differently,
+// and each is a tab of its own under the fixed header:
+//
+//   - 按代码筛选: check the codes the user typed by the technical signals
+//     they picked. It never scans the whole market, and it is the tab the
+//     page opens on when the service supports it.
+//   - 全市场选股: run the selection on the newest frozen snapshot, read the
+//     candidates of the newest run, and see the methods that took part; a
+//     method name opens the page of that method.
+//
+// Each tab scrolls on its own, so a short window still reaches the last card.
 func SelectionPageWithNavigate(svc ActionService, navigate func(string)) shell.Page {
 	return func(string) {
 		revision := ui.NewSignal(0)
@@ -125,32 +182,54 @@ func SelectionPageWithNavigate(svc ActionService, navigate func(string)) shell.P
 			}()
 		}
 
-		ui.Column().Style(shellPageStyle).Children(func() {
-			followData(refresh)
-			PageHeader("信号筛选 / 选股结果", nil)
-			OfflineBanner(svc)
-			actionCard("运行选股", "运行前自动准备最新行情；然后在这份行情上跑全部可信方法。", "运行选股", running, result, run)
-			if methodSvc, ok := svc.(SelectionMethodsService); ok {
-				selectionMethodsCard(methodSvc, revision, navigate)
-			}
-			if screener, ok := svc.(ScreenService); ok {
-				screenCard(screener)
-			}
-			ui.Errored(func(err error, reset func()) {
-				ErrorState(err, reset)
-			}, func() {
-				ui.Loading(func() {
-					LoadingRows(3)
-				}, func() {
-					deskTableOf(data, DeskTableOptions{
-						PageID:     PageSelection,
-						Rows:       func() []PageRow { return data.Get().Rows },
-						Cell:       selectionCell,
-						EmptyTitle: "没有数据",
-						EmptyHint:  func() string { return selectionEmptyHint(data) },
-					})
-				})
+		screener, hasScreen := svc.(ScreenService)
+		methodSvc, hasMethods := svc.(SelectionMethodsService)
+		// The code screen keeps its state out here: switching tabs makes
+		// the panel again, and what the user typed must stay as it was.
+		screen := newSignalScreenState()
+
+		selectPanel := func() {
+			ui.ScrollView().Style(signalScrollStyle).Children(func() {
+				actionCard("运行选股", "运行前自动准备最新行情；然后在这份行情上跑全部可信方法。", "运行选股", running, result, run)
+				selectionResultsCard(data, navigate)
+				if hasMethods {
+					selectionMethodsCard(methodSvc, revision, navigate)
+				}
 			})
+		}
+
+		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
+			followData(refresh)
+			PageHeader("信号筛选", func() string {
+				return "输入代码，按技术信号批量检查个股；或运行全市场选股并查看候选。"
+			})
+			OfflineBanner(svc)
+			if !hasScreen {
+				// Without the batch screen the page has one job only: no
+				// tab strip over a single panel.
+				selectPanel()
+				return
+			}
+			tab := ui.NewSignal(0)
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center), style.Wrap(true))).Children(func() {
+				ui.Tabs(tab, "按代码筛选", "全市场选股")
+				ui.Spacer()
+				ui.Text(func() string {
+					if tab.Get() == 0 {
+						return "只检查你输入的代码，不发全市场请求。"
+					}
+					return "在最新快照上运行全部可信方法，或查看最近一次结果。"
+				}).Style(shellMutedText)
+			})
+			ui.TabPanels(tab,
+				func() {
+					ui.ScrollView().Style(signalScrollStyle).Children(func() {
+						screen.formCard(screener)
+						screen.resultsCard(navigate)
+					})
+				},
+				selectPanel,
+			)
 		})
 	}
 }
@@ -167,6 +246,24 @@ const (
 // screenPeriodChoices are the periods the batch screen checks, as the
 // kernel names them.
 var screenPeriodChoices = []string{"day", "week", "month"}
+
+// signalScrollStyle is the scroll area of one tab of 信号筛选: the panel
+// fills what the header and the tab strip leave, and its cards follow each
+// other with the gap of a page.
+var signalScrollStyle = style.Of(
+	style.Width(style.Fill),
+	style.Grow(1),
+	style.MinHeight(0),
+	style.Gap(16),
+)
+
+// signalScreenColumns are the columns of the table of the code screen,
+// in order: the signal that hit comes right after the code, and the error
+// of a code that could not be read keeps its own column.
+var signalScreenColumns = []PageColumn{
+	{"code", "代码"}, {"signals", "信号"}, {"date", "日期"}, {"close", "收盘"},
+	{"ma5", "MA5"}, {"ma20", "MA20"}, {"dif", "DIF"}, {"err", "错误"},
+}
 
 // screenPeriodLabel is the Chinese name of one choice of the period
 // filter: the screen reads a period as a span of time, not as a chart.
@@ -185,112 +282,239 @@ func screenPeriodLabel(period string) string {
 // screenCard is the batch signal screen: a code list, a signal filter and
 // the latest bar of each stock that has it.
 func screenCard(svc ScreenService) {
-	codes := ui.NewSignal("")
-	period := ui.NewSignal("day")
-	golden := ui.NewSignal(false)
-	death := ui.NewSignal(false)
-	overbought := ui.NewSignal(false)
-	oversold := ui.NewSignal(false)
-	revision := ui.NewSignal(0)
-	running := ui.NewSignal(false)
-	message := ui.NewSignal("")
-	var screenRows []ScreenRow
+	screenCardWithNavigate(svc, nil)
+}
 
-	selectedSignals := func() []string {
-		var out []string
-		if golden.Get() {
-			out = append(out, signalGoldenCross)
-		}
-		if death.Get() {
-			out = append(out, signalDeathCross)
-		}
-		if overbought.Get() {
-			out = append(out, signalOverbought)
-		}
-		if oversold.Get() {
-			out = append(out, signalOversold)
-		}
-		return out
+// screenCardWithNavigate is screenCard with the way to open the detail
+// page of a hit: its row opens the stock.
+func screenCardWithNavigate(svc ScreenService, navigate func(string)) {
+	screen := newSignalScreenState()
+	screen.formCard(svc)
+	screen.resultsCard(navigate)
+}
+
+// signalScreenState holds what the user typed in the code screen and what
+// the last run returned. The page keeps it outside the tab panel, so a
+// look at the other tab does not lose the codes, the signals or the rows.
+type signalScreenState struct {
+	codes      *ui.Signal[string]
+	period     *ui.Signal[string]
+	golden     *ui.Signal[bool]
+	death      *ui.Signal[bool]
+	overbought *ui.Signal[bool]
+	oversold   *ui.Signal[bool]
+	revision   *ui.Signal[int]
+	running    *ui.Signal[bool]
+	ran        *ui.Signal[bool]
+	message    *ui.Signal[string]
+	rows       []ScreenRow
+}
+
+func newSignalScreenState() *signalScreenState {
+	return &signalScreenState{
+		codes:      ui.NewSignal(""),
+		period:     ui.NewSignal("day"),
+		golden:     ui.NewSignal(false),
+		death:      ui.NewSignal(false),
+		overbought: ui.NewSignal(false),
+		oversold:   ui.NewSignal(false),
+		revision:   ui.NewSignal(0),
+		running:    ui.NewSignal(false),
+		ran:        ui.NewSignal(false),
+		message:    ui.NewSignal(""),
 	}
+}
 
-	run := func() {
-		// The window's thread reads the inputs and hands the goroutine
-		// a snapshot of them: MyGo's signals are not safe to read from
-		// another goroutine.
-		list := splitCodes(codes.Peek())
-		if len(list) == 0 {
-			message.Set("请先输入股票代码")
-			return
-		}
-		periodSnapshot := period.Peek()
-		signals := selectedSignals()
-		running.Set(true)
-		message.Set("正在筛选…")
-		c := ui.Current()
-		go func() {
-			rows, err := svc.ScreenMulti(context.Background(), list, periodSnapshot, signals)
-			c.Post(func() {
-				running.Set(false)
-				if err != nil {
-					message.Set("筛选失败：" + err.Error())
-					return
-				}
-				screenRows = rows
-				revision.Update(func(n int) int { return n + 1 })
-				message.Set(fmt.Sprintf("筛选完成：%d 只", len(rows)))
-			})
-		}()
+// selectedSignals are the signals the user picked, in the order of the
+// table, as the kernel names them.
+func (s *signalScreenState) selectedSignals() []string {
+	var out []string
+	if s.golden.Get() {
+		out = append(out, signalGoldenCross)
 	}
+	if s.death.Get() {
+		out = append(out, signalDeathCross)
+	}
+	if s.overbought.Get() {
+		out = append(out, signalOverbought)
+	}
+	if s.oversold.Get() {
+		out = append(out, signalOversold)
+	}
+	return out
+}
 
-	// copyHitCodes puts the codes the screen kept on the clipboard: the
-	// ones that carry no error, so that a code that could not be read
-	// is not passed on as a hit.
-	copyHitCodes := func() {
-		_ = revision.Get()
-		hits := make([]string, 0, len(screenRows))
-		for _, r := range screenRows {
-			if r.Err == "" {
-				hits = append(hits, r.Code)
+// run checks the codes the user typed by the signals they picked.
+func (s *signalScreenState) run(svc ScreenService) {
+	// The window's thread reads the inputs and hands the goroutine a
+	// snapshot of them: MyGo's signals are not safe to read from another
+	// goroutine.
+	list := splitCodes(s.codes.Peek())
+	if len(list) == 0 {
+		s.message.Set("请先输入股票代码")
+		return
+	}
+	period := s.period.Peek()
+	signals := s.selectedSignals()
+	s.running.Set(true)
+	s.message.Set("正在筛选…")
+	c := ui.Current()
+	go func() {
+		rows, err := svc.ScreenMulti(context.Background(), list, period, signals)
+		c.Post(func() {
+			s.running.Set(false)
+			if err != nil {
+				// A failed run clears the old rows: they are not the
+				// answer to what the user just asked.
+				s.rows = nil
+				s.ran.Set(false)
+				s.revision.Update(func(n int) int { return n + 1 })
+				s.message.Set("筛选失败：" + err.Error())
+				return
 			}
-		}
-		ui.Current().Clipboard().SetText(strings.Join(hits, ","))
-	}
+			s.rows = rows
+			s.ran.Set(true)
+			s.revision.Update(func(n int) int { return n + 1 })
+			s.message.Set(fmt.Sprintf("筛选完成：%d 只", len(rows)))
+		})
+	}()
+}
 
+// hitCount is how many codes the screen kept: the ones that carry no
+// error, so that a code that could not be read is not counted as a hit.
+func (s *signalScreenState) hitCount() int {
+	_ = s.revision.Get()
+	n := 0
+	for _, r := range s.rows {
+		if r.Err == "" {
+			n++
+		}
+	}
+	return n
+}
+
+// copyHits puts the codes the screen kept on the clipboard: the ones that
+// carry no error, so that a code that could not be read is not passed on
+// as a hit.
+func (s *signalScreenState) copyHits() {
+	_ = s.revision.Get()
+	hits := make([]string, 0, len(s.rows))
+	for _, r := range s.rows {
+		if r.Err == "" {
+			hits = append(hits, r.Code)
+		}
+	}
+	ui.Current().Clipboard().SetText(strings.Join(hits, ","))
+}
+
+// clear empties the form and the table, so the next screen starts clean.
+func (s *signalScreenState) clear() {
+	s.codes.Set("")
+	s.golden.Set(false)
+	s.death.Set(false)
+	s.overbought.Set(false)
+	s.oversold.Set(false)
+	s.rows = nil
+	s.ran.Set(false)
+	s.message.Set("")
+	s.revision.Update(func(n int) int { return n + 1 })
+}
+
+// formCard is the form of the code screen: the codes, the period, the
+// signals and the button that runs the screen.
+func (s *signalScreenState) formCard(svc ScreenService) {
 	ui.Column().Style(shellCardStyle).Children(func() {
-		ui.Text("批量检查输入的代码").Style(shellSectionTitle)
-		ui.Text("只检查你输入的代码；全市场选股请用今日决策/我的选股方法。").Style(shellMutedText)
-		ui.Text("代码用逗号或空格分隔。").Style(shellMutedText)
-		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
-			ui.TextInput(codes).Placeholder("600519,000001").Label("股票代码")
-			ui.SelectNamed(period, screenPeriodChoices, screenPeriodLabel).Label("周期")
-			ui.PrimaryButton("筛选").Disabled(func() bool { return running.Get() }).OnClick(run)
-			ui.Button("复制命中代码").OnClick(copyHitCodes)
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center), style.Wrap(true))).Children(func() {
+			ui.Text("批量检查输入的代码").Style(shellSectionTitle)
+			ui.Text("只检查你输入的代码；全市场选股请切到「全市场选股」。").Style(shellMutedText)
 		})
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
-			ui.Checkbox(golden, deskSignalLabel(signalGoldenCross))
-			ui.Checkbox(death, deskSignalLabel(signalDeathCross))
-			ui.Checkbox(overbought, deskSignalLabel(signalOverbought))
-			ui.Checkbox(oversold, deskSignalLabel(signalOversold))
+			ui.TextInput(s.codes).Placeholder("600519,000001").Label("股票代码").Style(style.Width(320))
+			ui.SelectNamed(s.period, screenPeriodChoices, screenPeriodLabel).Label("周期")
+			ui.PrimaryButton("筛选").Disabled(func() bool { return s.running.Get() }).OnClick(func() { s.run(svc) })
+			ui.Button("清空").Disabled(func() bool { return s.running.Get() }).OnClick(s.clear)
+		})
+		ui.Text("代码用逗号或空格分隔；不选信号时，返回每只代码的最新指标。").Style(shellMutedText)
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
+			ui.Text("技术信号").Style(shellBodyText)
+			ui.Checkbox(s.golden, deskSignalLabel(signalGoldenCross))
+			ui.Checkbox(s.death, deskSignalLabel(signalDeathCross))
+			ui.Checkbox(s.overbought, deskSignalLabel(signalOverbought))
+			ui.Checkbox(s.oversold, deskSignalLabel(signalOversold))
 			ui.Text("多选表示同时满足").Style(shellMutedText)
 		})
-		ui.Text(func() string { return message.Get() }).Style(shellMutedText)
-		pageTable(
-			[]PageColumn{
-				{"code", "代码"}, {"date", "日期"}, {"close", "收盘"}, {"ma5", "MA5"},
-				{"ma20", "MA20"}, {"dif", "DIF"}, {"signals", "信号"}, {"err", "错误"},
-			},
-			func() []PageRow {
-				_ = revision.Get()
-				out := make([]PageRow, 0, len(screenRows))
-				for _, row := range screenRows {
-					out = append(out, pageRow(map[string]string{
-						"code": row.Code, "date": row.Date, "close": fmt.Sprintf("%.2f", row.Close),
-						"ma5": fmt.Sprintf("%.2f", row.MA5), "ma20": fmt.Sprintf("%.2f", row.MA20),
-						"dif": fmt.Sprintf("%.3f", row.DIF), "signals": orDash(row.Signals), "err": row.Err,
-					}))
-				}
-				return out
-			}, "", nil)
+		ui.Show(func() bool { return s.message.Get() != "" }, func() {
+			ui.Text(func() string { return s.message.Get() }).Style(style.Of(
+				style.FontSize(shell.FontBody),
+				style.TextColor(func() style.Color { return signalMessageColor(s.message.Get()) }),
+			))
+		})
+	})
+}
+
+// signalMessageColor is the colour of the line under the form of the code
+// screen: a failure is red, a result or a progress line is muted.
+func signalMessageColor(message string) style.Color {
+	if strings.HasPrefix(message, "筛选失败") || strings.HasPrefix(message, "请先") {
+		return shell.StatusBlocked
+	}
+	return shell.TextMuted
+}
+
+// tableRows are the rows of the table of the code screen: the signals a
+// row carries and its latest bar, with a dash where the code could not be
+// read.
+func (s *signalScreenState) tableRows() []PageRow {
+	_ = s.revision.Get()
+	out := make([]PageRow, 0, len(s.rows))
+	for _, row := range s.rows {
+		cells := map[string]string{
+			"code": row.Code, "signals": orDash(row.Signals), "err": row.Err,
+			"date": "—", "close": "—", "ma5": "—", "ma20": "—", "dif": "—",
+		}
+		if row.Err == "" {
+			cells["date"] = orDash(row.Date)
+			cells["close"] = fmt.Sprintf("%.2f", row.Close)
+			cells["ma5"] = fmt.Sprintf("%.2f", row.MA5)
+			cells["ma20"] = fmt.Sprintf("%.2f", row.MA20)
+			cells["dif"] = fmt.Sprintf("%.3f", row.DIF)
+		}
+		out = append(out, pageRow(cells))
+	}
+	return out
+}
+
+// resultsCard is the table of the code screen: the hits, a button that
+// copies their codes and a click on a row that opens the stock. Before
+// the first run the empty state says what to do; after it, the empty state
+// says that no hit is a conclusion.
+func (s *signalScreenState) resultsCard(navigate func(string)) {
+	ui.Column().Style(shellCardStyle).Children(func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center), style.Wrap(true))).Children(func() {
+			ui.Text("筛选结果").Style(shellSectionTitle)
+			ui.Show(func() bool { return s.ran.Get() }, func() {
+				ui.Text(func() string { return fmt.Sprintf("命中 %d 只", s.hitCount()) }).Style(shellMutedText)
+			})
+			ui.Spacer()
+			ui.Button("复制命中代码").Disabled(func() bool { return s.hitCount() == 0 }).OnClick(s.copyHits)
+		})
+		deskTableArea(func() {
+			DeskTable(DeskTableOptions{
+				PageID:  PageSelection,
+				Columns: signalScreenColumns,
+				Rows:    s.tableRows,
+				OnActivate: func(row PageRow) {
+					openStock(navigate, row.Cells["code"])
+				},
+				EmptyTitle: "没有筛选结果",
+				EmptyHint: func() string {
+					if s.ran.Get() {
+						return "这次筛选没有命中的股票。可以去掉部分信号、增加代码，或换一个周期再试。"
+					}
+					return "输入股票代码，选择技术信号后点「筛选」。"
+				},
+			})
+		})
 	})
 }
 

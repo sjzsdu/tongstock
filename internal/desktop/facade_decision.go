@@ -94,6 +94,8 @@ func (f *Facade) RunSelection(ctx context.Context) (ActionResult, error) {
 		Builder: &marketsnapshot.Builder{}, Snapshots: f.snapshots,
 		Features: marketsnapshotrepo.NewSQLiteFeatureEngine(f.engine.Storage),
 	})
+	// 方法声明了哪个股票池，它就只在那个池里选。
+	engine.SetPools(f.universes)
 	id, err := f.prepareRunSnapshot(ctx)
 	if err != nil {
 		return ActionResult{}, err
@@ -355,6 +357,9 @@ func (f *Facade) seedMethodsTask(taskName string, opts methodseed.Options) (<-ch
 			svc, err := methodseed.NewService(methodseed.Deps{
 				Registry: registry, Snapshots: live, Bars: live,
 				Benchmark: validationrepo.NewBenchmarkFor(live), Evidence: evidence, Universe: live,
+				// Pools 让每个方法在自己的股票池上回测，而不是所有方法都
+				// 摊在整个市场上。
+				Pools: f.universes,
 			})
 			if err != nil {
 				return err

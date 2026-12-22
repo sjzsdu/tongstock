@@ -18,6 +18,7 @@ import (
 
 	"github.com/sjzsdu/tongstock/internal/adapter/positiondecisionrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/selectionrepo"
+	"github.com/sjzsdu/tongstock/internal/adapter/universerepo"
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
 	"github.com/sjzsdu/tongstock/internal/background"
 	"github.com/sjzsdu/tongstock/internal/core"
@@ -27,6 +28,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/marketsnapshot"
 	"github.com/sjzsdu/tongstock/internal/paradigmalert"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
+	"github.com/sjzsdu/tongstock/internal/universe"
 	"github.com/sjzsdu/tongstock/pkg/config"
 	"github.com/sjzsdu/tongstock/pkg/f10beautify"
 	"github.com/sjzsdu/tongstock/pkg/newsfeed"
@@ -88,10 +90,13 @@ type Facade struct {
 	cfg           *config.Config
 	methodRepo    *methodregistryrepo.SQLiteRepository
 	selectionRepo *selectionrepo.SQLiteRepository
-	snapshots     *marketsnapshotrepo.SQLiteRepository
-	holdings      *trading.Store
-	stockinfo     *stockinfo.Store
-	watchlist     *watchlist.Store
+	// universes 把「方法声明的股票池」解析成真实成分股：验证时方法在
+	// 自己的池上回测，选股时也只在那个池里选。
+	universes universe.Resolver
+	snapshots *marketsnapshotrepo.SQLiteRepository
+	holdings  *trading.Store
+	stockinfo *stockinfo.Store
+	watchlist *watchlist.Store
 	// f10beauty keeps the beautification of the F10 columns, so that the
 	// reader finds it again after the app is closed.
 	f10beauty  *f10beautify.Store
@@ -150,6 +155,11 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		_ = engine.Close()
 		return nil, fmt.Errorf("初始化选股读取器失败: %w", err)
 	}
+	universes, err := universerepo.New(store)
+	if err != nil {
+		_ = engine.Close()
+		return nil, fmt.Errorf("初始化股票池解析器失败: %w", err)
+	}
 	pos, err := positiondecisionrepo.New(store)
 	if err != nil {
 		_ = engine.Close()
@@ -200,7 +210,8 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 	return &Facade{
 		engine: engine, today: today, positions: pos, cfg: cfg,
 		methodRepo: methods, selectionRepo: selections, snapshots: snapshots,
-		holdings: holdings, stockinfo: infoStore,
+		universes: universes,
+		holdings:  holdings, stockinfo: infoStore,
 		watchlist: wl, pools: poolStore,
 		f10beauty: beautyStore,
 		mode:      mode, offline: offline,

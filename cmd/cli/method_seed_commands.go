@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sjzsdu/tongstock/internal/adapter/methodregistryrepo"
+	"github.com/sjzsdu/tongstock/internal/adapter/universerepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/validationrepo"
 	"github.com/sjzsdu/tongstock/internal/methodregistry"
 	"github.com/sjzsdu/tongstock/internal/methods"
@@ -61,6 +62,10 @@ var methodLibrarySeedCmd = &cobra.Command{
 
 		// 项目红线：永远读活表真实全量数据，不冻结快照。
 		liveSource := validationrepo.NewLiveSource(store)
+		poolResolver, err := universerepo.New(store)
+		if err != nil {
+			return fmt.Errorf("resolve stock pools: %w", err)
+		}
 
 		// --candidate：额外的自定义候选方法 JSON（与内置种子同管线验证）。
 		var extraCandidates []*methods.Candidate
@@ -83,6 +88,9 @@ var methodLibrarySeedCmd = &cobra.Command{
 			Benchmark: validationrepo.NewBenchmarkFor(liveSource),
 			Evidence:  evidenceRepo,
 			Universe:  liveSource,
+			// Pools 让每个种子在自己的股票池上回测，而不是整批摊在
+			// 整个市场上。
+			Pools: poolResolver,
 		})
 		if err != nil {
 			return err

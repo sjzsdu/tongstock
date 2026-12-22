@@ -15,8 +15,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/internal/methodregistry"
 	"github.com/sjzsdu/tongstock/internal/methods"
+	"github.com/sjzsdu/tongstock/internal/universe"
 )
 
 // MethodLibraryView 是方法库页面的数据：两个分区 + 摘要 + 空态说明。
@@ -214,23 +218,116 @@ func methodVerdictLine(status string, ev MethodEvidenceView) string {
 }
 
 // methodUniverseLabel 是股票池的中文名字。
-func methodUniverseLabel(universe string) string {
-	switch strings.TrimSpace(universe) {
-	case "":
+//
+// 目录里有的池给它的中文名；用户自建的池写「自建股票池」；目录里没有的
+// （老的、只带标签的方法）如实写「未知池」，不编一个名字。
+func methodUniverseLabel(id string) string {
+	id = strings.TrimSpace(id)
+	switch {
+	case id == "":
 		return "未限定"
-	case "universe_usable", "universe_all":
-		return "全市场可用股"
-	case "universe_csi300":
-		return "沪深 300"
-	case "universe_csi800":
-		return "中证 800"
-	case "universe_csi1000":
-		return "中证 1000"
+	case strings.HasPrefix(id, "single:"):
+		return "单只股票 " + strings.TrimPrefix(id, "single:")
 	}
-	if strings.HasPrefix(universe, "single:") {
-		return "单只股票 " + strings.TrimPrefix(universe, "single:")
+	if pool, ok := universe.ByID(id); ok {
+		if pool.IsCustom() {
+			return "自建股票池"
+		}
+		return pool.Name
 	}
-	return universe
+	return "未知池 " + id
+}
+
+// MethodPoolOption 是向导与设置页里一个股票池的选项：它的 ID、中文名、
+// 说明，以及当前有多少只成分股。
+type MethodPoolOption struct {
+	ID          string
+	Name        string
+	Description string
+	// Size 是这个池当前的成分股数；SizeKnown 说明它是真的读到了。
+	// 读不到时页面上写「规模未知」，不写 0。
+	Size      int
+	SizeKnown bool
+	// Custom 是用户自建的池。
+	Custom bool
+	// Default 是默认池：不指定股票池时用它。
+	Default bool
+}
+
+// methodPoolSizeText 是池的规模那一行。
+func methodPoolSizeText(p MethodPoolOption) string {
+	if !p.SizeKnown {
+		return "规模未知"
+	}
+	return fmt.Sprintf("%d 只", p.Size)
+}
+
+// methodPoolOptionLabel 是池选项在选择器里的名字：内置池用中文名，用户
+// 自建池用它自己的名字。
+func methodPoolOptionLabel(p MethodPoolOption) string {
+	if p.Name != "" {
+		return p.Name
+	}
+	return p.ID
+}
+
+// builtinPoolOptions 是内置池目录（读不到服务时的回退）：只有 ID 和名字，
+// 规模未知。
+func builtinPoolOptions() []MethodPoolOption {
+	out := make([]MethodPoolOption, 0, len(universe.Catalog()))
+	for _, p := range universe.Catalog() {
+		out = append(out, MethodPoolOption{
+			ID: p.ID, Name: p.Name, Description: p.Description,
+			Default: p.ID == universe.DefaultPoolID,
+		})
+	}
+	return out
+}
+
+// methodPoolPicker 是股票池选择器：一行一个池，写着它装多少只股票、它是什么
+// 池；点一行就选中它，选中项用颜色标出来。
+//
+// 列表是异步读来的（内置池 + 用户自建池），所以读取放在被跟踪的地方：读到
+// 之后这一块重画一次。
+func methodPoolPicker(pools *ui.Async[[]MethodPoolOption], selected *ui.Signal[string]) {
+	ui.Loading(func() {
+		LoadingRows(2)
+	}, func() {
+		ui.Dynamic(func() {
+			list := pools.Get()
+			if list == nil {
+				return
+			}
+			for _, p := range list {
+				methodPoolRow(p, selected)
+			}
+		})
+	})
+}
+
+// methodPoolRow 是池列表里的一行。
+func methodPoolRow(p MethodPoolOption, selected *ui.Signal[string]) {
+	id := p.ID
+	ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Align(style.Center))).Children(func() {
+		ui.Text(func() string {
+			mark := "  "
+			if selected.Get() == id {
+				mark = "✓ "
+			}
+			return mark + methodPoolOptionLabel(p) + " · " + methodPoolSizeText(p)
+		}).Style(style.Of(
+			style.FontSize(shell.FontBody),
+			style.TextColor(func() style.Color {
+				if selected.Get() == id {
+					return shell.StatusOK
+				}
+				return shell.Text
+			}),
+		)).OnClick(func() { selected.Set(id) })
+		if p.Description != "" {
+			ui.Text(p.Description).Style(shellMutedText)
+		}
+	})
 }
 
 // methodEvidenceLine 是卡片上证据那一行：样本外交易、胜率、收益和夏普。
@@ -297,14 +394,6 @@ func methodIndicatorLabel(name string) string {
 		return ""
 	}
 	return key
-}
-
-// methodUniverseOptions 是向导里股票池的可选项。
-var methodUniverseOptions = []string{"universe_usable", "universe_csi300", "universe_csi800", "universe_csi1000"}
-
-// methodUniverseOptionLabel 是股票池选项的中文名字。
-func methodUniverseOptionLabel(universe string) string {
-	return methodUniverseLabel(universe)
 }
 
 // methodPositionModeOptions 是仓位模式的可选项。
