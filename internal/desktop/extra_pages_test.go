@@ -623,8 +623,8 @@ func TestTheTopicsPageSortsAndFiltersTheStream(t *testing.T) {
 	}
 }
 
-// TestAHotStockTileOpensTheStock checks that the supporting hot-stock cards
-// are clickable into the stock itself.
+// TestAHotStockTileOpensTheStock checks that a hot-stock card in its own tab
+// opens the stock on a click of the card itself — no button on the tile.
 func TestAHotStockTileOpensTheStock(t *testing.T) {
 	svc := &fakeTopics{view: TopicView{
 		Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok",
@@ -636,11 +636,18 @@ func TestAHotStockTileOpensTheStock(t *testing.T) {
 	tt := ui.NewTester(func() { TopicsPage(svc, func(p string) { path = p })("") }, 1280, 800)
 	settle(tt)
 
-	if err := tt.Click("查看个股"); err != nil {
+	if err := tt.Click("热点股票"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if _, ok := tt.Find("查看个股 贵州茅台"); !ok {
+		t.Fatalf("the hot-stock card is not clickable; texts %q", tt.Texts())
+	}
+	if err := tt.Click("查看个股 贵州茅台"); err != nil {
 		t.Fatal(err)
 	}
 	if path != "/stock/600519" {
-		t.Fatalf("the tile went to %q, want %q", path, "/stock/600519")
+		t.Fatalf("the card went to %q, want %q", path, "/stock/600519")
 	}
 }
 
@@ -891,10 +898,16 @@ func (f *topicOpsStub) ReindexNews(context.Context) (ActionResult, error) {
 	return ActionResult{Title: "关联重建完成", Summary: "修改 2 条"}, nil
 }
 
-// TestTheTopicsPageOffersTheOriginalArticle checks that a news item with a
-// URL offers a way to read the original, and one without does not. The click
-// itself is not tested: opening a URL calls the OS browser.
-func TestTheTopicsPageOffersTheOriginalArticle(t *testing.T) {
+// TestTheTopicsPageOpensTheOriginalArticle checks that the whole card of a
+// news item with a URL opens the original — no "打开原文" button text — and
+// that a card without a URL is not clickable. The URL opener is stubbed so
+// the test never launches a real browser.
+func TestTheTopicsPageOpensTheOriginalArticle(t *testing.T) {
+	saved := openArticle
+	defer func() { openArticle = saved }()
+	var opened []string
+	openArticle = func(u string) { opened = append(opened, u) }
+
 	svc := &fakeTopics{
 		view: TopicView{Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok"},
 		feed: []FeedRow{
@@ -908,8 +921,21 @@ func TestTheTopicsPageOffersTheOriginalArticle(t *testing.T) {
 	if !tt.HasText("有原文的新闻") || !tt.HasText("没有原文的新闻") {
 		t.Fatalf("the stream lost an item; texts %q", tt.Texts())
 	}
-	if n := countExactText(tt.Texts(), "打开原文"); n != 1 {
-		t.Fatalf("there are %d open-article buttons, want 1; texts %q", n, tt.Texts())
+	// No button text any more; the clickable card is named for assistive tech.
+	if countExactText(tt.Texts(), "打开原文") != 0 {
+		t.Fatalf("the redundant open-article text is still shown; texts %q", tt.Texts())
+	}
+	if _, ok := tt.Find("打开原文 有原文的新闻"); !ok {
+		t.Fatalf("the card with a URL is not clickable; texts %q", tt.Texts())
+	}
+	if _, ok := tt.Find("打开原文 没有原文的新闻"); ok {
+		t.Fatalf("the card without a URL is clickable; texts %q", tt.Texts())
+	}
+	if err := tt.Click("打开原文 有原文的新闻"); err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) != 1 || opened[0] != "https://example.com/a" {
+		t.Fatalf("clicked card opened %v, want the article URL", opened)
 	}
 }
 
@@ -925,6 +951,10 @@ func TestTheTopicsPageShowsAnEmptyStreamState(t *testing.T) {
 	if !tt.HasText("还没有资讯") {
 		t.Fatalf("the empty stream says nothing; texts %q", tt.Texts())
 	}
+	if err := tt.Click("热点股票"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if !tt.HasText("这一天没有热点股票") {
 		t.Fatalf("the empty hot list says nothing; texts %q", tt.Texts())
 	}
@@ -939,5 +969,72 @@ func TestTheFacadeKeepsTopicHeadlines(t *testing.T) {
 	row.Headlines = sampleTopicHeadlines()
 	if len(row.Headlines) != 2 || row.Headlines[0].Title != "茅台发布三季报超预期" {
 		t.Fatalf("the read model cannot carry headlines: %+v", row.Headlines)
+	}
+}
+
+// TestTheTopicsPageSwitchesBetweenTwoTabs checks that the media stream and
+// the hot stocks are separate tabs, and that the page header stays put.
+func TestTheTopicsPageSwitchesBetweenTwoTabs(t *testing.T) {
+	svc := &fakeTopics{
+		view: TopicView{Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok",
+			Rows: []TopicRow{{Rank: 1, Code: "600519", Name: "贵州茅台", Mentions: 3, HotScore: 9}}},
+		feed: []FeedRow{{Time: "2026-12-18 09:42", Source: "财联社", Title: "降准新闻", Hot: 90}},
+	}
+	tt := ui.NewTester(func() { TopicsPage(svc, nil)("") }, 1280, 800)
+	settle(tt)
+
+	header, ok := tt.Find("新闻热点")
+	if !ok {
+		t.Fatal("the page has no header")
+	}
+	// The stream is the default tab; the hot stocks are not shown yet.
+	if !tt.HasText("降准新闻") || tt.HasText("贵州茅台") {
+		t.Fatalf("the default tab is not the stream; texts %q", tt.Texts())
+	}
+	if err := tt.Click("热点股票"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("贵州茅台") || tt.HasText("降准新闻") {
+		t.Fatalf("the hot-stock tab did not take over; texts %q", tt.Texts())
+	}
+	if now, ok := tt.Find("新闻热点"); !ok || now != header {
+		t.Fatalf("the header moved with the tab switch: before %v after %v", header, now)
+	}
+	if err := tt.Click("最新资讯"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("降准新闻") || tt.HasText("贵州茅台") {
+		t.Fatalf("switching back did not restore the stream; texts %q", tt.Texts())
+	}
+}
+
+// TestTheStockChipOnANewsCardDoesNotOpenTheArticle checks that clicking a
+// related-stock chip on a clickable card opens the stock, not the original
+// article: the click stops at the innermost clickable node.
+func TestTheStockChipOnANewsCardDoesNotOpenTheArticle(t *testing.T) {
+	saved := openArticle
+	defer func() { openArticle = saved }()
+	var opened []string
+	openArticle = func(u string) { opened = append(opened, u) }
+
+	svc := &fakeTopics{
+		view: TopicView{Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok"},
+		feed: []FeedRow{{Time: "2026-12-18 09:42", Source: "财联社", Title: "降准新闻", Hot: 90,
+			Stocks: []string{"601398"}, URL: "https://example.com/a"}},
+	}
+	var path string
+	tt := ui.NewTester(func() { TopicsPage(svc, func(p string) { path = p })("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("个股 601398"); err != nil {
+		t.Fatal(err)
+	}
+	if path != "/stock/601398" {
+		t.Fatalf("the stock chip went to %q, want %q", path, "/stock/601398")
+	}
+	if len(opened) != 0 {
+		t.Fatalf("the stock chip also opened the article: %v", opened)
 	}
 }

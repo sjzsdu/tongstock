@@ -25,6 +25,13 @@ func (s *Shell) topBar(c *ui.Context) {
 			style.Align(style.Center),
 			style.Background(colorSurface),
 		)).Children(func() {
+			// 返回 goes to the page before, as the keyboard shortcut does:
+			// a stock opened from a list or the palette leaves no entry of
+			// the sidebar behind, so the button is the way back.
+			ui.Button("← 返回").
+				Tooltip("返回上一页").
+				Disabled(func() bool { return !s.router.CanGoBack() }).
+				OnClick(func() { s.router.Back() })
 			ui.Spacer()
 			ui.Button("搜索 / 命令").OnClick(func() { s.OpenPalette("") })
 			// The full refresh of the data, the same chain as 今日决策's

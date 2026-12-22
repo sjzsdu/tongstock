@@ -67,7 +67,7 @@ func (r *Registry) Register(ctx context.Context, in Registration) (*Method, erro
 	m.UpdatedAt = now
 	v := MethodVersion{ID: stableID(id, fmt.Sprintf("%d", nextVersion), in.Method.ContentHash), Version: nextVersion, MethodHash: in.Method.ContentHash, CompilerVersion: in.Method.CompilerVersion, SourceResearchID: in.SourceResearchID, ValidationJobID: in.ValidationJobID, Method: cloneCompiled(in.Method), CreatedAt: now}
 	if e.ResultHash != "" {
-		v.Evidence = &EvidenceSummary{ResultHash: e.ResultHash, SnapshotID: e.SnapshotID, JobHash: e.JobHash, Confidence: e.Confidence, ConfidenceReason: e.ConfidenceReason, Passable: e.Passable, OOSTrades: e.OOSTrades, OOSReturn: e.OOSReturn, OOSWinRate: e.OOSWinRate, OutcomeHitRate: e.OutcomeHitRate, OutcomeObservations: e.OutcomeObservations, OOSMaxDrawdown: e.OOSMaxDrawdown, SharpeRatio: e.SharpeRatio, SortinoRatio: e.SortinoRatio, UniverseSize: e.UniverseSize, ValidationStart: e.ValidationStart, ValidationEnd: e.ValidationEnd}
+		v.Evidence = &EvidenceSummary{ResultHash: e.ResultHash, SnapshotID: e.SnapshotID, JobHash: e.JobHash, Confidence: e.Confidence, ConfidenceReason: e.ConfidenceReason, Passable: e.Passable, OOSTrades: e.OOSTrades, OOSReturn: e.OOSReturn, OOSWinRate: e.OOSWinRate, OutcomeHitRate: e.OutcomeHitRate, OutcomeObservations: e.OutcomeObservations, OOSMaxDrawdown: e.OOSMaxDrawdown, SharpeRatio: e.SharpeRatio, SortinoRatio: e.SortinoRatio, UniverseSize: e.UniverseSize, ValidationStart: e.ValidationStart, ValidationEnd: e.ValidationEnd, Blockers: e.Blockers}
 	}
 	m.Versions = append(m.Versions, v)
 	event := AuditEvent{ID: stableID(id, now.Format(time.RFC3339Nano)), MethodID: id, From: from, To: status, Action: "register", Reason: reason, Actor: "policy-engine", EvidenceHash: e.ResultHash, Automatic: true, CreatedAt: now}
@@ -128,6 +128,66 @@ func (r *Registry) ManualTransition(ctx context.Context, id string, to Status, r
 		return nil, err
 	}
 	return m, nil
+}
+
+// SetMethodActive 停用或重新启用一个方法。
+//
+// 停用：手工把方法移出「参与今日选股」的那一组（状态 retired）。
+// 启用：把它放回候选池 —— 放回之后的状态由 Policy.Restore 按它当前保存的
+// 证据算出，人不能绕过门槛把它写回「在用」（见 policy.go 的红线说明）。
+func (r *Registry) SetMethodActive(ctx context.Context, id string, active bool, reason, actor string) (*Method, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("method id is required")
+	}
+	if strings.TrimSpace(actor) == "" {
+		return nil, fmt.Errorf("actor is required")
+	}
+	m, err := r.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	from := m.Status
+	var to Status
+	var why string
+	if active {
+		if from != StatusRetired {
+			return nil, fmt.Errorf("method %s is %s; only a retired method can be re-enabled", id, from)
+		}
+		to, why = r.policy.Restore(latestEvidence(m))
+	} else {
+		if from == StatusRetired {
+			return nil, fmt.Errorf("method %s is already retired", id)
+		}
+		to, why = StatusRetired, "停用后不再参与今日选股"
+	}
+	note := strings.TrimSpace(reason)
+	switch {
+	case note == "":
+		note = why
+	case why != "":
+		note = note + "；" + why
+	}
+	m.Status = to
+	m.UpdatedAt = r.now()
+	event := AuditEvent{ID: stableID(id, m.UpdatedAt.Format(time.RFC3339Nano), string(to)), MethodID: id, From: from, To: to, Action: "manual_activation", Reason: note, Actor: actor, Automatic: false, CreatedAt: m.UpdatedAt}
+	if err := r.repo.Save(ctx, m, event); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// latestEvidence 是方法最新一个版本的验证证据；没有版本或没有证据时是 nil。
+func latestEvidence(m *Method) *EvidenceSummary {
+	if m == nil {
+		return nil
+	}
+	for i := len(m.Versions) - 1; i >= 0; i-- {
+		if m.Versions[i].Evidence != nil {
+			return m.Versions[i].Evidence
+		}
+	}
+	return nil
 }
 
 // Delete 移除一个方法。红线：只删记录，不伪造任何状态——终止审计事件

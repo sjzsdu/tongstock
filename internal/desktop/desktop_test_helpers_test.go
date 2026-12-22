@@ -137,6 +137,9 @@ type fakePages struct {
 	klines   KlineSeries
 	pageErr  error
 	klineErr error
+	// library 与 detail 是方法库页和详情页读的数据。
+	library MethodLibraryView
+	detail  MethodDetailView
 	// calls counts the reads of the page, so a test can see that a page
 	// read its rows again when the shell heard the data changed.
 	calls atomic.Int32
@@ -148,6 +151,16 @@ func (f *fakePages) Page(context.Context, string) (PageData, error) {
 }
 func (f *fakePages) DailyKlines(context.Context, string) (KlineSeries, error) {
 	return f.klines, f.klineErr
+}
+
+// MethodLibrary 与 MethodDetail 是方法库页和详情页读的数据。
+func (f *fakePages) MethodLibrary(context.Context) (MethodLibraryView, error) {
+	return f.library, nil
+}
+
+func (f *fakePages) MethodDetail(context.Context, string) (*MethodDetailView, error) {
+	detail := f.detail
+	return &detail, nil
 }
 
 func samplePage() PageData {

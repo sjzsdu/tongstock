@@ -19,8 +19,6 @@ func pageTitle(id string) string {
 		return "我的选股方法"
 	case PageWatchlist:
 		return "自选股"
-	case PageParadigms:
-		return "范式库"
 	case PageSelection:
 		return "信号筛选 / 选股结果"
 	case PageBlocks:

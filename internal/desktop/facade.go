@@ -15,7 +15,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/adapter/dashboardrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/marketsnapshotrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/methodregistryrepo"
-	"github.com/sjzsdu/tongstock/internal/adapter/paradigmrepo"
+
 	"github.com/sjzsdu/tongstock/internal/adapter/positiondecisionrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/selectionrepo"
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
@@ -95,7 +95,6 @@ type Facade struct {
 	// f10beauty keeps the beautification of the F10 columns, so that the
 	// reader finds it again after the app is closed.
 	f10beauty  *f10beautify.Store
-	paradigms  *paradigmrepo.SQLiteRepository
 	pools      *stockpool.Store
 	mode       stockdata.ConsistencyMode
 	offline    bool
@@ -171,11 +170,6 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		_ = engine.Close()
 		return nil, fmt.Errorf("初始化自选股读取器失败: %w", err)
 	}
-	paradigmStore, err := paradigmrepo.NewSQLiteRepository(store)
-	if err != nil {
-		_ = engine.Close()
-		return nil, fmt.Errorf("初始化范式库读取器失败: %w", err)
-	}
 	poolStore, err := stockpool.New(store)
 	if err != nil {
 		_ = engine.Close()
@@ -207,7 +201,7 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		engine: engine, today: today, positions: pos, cfg: cfg,
 		methodRepo: methods, selectionRepo: selections, snapshots: snapshots,
 		holdings: holdings, stockinfo: infoStore,
-		watchlist: wl, paradigms: paradigmStore, pools: poolStore,
+		watchlist: wl, pools: poolStore,
 		f10beauty: beautyStore,
 		mode:      mode, offline: offline,
 	}, nil

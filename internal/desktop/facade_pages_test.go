@@ -7,10 +7,8 @@ import (
 	"time"
 
 	"github.com/sjzsdu/tongstock/internal/adapter/methodregistryrepo"
-	"github.com/sjzsdu/tongstock/internal/adapter/paradigmrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/selectionrepo"
 	"github.com/sjzsdu/tongstock/internal/methodregistry"
-	"github.com/sjzsdu/tongstock/internal/paradigms"
 	"github.com/sjzsdu/tongstock/internal/selection"
 	"github.com/sjzsdu/tongstock/pkg/storage"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
@@ -53,16 +51,6 @@ func seedPages(s *storage.Storage) {
 	}
 	_ = wl.Upsert(watchlist.WatchlistStock{Code: "000001", Name: "平安银行", Group: "银行", AddedAt: now})
 
-	ps, err := paradigmrepo.NewSQLiteRepository(s)
-	if err != nil {
-		panic(err)
-	}
-	_ = ps.Save(&paradigms.Paradigm{
-		ID: "p1", Name: "放量突破", Side: "buy", ReviewStatus: "verified",
-		Validation: paradigms.ValidationSummary{ReliabilityLabel: "high"},
-		CreatedAt:  now, UpdatedAt: now,
-	})
-
 	// stockpool.Store.Upsert overwrites updated_at with time.Now(), so seed the
 	// row directly at a fixed instant to keep the DataDate assertion independent
 	// of the day this test runs. GetAll decodes it with time.Unix in time.Local,
@@ -96,7 +84,6 @@ func TestFacadePagesReturnSeededRows(t *testing.T) {
 	}{
 		{PageMethods, "均线突破", "2026-12-16"},
 		{PageWatchlist, "平安银行", ""},
-		{PageParadigms, "放量突破", "2026-12-16"},
 		{PageSelection, "000001", "2026-12-16"},
 		{PageBlocks, "银行池", "2026-12-16"},
 		{PageSettings, "TDX 主机", ""},
@@ -123,7 +110,7 @@ func TestFacadePagesReturnSeededRows(t *testing.T) {
 func TestFacadePagesEmptyStateNotes(t *testing.T) {
 	facade := newCacheOnlyFacade(t, nil)
 	ctx := context.Background()
-	for _, id := range []string{PageMethods, PageWatchlist, PageParadigms, PageSelection, PageBlocks} {
+	for _, id := range []string{PageMethods, PageWatchlist, PageSelection, PageBlocks} {
 		p, err := facade.Page(ctx, id)
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)

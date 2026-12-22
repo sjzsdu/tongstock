@@ -182,7 +182,6 @@ func TestNarrowHiddenColumnsFollowTheStateMatrix(t *testing.T) {
 		want   string
 	}{
 		{PageMethods, "updated"},
-		{PageParadigms, "updated"},
 		{PageSelection, "date"},
 		{PageWatchlist, "added"},
 		{PageBlocks, "desc"},

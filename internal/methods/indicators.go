@@ -2,6 +2,7 @@ package methods
 
 import (
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -627,4 +628,277 @@ func upDaysRatio(bars []Bar, n int) (float64, bool) {
 		}
 	}
 	return float64(up) / float64(n), true
+}
+
+// ---------------------------------------------------------------------------
+// 指标目录
+//
+// 目录是前端指标下拉与表单校验的唯一来源，必须与 ComputeBuiltinIndicator
+// 实际支持的集合保持一致：出现在目录里的名字一定要能被真实日线算出来，
+// 算不出来的名字一律不进目录——否则用户会填出永远不触发的规则。
+// ---------------------------------------------------------------------------
+
+// 指标分组。分组只影响前端展示顺序与折叠，不参与求值。
+const (
+	groupPriceVolume = "价格量能"
+	groupMovingAvg   = "均线"
+	groupMomentum    = "动量"
+	groupChannel     = "通道"
+	groupVolatility  = "波动"
+	groupVolumePrice = "量价"
+	groupPosition    = "位置"
+)
+
+// IndicatorDoc 是一个内建指标的说明：名字、中文标签、分组，以及它是否需要参数。
+type IndicatorDoc struct {
+	Name  string // 规范名，如 "ma20"、"rsi14"、"macd_hist"
+	Label string // 中文标签，如 "20 日均线"、"RSI(14)"
+	Group string // 分组：价格量能 / 均线 / 动量 / 通道 / 波动 / 量价 / 位置
+	Param bool   // 是否带周期参数（ma20 的 20、rsi14 的 14）
+}
+
+// indicatorFamily 描述一族带周期参数的内建指标：前缀 + 常用周期。
+type indicatorFamily struct {
+	prefix        string // 指标名前缀，如 "ma"
+	defaultPeriod int    // 用户没写周期时采用的常用周期
+	minPeriod     int    // 允许的最小周期（volatility 至少 2 根才有定义）
+}
+
+// builtinFixedIndicators 是不带周期参数的内建指标，顺序固定（可选清单按它输出）。
+var builtinFixedIndicators = []string{
+	"open", "high", "low", "close", "volume", "amount",
+	"macd_dif", "macd_dea", "macd_hist",
+	"kdj_k", "kdj_d", "kdj_j",
+	"boll_mid", "boll_upper", "boll_lower",
+	"closepos", "upshadow", "downshadow", "upstreak",
+	"return1", "gap_pct",
+}
+
+// builtinFixedIndicatorSet 是 builtinFixedIndicators 的成员集合。
+var builtinFixedIndicatorSet = func() map[string]bool {
+	m := make(map[string]bool, len(builtinFixedIndicators))
+	for _, name := range builtinFixedIndicators {
+		m[name] = true
+	}
+	return m
+}()
+
+// builtinIndicatorAliases 是 ComputeBuiltinIndicator 额外接受的旧别名。
+// 它们不进目录（下拉只给规范名），但用户输入别名时要规范到规范名，
+// 否则同一个含义会出现两个不同的方法内容哈希。
+var builtinIndicatorAliases = map[string]string{
+	"dif":  "macd_dif",
+	"dea":  "macd_dea",
+	"macd": "macd_hist",
+}
+
+// indicatorFamilies 描述带周期参数的指标族。顺序有讲究：
+// atrp 必须排在 atr 前面，否则 "atrp14" 会被 atr 前缀吞掉。
+// 定名指标（return1 等）先由 builtinFixedIndicators 判定，不会被 ret 族误认。
+var indicatorFamilies = []indicatorFamily{
+	{prefix: "ma", defaultPeriod: 20, minPeriod: 1},
+	{prefix: "ema", defaultPeriod: 20, minPeriod: 1},
+	{prefix: "rsi", defaultPeriod: 14, minPeriod: 1},
+	{prefix: "bias", defaultPeriod: 20, minPeriod: 1},
+	{prefix: "ret", defaultPeriod: 5, minPeriod: 1},
+	{prefix: "updays", defaultPeriod: 20, minPeriod: 1},
+	{prefix: "prevhigh", defaultPeriod: 20, minPeriod: 1},
+	{prefix: "prevlow", defaultPeriod: 20, minPeriod: 1},
+	{prefix: "volma", defaultPeriod: 20, minPeriod: 1},
+	{prefix: "volratio", defaultPeriod: 5, minPeriod: 1},
+	{prefix: "volatility", defaultPeriod: 20, minPeriod: 2},
+	{prefix: "obv", defaultPeriod: 20, minPeriod: 1},
+	{prefix: "amihud", defaultPeriod: 20, minPeriod: 1},
+	{prefix: "amplitude", defaultPeriod: 20, minPeriod: 1},
+	{prefix: "offhigh", defaultPeriod: 20, minPeriod: 1},
+	{prefix: "offlow", defaultPeriod: 20, minPeriod: 1},
+	{prefix: "cci", defaultPeriod: 14, minPeriod: 1},
+	{prefix: "willr", defaultPeriod: 14, minPeriod: 1},
+	{prefix: "atrp", defaultPeriod: 14, minPeriod: 1},
+	{prefix: "atr", defaultPeriod: 14, minPeriod: 1},
+}
+
+// builtinIndicatorCatalog 是内建指标目录，顺序稳定（前端按此顺序渲染）。
+// 带周期参数的族只列出常用周期作为示例项，实际可用任意合法周期。
+var builtinIndicatorCatalog = []IndicatorDoc{
+	// 价格量能
+	{Name: "open", Label: "开盘价", Group: groupPriceVolume},
+	{Name: "high", Label: "最高价", Group: groupPriceVolume},
+	{Name: "low", Label: "最低价", Group: groupPriceVolume},
+	{Name: "close", Label: "收盘价", Group: groupPriceVolume},
+	{Name: "volume", Label: "成交量", Group: groupPriceVolume},
+	{Name: "amount", Label: "成交额", Group: groupPriceVolume},
+
+	// 均线
+	{Name: "ma5", Label: "5 日均线", Group: groupMovingAvg, Param: true},
+	{Name: "ma10", Label: "10 日均线", Group: groupMovingAvg, Param: true},
+	{Name: "ma20", Label: "20 日均线", Group: groupMovingAvg, Param: true},
+	{Name: "ma60", Label: "60 日均线", Group: groupMovingAvg, Param: true},
+	{Name: "ma120", Label: "120 日均线", Group: groupMovingAvg, Param: true},
+	{Name: "ma250", Label: "250 日均线", Group: groupMovingAvg, Param: true},
+	{Name: "ema5", Label: "EMA(5)", Group: groupMovingAvg, Param: true},
+	{Name: "ema10", Label: "EMA(10)", Group: groupMovingAvg, Param: true},
+	{Name: "ema20", Label: "EMA(20)", Group: groupMovingAvg, Param: true},
+	{Name: "ema60", Label: "EMA(60)", Group: groupMovingAvg, Param: true},
+
+	// 动量
+	{Name: "rsi6", Label: "RSI(6)", Group: groupMomentum, Param: true},
+	{Name: "rsi14", Label: "RSI(14)", Group: groupMomentum, Param: true},
+	{Name: "rsi24", Label: "RSI(24)", Group: groupMomentum, Param: true},
+	{Name: "macd_dif", Label: "MACD DIF", Group: groupMomentum},
+	{Name: "macd_dea", Label: "MACD DEA", Group: groupMomentum},
+	{Name: "macd_hist", Label: "MACD 柱", Group: groupMomentum},
+	{Name: "kdj_k", Label: "KDJ K 值", Group: groupMomentum},
+	{Name: "kdj_d", Label: "KDJ D 值", Group: groupMomentum},
+	{Name: "kdj_j", Label: "KDJ J 值", Group: groupMomentum},
+	{Name: "bias6", Label: "6 日乖离率", Group: groupMomentum, Param: true},
+	{Name: "bias20", Label: "20 日乖离率", Group: groupMomentum, Param: true},
+	{Name: "ret5", Label: "5 日收益率", Group: groupMomentum, Param: true},
+	{Name: "ret20", Label: "20 日收益率", Group: groupMomentum, Param: true},
+	{Name: "return1", Label: "单日收益率", Group: groupMomentum},
+	{Name: "updays5", Label: "5 日上涨占比", Group: groupMomentum, Param: true},
+	{Name: "updays20", Label: "20 日上涨占比", Group: groupMomentum, Param: true},
+	{Name: "upstreak", Label: "连涨天数", Group: groupMomentum},
+
+	// 通道
+	{Name: "boll_mid", Label: "BOLL 中轨", Group: groupChannel},
+	{Name: "boll_upper", Label: "BOLL 上轨", Group: groupChannel},
+	{Name: "boll_lower", Label: "BOLL 下轨", Group: groupChannel},
+
+	// 波动
+	{Name: "volatility20", Label: "20 日波动率", Group: groupVolatility, Param: true},
+	{Name: "atr14", Label: "ATR(14)", Group: groupVolatility, Param: true},
+	{Name: "atrp14", Label: "ATR 占价比率(14)", Group: groupVolatility, Param: true},
+	{Name: "amplitude20", Label: "20 日振幅", Group: groupVolatility, Param: true},
+
+	// 量价
+	{Name: "volma5", Label: "5 日均量", Group: groupVolumePrice, Param: true},
+	{Name: "volma20", Label: "20 日均量", Group: groupVolumePrice, Param: true},
+	{Name: "volratio5", Label: "量比(5)", Group: groupVolumePrice, Param: true},
+	{Name: "obv20", Label: "OBV(20)", Group: groupVolumePrice, Param: true},
+	{Name: "amihud20", Label: "AMIHUD 非流动性(20)", Group: groupVolumePrice, Param: true},
+
+	// 位置
+	{Name: "closepos", Label: "收盘位置", Group: groupPosition},
+	{Name: "upshadow", Label: "上影线占比", Group: groupPosition},
+	{Name: "downshadow", Label: "下影线占比", Group: groupPosition},
+	{Name: "gap_pct", Label: "跳空幅度", Group: groupPosition},
+	{Name: "offhigh20", Label: "距 20 日高点", Group: groupPosition, Param: true},
+	{Name: "offlow20", Label: "距 20 日低点", Group: groupPosition, Param: true},
+	{Name: "prevhigh20", Label: "前 20 日最高收盘", Group: groupPosition, Param: true},
+	{Name: "prevlow20", Label: "前 20 日最低收盘", Group: groupPosition, Param: true},
+	{Name: "cci14", Label: "CCI(14)", Group: groupPosition, Param: true},
+	{Name: "willr14", Label: "威廉 %R(14)", Group: groupPosition, Param: true},
+}
+
+// BuiltinIndicators 返回全部内建指标的目录，顺序稳定。
+// 每次返回新切片，调用方可以自由改写而不会污染包内状态。
+func BuiltinIndicators() []IndicatorDoc {
+	out := make([]IndicatorDoc, len(builtinIndicatorCatalog))
+	copy(out, builtinIndicatorCatalog)
+	return out
+}
+
+// IsBuiltinIndicator 判断名字是否是受支持的内建指标（忽略大小写与空白）。
+//
+// 判定与 ComputeBuiltinIndicator 保持一致：周期非法（例如 ma0、volatility1）
+// 一律不算受支持，避免前端给出算不出值的选项。
+//
+// 注意：编译器内部的 isBuiltinIndicator 只用来判断"是不是外部特征依赖"，
+// 判定更宽松，两者的差异是有意的——对外暴露的必须是真实可算的集合。
+func IsBuiltinIndicator(name string) bool {
+	normalized := normalizeIndicatorInput(name)
+	if normalized == "" {
+		return false
+	}
+	if builtinFixedIndicatorSet[normalized] {
+		return true
+	}
+	if _, ok := builtinIndicatorAliases[normalized]; ok {
+		return true
+	}
+	family, ok := matchIndicatorFamily(normalized)
+	if !ok {
+		return false
+	}
+	period, err := strconv.Atoi(normalized[len(family.prefix):])
+	if err != nil {
+		return false
+	}
+	return period >= family.minPeriod
+}
+
+// IndicatorNeedsParam 判断这个指标是否必须带周期参数。
+// 定名指标（close、macd_hist、boll_upper…）返回 false。
+func IndicatorNeedsParam(name string) bool {
+	normalized := normalizeIndicatorInput(name)
+	if normalized == "" {
+		return false
+	}
+	if builtinFixedIndicatorSet[normalized] {
+		return false
+	}
+	if _, ok := builtinIndicatorAliases[normalized]; ok {
+		return false
+	}
+	_, ok := matchIndicatorFamily(normalized)
+	return ok
+}
+
+// NormalizeIndicatorName 把用户输入的指标名规范成目录里的名字。
+// 例如 "MA20" → "ma20"、"RSI" → "rsi14"（未带周期的 RSI 取常用默认值 14）、
+// "MACD" → "macd_hist"。无法识别的返回空字符串。
+//
+// 刻意不猜的输入：KDJ、BOLL 这类不带线的名字在多条线之间有歧义，
+// 返回空字符串让调用方显式拒绝，而不是替用户挑一条。
+func NormalizeIndicatorName(name string) string {
+	normalized := normalizeIndicatorInput(name)
+	if normalized == "" {
+		return ""
+	}
+	if canonical, ok := builtinIndicatorAliases[normalized]; ok {
+		return canonical
+	}
+	if builtinFixedIndicatorSet[normalized] {
+		return normalized
+	}
+	family, ok := matchIndicatorFamily(normalized)
+	if !ok {
+		return ""
+	}
+	suffix := normalized[len(family.prefix):]
+	if suffix == "" {
+		return family.prefix + strconv.Itoa(family.defaultPeriod)
+	}
+	period, err := strconv.Atoi(suffix)
+	if err != nil || period < family.minPeriod {
+		return ""
+	}
+	return normalized
+}
+
+// normalizeIndicatorInput 统一输入形态：去空白、转小写。
+func normalizeIndicatorInput(name string) string {
+	return strings.ToLower(strings.Join(strings.Fields(name), ""))
+}
+
+// matchIndicatorFamily 返回名字所属的指标族。定名指标先于指标族判定，
+// 否则 "return1" 会被 "ret" 族当成周期 1 之外的非法后缀。
+func matchIndicatorFamily(name string) (indicatorFamily, bool) {
+	for _, family := range indicatorFamilies {
+		if strings.HasPrefix(name, family.prefix) {
+			return family, true
+		}
+	}
+	return indicatorFamily{}, false
+}
+
+// supportedIndicatorHints 返回给用户看的可选指标清单（族名 + 定名指标）。
+func supportedIndicatorHints() string {
+	parts := make([]string, 0, len(builtinFixedIndicators)+len(indicatorFamilies))
+	parts = append(parts, builtinFixedIndicators...)
+	for _, family := range indicatorFamilies {
+		parts = append(parts, family.prefix+"{n}")
+	}
+	return strings.Join(parts, ", ")
 }

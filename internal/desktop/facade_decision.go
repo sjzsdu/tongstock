@@ -366,7 +366,19 @@ func (f *Facade) seedMethodsTask(taskName string, opts methodseed.Options) (<-ch
 			msg := fmt.Sprintf(
 				"方法载入完成：注册 %d，验证通过 %d（股票池 %d 只）",
 				result.Registered, result.Verified, result.UniverseSize)
-			if len(opts.Candidates) > 0 && len(result.Outcomes) > 0 {
+			if len(opts.Revalidations) > 0 {
+				failed := 0
+				for _, out := range result.Outcomes {
+					if out.MethodID == "" {
+						failed++
+					}
+				}
+				if failed > 0 {
+					msg = fmt.Sprintf("重验完成：%d 个方法重新验证，%d 个没能完成", len(result.Outcomes)-failed, failed)
+				} else {
+					msg = fmt.Sprintf("重验完成：%d 个方法按当前数据重新验证", len(result.Outcomes))
+				}
+			} else if len(opts.Candidates) > 0 && len(result.Outcomes) > 0 {
 				out := result.Outcomes[len(result.Outcomes)-1]
 				switch {
 				case out.Status == "skipped_registered":

@@ -17,7 +17,6 @@ import (
 // window, where the sidebar folds (desktop-shell states.md).
 var narrowHiddenColumns = map[string]string{
 	PageMethods:   "updated",
-	PageParadigms: "updated",
 	PageSelection: "date",
 	PageWatchlist: "added",
 	PageBlocks:    "desc",
@@ -48,7 +47,7 @@ const PageBlockList = "block-list"
 
 // drillCellKey is the cell of a row that names the stock its click drills
 // into: the method row carries its ID, the signal and watchlist rows the
-// stock code (desktop-shell spec §3). The rows of 范式库 and 股票池 have
+// stock code (desktop-shell spec §3). The rows of 股票池 have
 // no stock behind them and do not drill down.
 func drillCellKey(pageID string) string {
 	switch pageID {

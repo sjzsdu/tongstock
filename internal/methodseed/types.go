@@ -28,10 +28,41 @@ type Options struct {
 	// Candidates 额外的自定义候选方法（与内置种子一起走同一验证管线）。
 	// 用于把分层研究结论固化为方法变体做对照验证。
 	Candidates []*methods.Candidate
+	// CandidateFamily 是 Candidates 里那个方法注册时使用的 family_id；
+	// 空 = 由候选的 key 推导（"seed-custom-" + 名称 slug）。重跑一个已存在
+	// 的方法时传入它原来的 family_id，注册就会在同一个方法上追加版本，
+	// 而不是新建一个方法。
+	CandidateFamily string
+	// OnlyCandidates 只验证 Candidates，不载入内置种子方法。
+	//
+	// 桌面端的「重跑验证」用它：一个方法的重新验证只该动那个方法，
+	// 不该顺手把 15 个内置种子再跑一遍（那要 15 次全池回测）。
+	// CLI 的「载入种子 + 附加候选」不用它：那里两种都要。
+	OnlyCandidates bool
+	// ForceRevalidate 让这次载入忽略「同内容方法已登记过且证据仍可用」的
+	// 幂等闸门。
+	//
+	// 「重跑验证」必须重跑：证据要按当前数据重算，方法要在原方法上追加
+	// 一个版本。只有「载入内置示例方法」这种可重复的动作才让闸门生效，
+	// 否则一个已经验证通过的方法将永远无法用新数据重验。
+	ForceRevalidate bool
+	// Revalidations 是「重跑已有方法」的清单：每个方法带着它自己的
+	// family_id，重验在同一个方法上追加版本，而不是新建一个方法。
+	//
+	// 它与 Candidates 的区别是 family 逐个指定：批量重验时不同方法的
+	// family 不一样，用一个 CandidateFamily 覆盖不了。
+	Revalidations []Revalidation
 	// SplitType 回测切分类型: fixed / walk_forward（空 = 默认 walk_forward）。
 	SplitType string
 	// DiscoveryTrials 发现阶段搜索尝试次数（用于多重检验惩罚，0 = 不惩罚）。
 	DiscoveryTrials int
+}
+
+// Revalidation 是「重跑一个已有方法」的请求：它原来的 family_id 和
+// 从它最新编译产物还原出来的候选方法。
+type Revalidation struct {
+	FamilyID  string
+	Candidate *methods.Candidate
 }
 
 // Outcome 是单个内置方法载入后的真实结果。

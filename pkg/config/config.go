@@ -26,6 +26,9 @@ type SyncConfig struct {
 	// AutoIntervalMinutes 是交易时段内自动同步关注代码（自选股、持仓）
 	// 的间隔，单位分钟。0 表示用默认的 5 分钟，负数表示不自动同步。
 	AutoIntervalMinutes int `yaml:"auto_interval_minutes"`
+	// AutoRevalidateMethods 表示全市场数据更新完之后，自动用新数据重跑
+	// 方法库里每个方法的验证。默认关闭：重验是一次全池回测，代价不小。
+	AutoRevalidateMethods bool `yaml:"auto_revalidate_methods"`
 }
 
 // DefaultAutoSyncMinutes 是自动同步的默认间隔。
@@ -222,6 +225,9 @@ database:
 # 交易时段内每隔 auto_interval_minutes 分钟同步一次自选股与持仓的日线。
 sync:
   auto_interval_minutes: 5
+  # 数据更新后自动用新数据重跑方法库里每个方法的验证（默认关闭）。
+  # 重验是一次全池回测，代价不小；打开后每次全市场数据更新都会触发。
+  # auto_revalidate_methods: false
 
 # AI Agent 配置（可选；桌面端与 CLI 共用同一段配置）
 # 模型访问统一走 TongStock 自有的 OpenAI-compatible 适配层。
@@ -351,6 +357,7 @@ func parseConfig(data []byte) (*Config, error) {
 	if tmp.Sync.AutoIntervalMinutes != 0 {
 		merged.Sync.AutoIntervalMinutes = tmp.Sync.AutoIntervalMinutes
 	}
+	merged.Sync.AutoRevalidateMethods = tmp.Sync.AutoRevalidateMethods
 
 	return merged, nil
 }

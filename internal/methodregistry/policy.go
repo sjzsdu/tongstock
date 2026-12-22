@@ -20,13 +20,19 @@ func (v ValidationEvidence) RegistryEvidence() EvidenceInput {
 			hard = true
 		}
 	}
+	blockers := make([]GateBlocker, 0, len(b.Blockers))
+	for _, x := range b.Blockers {
+		// bundle 只带 code/severity/description，没有指标数值：description 是内核
+		// 给出的唯一事实，metric/threshold 留空，绝不从描述里反推数值。
+		blockers = append(blockers, GateBlocker{Code: x.Code, Severity: x.Severity, Evidence: x.Description})
+	}
 	sharpe, sortino := b.OosStats.SharpeRatio, b.OosStats.SortinoRatio
 	var winRate *float64
 	if b.OosStats.TotalTrades > 0 {
 		value := b.OosStats.WinRate
 		winRate = &value
 	}
-	return EvidenceInput{ResultHash: b.ResultHash, ComputedHash: b.ComputeResultHash(), SnapshotID: b.SnapshotID, JobHash: b.JobHash, MethodHash: b.MethodHash, StockCode: b.StockCode, Confidence: string(b.Confidence), ConfidenceReason: b.ConfidenceReason, Passable: b.Passable, HasHardBlocker: hard, OOSTrades: b.OosStats.TotalTrades, OOSReturn: b.OosStats.TotalReturn, OOSWinRate: winRate, OOSMaxDrawdown: b.OosStats.MaxDrawdown, SharpeRatio: &sharpe, SortinoRatio: &sortino, UniverseSize: b.UniverseSize, ValidationStart: reservedWindowStart(b.Segments), ValidationEnd: reservedWindowEnd(b.Segments)}
+	return EvidenceInput{ResultHash: b.ResultHash, ComputedHash: b.ComputeResultHash(), SnapshotID: b.SnapshotID, JobHash: b.JobHash, MethodHash: b.MethodHash, StockCode: b.StockCode, Confidence: string(b.Confidence), ConfidenceReason: b.ConfidenceReason, Passable: b.Passable, HasHardBlocker: hard, OOSTrades: b.OosStats.TotalTrades, OOSReturn: b.OosStats.TotalReturn, OOSWinRate: winRate, OOSMaxDrawdown: b.OosStats.MaxDrawdown, SharpeRatio: &sharpe, SortinoRatio: &sortino, UniverseSize: b.UniverseSize, ValidationStart: reservedWindowStart(b.Segments), ValidationEnd: reservedWindowEnd(b.Segments), Blockers: blockers}
 }
 
 // reservedWindowStart/End derive the out-of-sample validation window from the
@@ -101,6 +107,33 @@ func (Policy) Initial(methodExecutable bool, universe string, e EvidenceInput) (
 		return StatusCandidate, "single-stock evidence cannot verify a broader method scope"
 	}
 	return StatusVerified, "machine validation policy passed"
+}
+
+// Restore 算出「重新启用」一个已停用方法之后它应该是什么状态。
+//
+// 红线：状态由证据决定，不由人说的话决定。启用只是把方法放回候选池，
+// 能不能参与今日选股仍由它当前保存的证据说话：
+//   - 没有证据 → 验证中（candidate）：等一次真实验证；
+//   - 证据未通过门槛、有硬阻塞或置信度不足 → 未通过验证（rejected）；
+//   - 证据仍然可用 → 在用（verified）。
+//
+// 人工操作因此永远不能把一个没过门槛的方法写成「在用」。
+func (Policy) Restore(ev *EvidenceSummary) (Status, string) {
+	if ev == nil {
+		return StatusCandidate, "尚无验证证据：启用后需重跑验证才能参与选股"
+	}
+	if !ev.Passable {
+		return StatusRejected, "证据未通过验证门槛：启用后需重跑验证才能参与选股"
+	}
+	for _, b := range ev.Blockers {
+		if b.Severity == "hard" {
+			return StatusRejected, "证据存在硬阻塞 " + b.Code + "：启用后需重跑验证才能参与选股"
+		}
+	}
+	if ev.Confidence != "moderate" && ev.Confidence != "strong" {
+		return StatusRejected, "证据置信度低于 moderate：启用后需重跑验证才能参与选股"
+	}
+	return StatusVerified, "证据仍然有效：恢复为在用"
 }
 
 func (Policy) Health(current Status, h HealthState) (Status, string) {

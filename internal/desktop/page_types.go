@@ -11,7 +11,6 @@ import (
 const (
 	PageMethods   = "methods"
 	PageWatchlist = "watchlist"
-	PageParadigms = "paradigms"
 	PageSelection = "selection"
 	PageBlocks    = "blocks"
 	PageSettings  = "settings"

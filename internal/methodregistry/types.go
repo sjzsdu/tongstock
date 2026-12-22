@@ -47,6 +47,18 @@ type EvidenceSummary struct {
 	// 空 = 历史数据未记录，前端不得推测。
 	ValidationStart string `json:"validation_start,omitempty"`
 	ValidationEnd   string `json:"validation_end,omitempty"`
+	// Blockers 是验证门槛逐条未通过的明细：哪条门槛、实际值多少、门槛值多少。
+	// 旧记录没有该字段，页面要看到完整门槛对照表必须重跑验证。
+	Blockers []GateBlocker `json:"blockers,omitempty"`
+}
+
+// GateBlocker 是验证门槛的一条未通过记录：哪条门槛、实际值多少、门槛值多少。
+type GateBlocker struct {
+	Code      string `json:"code"`
+	Severity  string `json:"severity"` // hard / soft
+	Metric    string `json:"metric,omitempty"`
+	Threshold string `json:"threshold,omitempty"`
+	Evidence  string `json:"evidence,omitempty"`
 }
 
 type MethodVersion struct {
@@ -145,6 +157,8 @@ type EvidenceInput struct {
 	SharpeRatio, SortinoRatio      *float64
 	UniverseSize                   int
 	ValidationStart, ValidationEnd string
+	// Blockers 透传验证内核给出的门槛未通过明细，Register 落进证据里。
+	Blockers []GateBlocker
 }
 
 type Query struct {

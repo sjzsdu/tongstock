@@ -36,7 +36,6 @@ func TestEveryRouteOfTheShellShowsARealPage(t *testing.T) {
 		shell.RoutePositions,
 		shell.RouteHoldings,
 		shell.RouteMethods,
-		shell.RouteParadigms,
 		shell.RouteSelection,
 		shell.RouteWatchlist,
 		shell.RoutePools,

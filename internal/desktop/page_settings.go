@@ -60,6 +60,9 @@ type SettingsView struct {
 	// AutoSyncMinutes is the interval of the periodic sync of the watched
 	// codes, in minutes; empty means the default applies.
 	AutoSyncMinutes string `json:"auto_sync_minutes"`
+	// AutoRevalidateMethods says whether the methods are re-validated with
+	// the new data after a full-market data update.
+	AutoRevalidateMethods bool `json:"auto_revalidate_methods"`
 	// The read-only ones: the database and the cache are opened when the
 	// app starts, so changing them needs a restart.
 	DatabaseDriver string `json:"database_driver"`
@@ -82,6 +85,8 @@ type SettingsInput struct {
 	Session         string `json:"session"`
 	TDXHosts        string `json:"tdx_hosts"`
 	AutoSyncMinutes string `json:"auto_sync_minutes"`
+	// AutoRevalidateMethods 是「数据更新后自动重验」这个开关。
+	AutoRevalidateMethods bool `json:"auto_revalidate_methods"`
 }
 
 // ConfigIssue is one thing that is wrong with the configuration. It says
@@ -122,22 +127,23 @@ func settingsView(cfg *config.Config) SettingsView {
 		return SettingsView{}
 	}
 	view := SettingsView{
-		AgentEnabled:    cfg.Agent.Enabled,
-		Provider:        cfg.Agent.Provider,
-		BaseURL:         cfg.Agent.BaseURL,
-		Model:           cfg.Agent.Model,
-		APIKeyEnv:       cfg.Agent.APIKeyEnv,
-		Timeout:         cfg.Agent.Timeout,
-		MaxTokens:       settingsMaxTokens(cfg.Agent.MaxTokens),
-		Streaming:       cfg.Agent.Streaming,
-		Session:         cfg.Agent.Session,
-		TDXHosts:        settingsHostsText(cfg.TDX.Hosts),
-		AutoSyncMinutes: settingsAutoSyncMinutes(cfg.Sync),
-		DatabaseDriver:  cfg.Database.Driver,
-		DatabaseDSN:     cfg.Database.DSN,
-		CacheBackend:    cfg.Cache.Backend,
-		CacheDir:        cfg.Cache.Dir,
-		ConfigPath:      config.ConfigPath(),
+		AgentEnabled:          cfg.Agent.Enabled,
+		Provider:              cfg.Agent.Provider,
+		BaseURL:               cfg.Agent.BaseURL,
+		Model:                 cfg.Agent.Model,
+		APIKeyEnv:             cfg.Agent.APIKeyEnv,
+		Timeout:               cfg.Agent.Timeout,
+		MaxTokens:             settingsMaxTokens(cfg.Agent.MaxTokens),
+		Streaming:             cfg.Agent.Streaming,
+		Session:               cfg.Agent.Session,
+		TDXHosts:              settingsHostsText(cfg.TDX.Hosts),
+		AutoSyncMinutes:       settingsAutoSyncMinutes(cfg.Sync),
+		AutoRevalidateMethods: cfg.Sync.AutoRevalidateMethods,
+		DatabaseDriver:        cfg.Database.Driver,
+		DatabaseDSN:           cfg.Database.DSN,
+		CacheBackend:          cfg.Cache.Backend,
+		CacheDir:              cfg.Cache.Dir,
+		ConfigPath:            config.ConfigPath(),
 	}
 	if env := strings.TrimSpace(cfg.Agent.APIKeyEnv); env != "" {
 		// The value of the key is never read into the page: the page
@@ -279,5 +285,6 @@ func settingsConfig(base *config.Config, in SettingsInput) (*config.Config, erro
 		}
 		next.Sync.AutoIntervalMinutes = n
 	}
+	next.Sync.AutoRevalidateMethods = in.AutoRevalidateMethods
 	return &next, nil
 }

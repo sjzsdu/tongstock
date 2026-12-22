@@ -7,6 +7,11 @@ type SeedCandidate struct {
 	Key       string
 	Rationale string
 	Candidate *Candidate
+	// Family 是这个方法注册时使用的 family_id；空 = 由 key 推导。
+	//
+	// 重跑验证时它让重验落回方法原来的 family：同一个方法追加一个新版本，
+	// 而不是新建一个同名方法。
+	Family string
 }
 
 // SeedCandidates 返回内置示例方法（冷启动种子）。

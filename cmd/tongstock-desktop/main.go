@@ -52,6 +52,14 @@ func main() {
 	// The top bar's 上次刷新时间 outlives a session: it is read from the
 	// app's own cache table and written back whenever a sync ends.
 	sync.SetRefreshPersistence(facade.LastRefresh, facade.SetLastRefresh)
+	// 「数据更新后自动重验」：全市场数据更新完，用新数据把方法库里每个
+	// 方法重新验证一遍。开关在设置页，默认关闭；开着时每次全市场同步
+	// 结束都会触发一次全池回测，所以失败只记日志，不打断界面。
+	sync.SetFullSyncHook(func() {
+		if err := facade.AutoRevalidateMethodsIfEnabled(); err != nil {
+			log.Printf("数据更新后自动重验方法失败：%v", err)
+		}
+	})
 
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { sync.Cancel() })
 

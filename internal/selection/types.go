@@ -142,9 +142,13 @@ type Run struct {
 	SnapshotDate      string `json:"snapshot_date"`
 	Status            string `json:"status"`
 	EligibleMethods   int    `json:"eligible_methods"`
-	ScannedStocks     int    `json:"scanned_stocks"`
-	CandidateCount    int    `json:"candidate_count"`
-	BuyCount          int    `json:"buy_count"`
+	// EligibleMethodIDs 记录本次通过资格检查、真正参与了扫描的方法 ID。
+	// 它让「本次用了哪些方法」可核对：空 = 旧版本的运行没有记录方法名单，
+	// 页面只能退回到「命中了候选的方法」。
+	EligibleMethodIDs []string `json:"eligible_method_ids,omitempty"`
+	ScannedStocks     int      `json:"scanned_stocks"`
+	CandidateCount    int      `json:"candidate_count"`
+	BuyCount          int      `json:"buy_count"`
 	// BuyCapPerMethod 是本次 run 生效的「每个方法最多贡献几个 buy 候选」上限。
 	// 旧 run（该字段出现之前）反序列化为 0，历史产物因此保持可读。
 	BuyCapPerMethod int `json:"buy_cap_per_method,omitempty"`

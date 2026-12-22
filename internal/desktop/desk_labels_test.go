@@ -180,16 +180,16 @@ func TestDeskMethodStatusKnowsEveryState(t *testing.T) {
 		wantTone  string
 	}{
 		{"draft", "draft", "草稿", "muted"},
-		{"candidate", "candidate", "候选", "attention"},
-		{"verified", "verified", "已验证", "ok"},
+		{"candidate", "candidate", "验证中", "attention"},
+		{"verified", "verified", "在用", "ok"},
 		{"observing", "observing", "观察中", "attention"},
-		{"degraded", "degraded", "已退化", "attention"},
-		{"retired", "retired", "已退役", "muted"},
-		{"rejected", "rejected", "已拒绝", "blocked"},
+		{"degraded", "degraded", "已降级", "attention"},
+		{"retired", "retired", "已停用", "muted"},
+		{"rejected", "rejected", "未通过验证", "muted"},
 		{"empty", "", "", "muted"},
 		{"unknown", "pending", "pending", "muted"},
-		{"upper case", "VERIFIED", "已验证", "ok"},
-		{"mixed case", "Rejected", "已拒绝", "blocked"},
+		{"upper case", "VERIFIED", "在用", "ok"},
+		{"mixed case", "Rejected", "未通过验证", "muted"},
 		{"padded", "  observing  ", "观察中", "attention"},
 	}
 	for _, tt := range tests {

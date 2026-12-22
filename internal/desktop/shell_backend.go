@@ -186,6 +186,9 @@ type TrackedSync struct {
 	// this one did. Both may be nil; the time is then this session's.
 	refreshLoad func() string
 	refreshSave func(string)
+	// fullSyncDone 是「全市场数据同步结束」之后要做的事。桌面端用它接上
+	// 「数据更新后自动重验」：数据换了，方法的证据就该按新数据重算。
+	fullSyncDone func()
 }
 
 // NewTrackedSync wraps a sync service and follows what it does.
@@ -199,6 +202,10 @@ func NewTrackedSync(inner SyncService) *TrackedSync {
 func (t *TrackedSync) SetRefreshPersistence(load func() string, save func(string)) {
 	t.refreshLoad, t.refreshSave = load, save
 }
+
+// SetFullSyncHook tells the tracker what to do when a full-market sync
+// ends without an error. It is called once at startup, before any sync runs.
+func (t *TrackedSync) SetFullSyncHook(fn func()) { t.fullSyncDone = fn }
 
 // lastRefresh is when a sync last finished: what this session recorded,
 // or what an earlier one persisted, "" when neither has an answer.
@@ -227,13 +234,23 @@ func (t *TrackedSync) Start(codes []string) (<-chan SyncProgress, error) {
 
 // track follows a running sync for the shell's dot beside 今日决策.
 func (t *TrackedSync) track(source <-chan SyncProgress) <-chan SyncProgress {
+	return t.trackWith(source, false)
+}
+
+// trackWith follows a running sync; full says it is a full-market sync, so
+// the hook that re-validates the methods runs once it ends.
+func (t *TrackedSync) trackWith(source <-chan SyncProgress, full bool) <-chan SyncProgress {
 	c := currentContext()
 	t.ended.Store(false)
 	t.running.Set(true)
 	progress := make(chan SyncProgress, 8)
 	go func() {
 		defer close(progress)
+		failed := false
 		for p := range source {
+			if p.Err != "" {
+				failed = true
+			}
 			progress <- p
 		}
 		// The sync is over: record when, for the top bar's 上次刷新时间,
@@ -242,6 +259,12 @@ func (t *TrackedSync) track(source <-chan SyncProgress) <-chan SyncProgress {
 		t.refreshedAt.Store(now)
 		if t.refreshSave != nil {
 			t.refreshSave(now)
+		}
+		// The data really changed: this is where the methods get their
+		// evidence recomputed. A failed sync changed nothing, so the hook
+		// does not run then.
+		if full && !failed && t.fullSyncDone != nil {
+			t.fullSyncDone()
 		}
 		if c != nil {
 			// The flag is let go of on the main thread, where the shell
@@ -269,7 +292,7 @@ func (t *TrackedSync) StartAll() (<-chan SyncProgress, error) {
 	if err != nil {
 		return nil, err
 	}
-	return t.track(source), nil
+	return t.trackWith(source, true), nil
 }
 
 // StartStockInfo syncs only the securities master when the inner sync

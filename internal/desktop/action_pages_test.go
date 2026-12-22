@@ -6,9 +6,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/internal/methodregistry"
 )
 
 // errScreenFailed is the failure of the screen in the tests.
@@ -252,6 +252,19 @@ func TestTheScreenCardKeepsTheCodesWhenTheSignalsChange(t *testing.T) {
 // answers the read models it was given and does nothing else.
 type fakeActionService struct {
 	pages map[string]PageData
+	// library 与 detail 是方法库页和详情页读的数据。
+	library MethodLibraryView
+	detail  MethodDetailView
+}
+
+// MethodLibrary 与 MethodDetail 让这个替身也能服务方法库页面。
+func (f *fakeActionService) MethodLibrary(context.Context) (MethodLibraryView, error) {
+	return f.library, nil
+}
+
+func (f *fakeActionService) MethodDetail(context.Context, string) (*MethodDetailView, error) {
+	detail := f.detail
+	return &detail, nil
 }
 
 func (f *fakeActionService) Page(_ context.Context, id string) (PageData, error) {
@@ -388,11 +401,11 @@ func TestTheScreenPeriodReadsInChinese(t *testing.T) {
 // The state of a method reads in Chinese, in the table and in the filter:
 // the kernel's word never reaches the screen.
 func TestTheMethodsPageWritesTheStateInChinese(t *testing.T) {
-	svc := &fakeActionService{pages: map[string]PageData{PageMethods: methodsReadModel()}}
+	svc := &fakeActionService{pages: map[string]PageData{}, library: sampleMethodLibrary()}
 	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("已验证") || !tt.HasText("观察中") {
+	if !tt.HasText("在用") || !tt.HasText("观察中") {
 		t.Fatalf("the page does not write the states in Chinese; texts %q", tt.Texts())
 	}
 	if tt.HasText("verified") || tt.HasText("observing") {
@@ -403,7 +416,7 @@ func TestTheMethodsPageWritesTheStateInChinese(t *testing.T) {
 // The filter of the states reads in Chinese and filters by the state the
 // kernel names.
 func TestTheMethodsPageFiltersByTheStateInChinese(t *testing.T) {
-	svc := &fakeActionService{pages: map[string]PageData{PageMethods: methodsReadModel()}}
+	svc := &fakeActionService{pages: map[string]PageData{}, library: sampleMethodLibrary()}
 	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
 	settle(tt)
 
@@ -411,12 +424,12 @@ func TestTheMethodsPageFiltersByTheStateInChinese(t *testing.T) {
 		t.Fatalf("the page has no filter of the states: %v", err)
 	}
 	settle(tt)
-	if err := tt.Click("已验证"); err != nil {
-		t.Fatalf("the filter has no 已验证 among its choices: %v", err)
+	if err := tt.Click("在用"); err != nil {
+		t.Fatalf("the filter has no 在用 among its choices: %v", err)
 	}
 	settle(tt)
 
-	if !tt.HasText("均线突破") {
+	if !tt.HasText("均线多头排列") {
 		t.Fatalf("the page hid the method of the state it filters by; texts %q", tt.Texts())
 	}
 	if tt.HasText("放量回踩") {
@@ -424,20 +437,16 @@ func TestTheMethodsPageFiltersByTheStateInChinese(t *testing.T) {
 	}
 }
 
-// The health score says where it comes from.
-func TestTheHealthScoreSaysWhereItComesFrom(t *testing.T) {
-	svc := &fakeActionService{pages: map[string]PageData{PageMethods: methodsReadModel()}}
+// The card of a method says how healthy it is, next to what it does.
+func TestTheMethodCardSaysHowHealthyTheMethodIs(t *testing.T) {
+	library := sampleMethodLibrary()
+	library.Active[0].Health = &methodregistry.HealthState{Score: 88.5, ForwardSamples: 20}
+	svc := &fakeActionService{pages: map[string]PageData{}, library: library}
 	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
 	settle(tt)
 
-	if err := tt.Hover("88.5"); err != nil {
-		t.Fatalf("the page has no health score to hover: %v", err)
-	}
-	tt.Advance(2 * time.Second)
-	settle(tt)
-
-	if !tt.HasText("来自验证与跟踪结果") {
-		t.Fatalf("the health score does not say where it comes from; texts %q", tt.Texts())
+	if !tt.HasText("健康 89") || !tt.HasText("前向样本 20") {
+		t.Fatalf("the card does not say how healthy the method is; texts %q", tt.Texts())
 	}
 }
 

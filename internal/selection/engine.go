@@ -100,6 +100,10 @@ func (e *Engine) Run(ctx context.Context, req Request) (*Run, error) {
 		eligible = append(eligible, m)
 	}
 	run.EligibleMethods = len(eligible)
+	run.EligibleMethodIDs = make([]string, 0, len(eligible))
+	for _, m := range eligible {
+		run.EligibleMethodIDs = append(run.EligibleMethodIDs, m.ID)
+	}
 
 	codes := selectedCodes(market, feature)
 	byCode := make(map[string][]Trigger)

@@ -1,0 +1,365 @@
+package desktop
+
+// The read model of 我的选股方法: two sections and one line of summary.
+//
+// The page splits the methods in two: the ones that take part in today's
+// selection (在用 / 观察中 / 已降级) and the ones that did not pass
+// validation (未通过验证 / 草稿 / 已停用). The second group is folded away
+// by default, because a validation experiment is not an asset of the user —
+// showing both groups with the same weight left the page reading as a wall
+// of "已拒绝".
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/sjzsdu/tongstock/internal/methodregistry"
+	"github.com/sjzsdu/tongstock/internal/methods"
+)
+
+// MethodLibraryView 是方法库页面的数据：两个分区 + 摘要 + 空态说明。
+type MethodLibraryView struct {
+	// Active 是参与今日选股的方法和在观察中的方法。
+	Active []MethodSummary
+	// Experiments 是未通过验证、草稿和已停用的方法，页面默认折叠它们。
+	Experiments []MethodSummary
+	// Counts 是摘要条上的数字。
+	Counts MethodCounts
+	// DataDate 是证据所依据的行情数据日期。
+	DataDate string
+	// Note 是页面开头的一句话，说明这一页是干什么的。
+	Note string
+	// EmptyReason 是空态时的话：库里没有方法，还是有方法但都没通过验证。
+	EmptyReason string
+}
+
+// MethodCounts 是方法库里每种状态各有多少个方法。
+type MethodCounts struct {
+	InUse     int
+	Observing int
+	Degraded  int
+	Failed    int
+	Draft     int
+	Retired   int
+	Total     int
+}
+
+// MethodSummary 是方法卡片的一条数据：状态、人话规则、证据和健康度。
+type MethodSummary struct {
+	ID           string
+	Name         string
+	FamilyID     string
+	VariantID    string
+	VersionID    string
+	Status       string
+	StatusLabel  string
+	StatusTone   string
+	RuleLine     string
+	EntrySummary string
+	ExitSummary  string
+	Holding      string
+	Universe     string
+	Scope        methods.Scope
+	Evidence     MethodEvidenceView
+	Health       *methodregistry.HealthState
+	// HitsToday 是今天这个方法选出的股票数；没有选股运行时是 0。
+	HitsToday int
+	UpdatedAt string
+}
+
+// MethodEvidenceView 是证据块：每个数字都带口径，缺失的就是缺失。
+type MethodEvidenceView struct {
+	OOSTrades    int
+	WinRate      *float64
+	Return       float64
+	MaxDrawdown  float64
+	Sharpe       *float64
+	Sortino      *float64
+	UniverseSize int
+	WindowStart  string
+	WindowEnd    string
+	Confidence   string
+	Reason       string
+	// Verdict 是给用户看的一句话结论：过了什么、差在哪里。
+	Verdict string
+	// Gates 是门槛对照表：哪条门槛没过、实际值多少。
+	Gates []methodregistry.GateResult
+	// Advice 是针对没过门槛的可执行建议。
+	Advice []string
+}
+
+// MethodDetailView 是方法详情页的数据：摘要 + 规则 + 版本 + 今日命中。
+type MethodDetailView struct {
+	MethodSummary
+	Rules         *methodregistry.CardRules
+	Invalidations []string
+	Versions      []MethodVersionView
+	Audit         []methodregistry.AuditEvent
+	TodayHits     []MethodHit
+}
+
+// MethodVersionView 是版本时间线上的一行：一次改动和它当时的验证结论。
+type MethodVersionView struct {
+	Version   int
+	CreatedAt string
+	Verdict   string
+	Reason    string
+}
+
+// MethodHit 是今天这个方法选出的一只股票。
+type MethodHit struct {
+	Code   string
+	Action string
+	Rank   int
+}
+
+// methodLibraryNote 是页面开头那句话：这一页管什么。
+const methodLibraryNote = "方法 = 一套选股规则 + 一次真实回测的证据。只有「在用」和「观察中」的方法参与今天的选股。"
+
+// methodSummaryFromCard 把方法卡变成页面的一条数据。
+func methodSummaryFromCard(card methodregistry.Card) MethodSummary {
+	label, tone := deskMethodStatus(string(card.Status))
+	s := MethodSummary{
+		ID:           card.ID,
+		Name:         card.Name,
+		FamilyID:     card.FamilyID,
+		VariantID:    card.VariantID,
+		VersionID:    card.MethodVersionID,
+		Status:       string(card.Status),
+		StatusLabel:  label,
+		StatusTone:   tone,
+		EntrySummary: card.EntrySummary,
+		ExitSummary:  card.ExitSummary,
+		Holding:      card.HoldingPeriod,
+		Universe:     methodUniverseLabel(card.Universe),
+		Scope:        card.Scope,
+		Health:       card.Health,
+		UpdatedAt:    pageDate(card.UpdatedAt),
+	}
+	s.RuleLine = methodRuleLine(card)
+	s.Evidence = methodEvidenceView(card)
+	return s
+}
+
+// methodRuleLine 是卡片上那句话：这个方法什么时候买、什么时候卖。
+func methodRuleLine(card methodregistry.Card) string {
+	parts := []string{}
+	if entry := strings.TrimSpace(card.EntrySummary); entry != "" {
+		parts = append(parts, entry)
+	} else if desc := strings.TrimSpace(card.Description); desc != "" {
+		parts = append(parts, desc)
+	}
+	if exit := strings.TrimSpace(card.ExitSummary); exit != "" {
+		parts = append(parts, "离场："+exit)
+	}
+	if len(parts) == 0 {
+		return "规则未填写"
+	}
+	return strings.Join(parts, "；")
+}
+
+// methodEvidenceView 把证据变成页面的一块：数字带口径，缺失即缺失。
+func methodEvidenceView(card methodregistry.Card) MethodEvidenceView {
+	ev := card.Evidence
+	if ev == nil {
+		return MethodEvidenceView{Verdict: "尚未验证"}
+	}
+	view := MethodEvidenceView{
+		OOSTrades:    ev.OOSTrades,
+		WinRate:      ev.OOSWinRate,
+		Return:       ev.OOSReturn,
+		MaxDrawdown:  ev.OOSMaxDrawdown,
+		Sharpe:       ev.SharpeRatio,
+		Sortino:      ev.SortinoRatio,
+		UniverseSize: ev.UniverseSize,
+		WindowStart:  ev.ValidationStart,
+		WindowEnd:    ev.ValidationEnd,
+		Confidence:   ev.Confidence,
+		Reason:       ev.ConfidenceReason,
+	}
+	view.Gates = methodregistry.Gates(ev)
+	view.Advice = methodregistry.GateAdvice(view.Gates)
+	view.Verdict = methodVerdictLine(string(card.Status), view)
+	return view
+}
+
+// methodVerdictLine 是给用户看的一句话结论：通过了什么，或者差在哪里。
+func methodVerdictLine(status string, ev MethodEvidenceView) string {
+	switch methodregistry.Status(status) {
+	case methodregistry.StatusVerified:
+		return "已通过验证，参与今天的选股"
+	case methodregistry.StatusObserving:
+		return "已通过验证，正在积累前向样本"
+	case methodregistry.StatusDegraded:
+		return "曾通过验证，前向表现变差，需要复查"
+	case methodregistry.StatusDraft:
+		return "草稿，还没有验证过"
+	case methodregistry.StatusCandidate:
+		return "等待验证"
+	case methodregistry.StatusRetired:
+		return "已停用，不参与选股"
+	}
+	// 未通过验证：说清差在哪一条门槛，而不是只说「未通过」。
+	for _, gate := range ev.Gates {
+		if gate.Known && !gate.Passed {
+			return gate.Name + " " + gate.Actual + "，未达 " + gate.Threshold
+		}
+	}
+	if ev.Reason != "" {
+		return deskMethodConfidenceReason(ev.Reason)
+	}
+	return "未通过验证"
+}
+
+// methodUniverseLabel 是股票池的中文名字。
+func methodUniverseLabel(universe string) string {
+	switch strings.TrimSpace(universe) {
+	case "":
+		return "未限定"
+	case "universe_usable", "universe_all":
+		return "全市场可用股"
+	case "universe_csi300":
+		return "沪深 300"
+	case "universe_csi800":
+		return "中证 800"
+	case "universe_csi1000":
+		return "中证 1000"
+	}
+	if strings.HasPrefix(universe, "single:") {
+		return "单只股票 " + strings.TrimPrefix(universe, "single:")
+	}
+	return universe
+}
+
+// methodEvidenceLine 是卡片上证据那一行：样本外交易、胜率、收益和夏普。
+func methodEvidenceLine(ev MethodEvidenceView) string {
+	if ev.OOSTrades == 0 && ev.Sharpe == nil {
+		return "证据待验证"
+	}
+	parts := []string{fmt.Sprintf("样本外 %d 笔", ev.OOSTrades)}
+	if ev.WinRate != nil {
+		parts = append(parts, fmt.Sprintf("胜率 %.1f%%", *ev.WinRate*100))
+	}
+	parts = append(parts, fmt.Sprintf("收益 %+.2f%%", ev.Return*100))
+	if ev.Sharpe != nil {
+		parts = append(parts, fmt.Sprintf("夏普 %.2f", *ev.Sharpe))
+	} else {
+		parts = append(parts, "夏普待验证")
+	}
+	return strings.Join(parts, " · ")
+}
+
+// methodHealthLine 是卡片上健康度那一行。
+func methodHealthLine(h *methodregistry.HealthState) string {
+	if h == nil {
+		return "未跟踪"
+	}
+	parts := []string{fmt.Sprintf("健康 %.0f", math.Round(h.Score))}
+	if h.ForwardSamples > 0 {
+		parts = append(parts, fmt.Sprintf("前向样本 %d", h.ForwardSamples))
+	}
+	if h.Drift {
+		parts = append(parts, "有漂移")
+	}
+	if h.Decay {
+		parts = append(parts, "有衰减")
+	}
+	return strings.Join(parts, " · ")
+}
+
+// methodGateLine 是门槛对照表的一行文案：门槛、实际值和判定。
+func methodGateLine(gate methodregistry.GateResult) string {
+	actual := gate.Actual
+	if !gate.Known {
+		actual = "未知"
+	}
+	mark := "未过"
+	switch {
+	case !gate.Known:
+		mark = "待验证"
+	case gate.Passed:
+		mark = "通过"
+	}
+	return fmt.Sprintf("%s：%s（实际 %s）· %s", gate.Name, gate.Threshold, actual, mark)
+}
+
+// methodIndicatorLabel 是指标的中文名字：规则卡上写「20 日均线」而不是 ma20。
+func methodIndicatorLabel(name string) string {
+	key := strings.ToLower(strings.TrimSpace(name))
+	for _, doc := range methods.BuiltinIndicators() {
+		if strings.ToLower(doc.Name) == key {
+			return doc.Label
+		}
+	}
+	if key == "" {
+		return ""
+	}
+	return key
+}
+
+// methodUniverseOptions 是向导里股票池的可选项。
+var methodUniverseOptions = []string{"universe_usable", "universe_csi300", "universe_csi800", "universe_csi1000"}
+
+// methodUniverseOptionLabel 是股票池选项的中文名字。
+func methodUniverseOptionLabel(universe string) string {
+	return methodUniverseLabel(universe)
+}
+
+// methodPositionModeOptions 是仓位模式的可选项。
+var methodPositionModeOptions = []string{"pct_equity", "fixed_lots", "kelly_half"}
+
+// methodPositionModeLabel 是仓位模式的中文名字。
+func methodPositionModeLabel(mode string) string {
+	switch mode {
+	case "pct_equity":
+		return "按权益比例"
+	case "fixed_lots":
+		return "固定手数"
+	case "kelly_half":
+		return "半凯利仓位"
+	}
+	return mode
+}
+
+// methodCmpOptions 是条件行里比较符的可选项。
+var methodCmpOptions = []string{"gt", "lt", "gte", "lte", "eq"}
+
+// methodCmpLabel 是比较符的中文名字。
+func methodCmpLabel(op string) string {
+	switch op {
+	case "gt":
+		return "大于 >"
+	case "lt":
+		return "小于 <"
+	case "gte":
+		return "大于等于 ≥"
+	case "lte":
+		return "小于等于 ≤"
+	case "eq":
+		return "等于 ="
+	}
+	return op
+}
+
+// methodHoldPeriodLabel 是持有期的一句话。
+func methodHoldPeriodLabel(min, max int) string {
+	switch {
+	case min > 0 && max > 0:
+		return fmt.Sprintf("%d~%d 个交易日", min, max)
+	case max > 0:
+		return fmt.Sprintf("最多 %d 个交易日", max)
+	case min > 0:
+		return fmt.Sprintf("至少 %d 个交易日", min)
+	}
+	return "由退出规则决定"
+}
+
+// methodNumberText 是一个数字的文案，空值写成「未填」。
+func methodNumberText(v *float64) string {
+	if v == nil {
+		return "未填"
+	}
+	return strconv.FormatFloat(*v, 'f', -1, 64)
+}

@@ -10,11 +10,13 @@ import (
 // entries are the sidebar's; /stock/{code} is a route page reached from the
 // search box or from a list row, not an entry of its own.
 const (
-	RouteToday          = "/today"
-	RoutePositions      = "/positions"
-	RouteHoldings       = "/holdings"
-	RouteMethods        = "/methods"
-	RouteParadigms      = "/paradigms"
+	RouteToday     = "/today"
+	RoutePositions = "/positions"
+	RouteHoldings  = "/holdings"
+	RouteMethods   = "/methods"
+	// RouteMethodDetail is the route of one method's detail page. It is a
+	// route page of its own, so it can be reloaded and shared.
+	RouteMethodDetail   = "/methods/{id}"
 	RouteSelection      = "/selection"
 	RouteWatchlist      = "/watchlist"
 	RoutePools          = "/pools"
@@ -61,7 +63,6 @@ var navGroups = []NavGroup{
 	}},
 	{Title: "研究", Items: []NavItem{
 		{Path: RouteMethods, Title: "我的选股方法", Icon: iconMethods},
-		{Path: RouteParadigms, Title: "范式库", Icon: iconParadigms},
 		{Path: RouteSelection, Title: "信号筛选", Icon: iconSelection},
 		{Path: RouteTopics, Title: "新闻热点", Icon: iconTopics},
 		{Path: RouteResearch, Title: "AI 研究工作台", Icon: iconResearch},
@@ -99,23 +100,23 @@ func NavItems() []NavItem {
 
 // routeTitles are the titles of the routes, as the top bar shows them.
 var routeTitles = map[string]string{
-	RouteToday:     "今日决策",
-	RoutePositions: "持仓卖出",
-	RouteMethods:   "我的选股方法",
-	RouteParadigms: "范式库",
-	RouteSelection: "信号筛选",
-	RouteWatchlist: "自选股",
-	RoutePools:     "股票池",
-	RouteChart:     "K 线与指标",
-	RouteMarket:    "市场快照",
-	RouteBlocks:    "板块",
-	RouteUniverse:  "证券主数据",
-	RouteTopics:    "新闻热点",
-	RouteResearch:  "AI 研究工作台",
-	RouteHoldings:  "持仓与交易",
-	RouteOps:       "质量与验收",
-	RouteSettings:  "配置",
-	RouteStock:     "个股详情",
+	RouteToday:        "今日决策",
+	RoutePositions:    "持仓卖出",
+	RouteMethods:      "我的选股方法",
+	RouteMethodDetail: "方法详情",
+	RouteSelection:    "信号筛选",
+	RouteWatchlist:    "自选股",
+	RoutePools:        "股票池",
+	RouteChart:        "K 线与指标",
+	RouteMarket:       "市场快照",
+	RouteBlocks:       "板块",
+	RouteUniverse:     "证券主数据",
+	RouteTopics:       "新闻热点",
+	RouteResearch:     "AI 研究工作台",
+	RouteHoldings:     "持仓与交易",
+	RouteOps:          "质量与验收",
+	RouteSettings:     "配置",
+	RouteStock:        "个股详情",
 }
 
 // routeTitle returns the title of the route at path, with the code of a
@@ -130,6 +131,8 @@ func routeTitle(path string) string {
 		return routeTitles[RouteStock] + " · " + codeOf(path, "/stock/")
 	case strings.HasPrefix(path, "/chart/"):
 		return routeTitles[RouteChart] + " · " + codeOf(path, "/chart/")
+	case strings.HasPrefix(path, "/methods/"):
+		return routeTitles[RouteMethods] + " · 方法详情"
 	case strings.HasPrefix(path, "/research/"):
 		code := codeOf(path, "/research/")
 		if code == "" {
@@ -164,11 +167,22 @@ func navPathFor(path string) string {
 	if strings.HasPrefix(path, "/chart/") {
 		return RouteChart
 	}
+	if strings.HasPrefix(path, "/methods/") {
+		return RouteMethods
+	}
 	if strings.HasPrefix(path, "/research/") {
 		return RouteResearch
 	}
 	return ""
 }
+
+// methodPath returns the route of one method's detail page.
+func methodPath(id string) string {
+	return "/methods/" + id
+}
+
+// MethodPath returns the route of one method's detail page.
+func MethodPath(id string) string { return methodPath(id) }
 
 // stockPath returns the route of one stock's detail page.
 func stockPath(code string) string {

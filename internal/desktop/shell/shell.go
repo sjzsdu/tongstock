@@ -398,8 +398,6 @@ func (s *Shell) page(r *ui.Route) {
 		s.show(r, RoutePositions, "")
 	case r.Match(RouteMethods):
 		s.show(r, RouteMethods, "")
-	case r.Match(RouteParadigms):
-		s.show(r, RouteParadigms, "")
 	case r.Match(RouteSelection):
 		s.show(r, RouteSelection, "")
 	case r.Match(RouteWatchlist):
@@ -418,6 +416,8 @@ func (s *Shell) page(r *ui.Route) {
 		s.show(r, RouteTopics, "")
 	case r.Match(RouteResearch):
 		s.show(r, RouteResearch, "")
+	case r.Match(RouteMethodDetail):
+		s.show(r, RouteMethodDetail, r.Param("id"))
 	case r.Match(RouteResearchDetail):
 		s.show(r, RouteResearch, r.Param("id"))
 	case r.Match(RouteHoldings):

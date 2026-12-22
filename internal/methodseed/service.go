@@ -70,6 +70,10 @@ func (s *Service) Run(ctx context.Context, opts Options) (*Result, error) {
 	}
 
 	seeds := filterSeeds(opts.Keys)
+	if opts.OnlyCandidates {
+		// 只重验指定候选：内置种子一个都不跑。
+		seeds = nil
+	}
 	// 自定义候选与内置种子同管线验证；family 用名称 slug 保证重复运行去重。
 	for _, c := range opts.Candidates {
 		if c == nil {
@@ -79,6 +83,17 @@ func (s *Service) Run(ctx context.Context, opts Options) (*Result, error) {
 			Key:       "custom-" + slugify(c.Name),
 			Rationale: "自定义候选方法验证",
 			Candidate: c,
+		})
+	}
+	for _, rv := range opts.Revalidations {
+		if rv.Candidate == nil {
+			continue
+		}
+		seeds = append(seeds, methods.SeedCandidate{
+			Key:       "custom-" + slugify(rv.Candidate.Name),
+			Rationale: "重跑验证：用当前真实数据重新验证这个方法",
+			Candidate: rv.Candidate,
+			Family:    rv.FamilyID,
 		})
 	}
 	res := &Result{
@@ -166,14 +181,20 @@ func (s *Service) loadOne(ctx context.Context, seed methods.SeedCandidate, snaps
 	}
 	out.MethodHash = compiled.ContentHash
 
-	// 同 family + methodHash 已登记过就跳过：种子方法内容是确定性的，重复
-	// 载入只会原样重跑回测并再写一条 register 审计事件，污染证据链。
-	if existing, err := s.deps.Registry.Cards(ctx, methodregistry.Query{FamilyID: "seed-" + seed.Key, Limit: 50}); err == nil {
+	// 同 family + methodHash 已登记过、且那次登记的证据仍然可用时才跳过：
+	// 种子方法内容是确定性的，重复载入只会原样重跑回测并再写一条 register
+	// 审计事件，污染证据链。
+	//
+	// 但被拒绝、证据不足或压根没有证据的方法必须还能用新数据重验：一旦跳过，
+	// 它就永远停在 rejected，再没有机会翻案。放行后 Register 会追加新版本，
+	// 由 policy.Initial 按当前标准重算状态。
+	familyID := familyIDOf(seed, opts)
+	if existing, err := s.deps.Registry.Cards(ctx, methodregistry.Query{FamilyID: familyID, Limit: 50}); err == nil && !opts.ForceRevalidate {
 		for _, card := range existing {
-			if card.VariantID == compiled.ContentHash {
+			if card.VariantID == compiled.ContentHash && registeredWithUsableEvidence(card) {
 				out.Status = "skipped_registered"
 				out.MethodID = card.ID
-				out.Error = "同内容方法已登记过（family+hash 相同），跳过重复载入"
+				out.Error = "同内容方法已登记过（family+hash 相同且证据仍可用），跳过重复载入"
 				return out
 			}
 		}
@@ -227,7 +248,7 @@ func (s *Service) loadOne(ctx context.Context, seed methods.SeedCandidate, snaps
 	}
 
 	m, err := s.deps.Registry.Register(ctx, methodregistry.Registration{
-		FamilyID:         "seed-" + seed.Key,
+		FamilyID:         familyID,
 		VariantID:        compiled.ContentHash,
 		Name:             "[内置] " + compiled.Name,
 		ValidationJobID:  bundle.JobHash,
@@ -246,6 +267,34 @@ func (s *Service) loadOne(ctx context.Context, seed methods.SeedCandidate, snaps
 	out.MethodID = m.ID
 	out.Status = string(m.Status)
 	return out
+}
+
+// registeredWithUsableEvidence 判断一次登记的证据是否还能直接复用。
+//
+// 语义与 methodautomation.Orchestrator.registeredWithUsableEvidence 一致：
+// 只有证据存在且 passable 才算可用；证据缺失、rejected、insufficient 都必须
+// 重新验证，否则被拒的方法永远没有翻案机会。这里不 import 那个包（避免
+// methodautomation ↔ methodseed ↔ methodregistry 的循环依赖），差别是本函数
+// 只看单张卡片，由调用方在同 family 内按 variantID 比对。
+func registeredWithUsableEvidence(card methodregistry.Card) bool {
+	return card.Evidence != nil && card.Evidence.Passable
+}
+
+// familyIDOf 是这个种子注册时使用的 family：内置种子是 "seed-"+key，
+// 自定义候选的 key 是 "custom-"+名称 slug，所以它的 family 是
+// "seed-custom-"+名称 slug。调用方给了 family 时用它自己的（重跑一个已
+// 存在的方法就传它原来的 family），这样重验会落在同一个方法上追加版本，
+// 而不是新建一个方法。
+func familyIDOf(seed methods.SeedCandidate, opts Options) string {
+	if family := strings.TrimSpace(seed.Family); family != "" {
+		return family
+	}
+	if strings.HasPrefix(seed.Key, "custom-") {
+		if family := strings.TrimSpace(opts.CandidateFamily); family != "" {
+			return family
+		}
+	}
+	return "seed-" + seed.Key
 }
 
 func filterSeeds(keys []string) []methods.SeedCandidate {

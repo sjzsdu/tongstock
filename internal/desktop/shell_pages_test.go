@@ -31,6 +31,15 @@ func (f *fakeShellService) Page(ctx context.Context, id string) (PageData, error
 	return f.pages.Page(ctx, id)
 }
 
+// MethodLibrary 与 MethodDetail 让这个替身也能服务方法库页面和详情页。
+func (f *fakeShellService) MethodLibrary(ctx context.Context) (MethodLibraryView, error) {
+	return f.pages.MethodLibrary(ctx)
+}
+
+func (f *fakeShellService) MethodDetail(ctx context.Context, id string) (*MethodDetailView, error) {
+	return f.pages.MethodDetail(ctx, id)
+}
+
 // mountedShell is a shell with the pages of this issue in it.
 func mountedShell(t *testing.T) (*shell.Shell, *ui.Tester) {
 	t.Helper()

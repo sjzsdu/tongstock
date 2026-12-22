@@ -200,6 +200,8 @@ type settingsForm struct {
 	session   *ui.Signal[string]
 	hosts     *ui.Signal[string]
 	autoSync  *ui.Signal[string]
+	// autoRevalidate 是「数据更新后自动重验」这个开关。
+	autoRevalidate *ui.Signal[bool]
 
 	// current is the configuration the page shows: the one it was built
 	// with, then the one a save returned.
@@ -210,36 +212,38 @@ type settingsForm struct {
 // shows.
 func newSettingsForm(svc SettingsService, view SettingsView) *settingsForm {
 	return &settingsForm{
-		svc:       svc,
-		enabled:   ui.NewSignal(view.AgentEnabled),
-		streaming: ui.NewSignal(view.Streaming),
-		provider:  ui.NewSignal(view.Provider),
-		baseURL:   ui.NewSignal(view.BaseURL),
-		model:     ui.NewSignal(view.Model),
-		apiKeyEnv: ui.NewSignal(view.APIKeyEnv),
-		timeout:   ui.NewSignal(view.Timeout),
-		maxTokens: ui.NewSignal(view.MaxTokens),
-		session:   ui.NewSignal(view.Session),
-		hosts:     ui.NewSignal(view.TDXHosts),
-		autoSync:  ui.NewSignal(view.AutoSyncMinutes),
-		current:   ui.NewSignal(view),
+		svc:            svc,
+		enabled:        ui.NewSignal(view.AgentEnabled),
+		streaming:      ui.NewSignal(view.Streaming),
+		provider:       ui.NewSignal(view.Provider),
+		baseURL:        ui.NewSignal(view.BaseURL),
+		model:          ui.NewSignal(view.Model),
+		apiKeyEnv:      ui.NewSignal(view.APIKeyEnv),
+		timeout:        ui.NewSignal(view.Timeout),
+		maxTokens:      ui.NewSignal(view.MaxTokens),
+		session:        ui.NewSignal(view.Session),
+		hosts:          ui.NewSignal(view.TDXHosts),
+		autoSync:       ui.NewSignal(view.AutoSyncMinutes),
+		autoRevalidate: ui.NewSignal(view.AutoRevalidateMethods),
+		current:        ui.NewSignal(view),
 	}
 }
 
 // input is what the user typed, read when the page acts on it.
 func (f *settingsForm) input() SettingsInput {
 	return SettingsInput{
-		AgentEnabled:    f.enabled.Peek(),
-		Provider:        f.provider.Peek(),
-		BaseURL:         f.baseURL.Peek(),
-		Model:           f.model.Peek(),
-		APIKeyEnv:       f.apiKeyEnv.Peek(),
-		Timeout:         f.timeout.Peek(),
-		MaxTokens:       f.maxTokens.Peek(),
-		Streaming:       f.streaming.Peek(),
-		Session:         f.session.Peek(),
-		TDXHosts:        f.hosts.Peek(),
-		AutoSyncMinutes: f.autoSync.Peek(),
+		AgentEnabled:          f.enabled.Peek(),
+		Provider:              f.provider.Peek(),
+		BaseURL:               f.baseURL.Peek(),
+		Model:                 f.model.Peek(),
+		APIKeyEnv:             f.apiKeyEnv.Peek(),
+		Timeout:               f.timeout.Peek(),
+		MaxTokens:             f.maxTokens.Peek(),
+		Streaming:             f.streaming.Peek(),
+		Session:               f.session.Peek(),
+		TDXHosts:              f.hosts.Peek(),
+		AutoSyncMinutes:       f.autoSync.Peek(),
+		AutoRevalidateMethods: f.autoRevalidate.Peek(),
 	}
 }
 
@@ -247,17 +251,18 @@ func (f *settingsForm) input() SettingsInput {
 // the head of the page follows every edit through it.
 func (f *settingsForm) typedInput() SettingsInput {
 	return SettingsInput{
-		AgentEnabled:    f.enabled.Get(),
-		Provider:        f.provider.Get(),
-		BaseURL:         f.baseURL.Get(),
-		Model:           f.model.Get(),
-		APIKeyEnv:       f.apiKeyEnv.Get(),
-		Timeout:         f.timeout.Get(),
-		MaxTokens:       f.maxTokens.Get(),
-		Streaming:       f.streaming.Get(),
-		Session:         f.session.Get(),
-		TDXHosts:        f.hosts.Get(),
-		AutoSyncMinutes: f.autoSync.Get(),
+		AgentEnabled:          f.enabled.Get(),
+		Provider:              f.provider.Get(),
+		BaseURL:               f.baseURL.Get(),
+		Model:                 f.model.Get(),
+		APIKeyEnv:             f.apiKeyEnv.Get(),
+		Timeout:               f.timeout.Get(),
+		MaxTokens:             f.maxTokens.Get(),
+		Streaming:             f.streaming.Get(),
+		Session:               f.session.Get(),
+		TDXHosts:              f.hosts.Get(),
+		AutoSyncMinutes:       f.autoSync.Get(),
+		AutoRevalidateMethods: f.autoRevalidate.Get(),
 	}
 }
 
@@ -276,6 +281,7 @@ func (f *settingsForm) apply(v SettingsView) {
 	f.maxTokens.Set(v.MaxTokens)
 	f.session.Set(v.Session)
 	f.autoSync.Set(v.AutoSyncMinutes)
+	f.autoRevalidate.Set(v.AutoRevalidateMethods)
 
 	f.hosts.Set(v.TDXHosts)
 }
@@ -352,6 +358,9 @@ func settingsMarketPanel(f *settingsForm) {
 				ui.Field("同步间隔", func() {
 					ui.TextInput(f.autoSync).Placeholder("5")
 				}).Description("交易时段（09:15–15:15，工作日）内每隔多少分钟同步一次自选股与持仓的日线，单位分钟；留空用默认的 5 分钟。顶栏「刷新数据」不受此限制，随时可以手动刷新全市场。")
+				ui.Field("数据更新后自动重验", func() {
+					ui.Switch(f.autoRevalidate, "")
+				}).Description("打开后，全市场数据更新完就用新数据把方法库里每个方法重新验证一遍：证据按新数据重算，方法的「在用/未通过验证」状态跟着变。重验是一次全池回测，代价不小，所以默认关闭；打开后每次全市场数据更新都会触发。")
 			})
 		})
 	})
@@ -393,17 +402,18 @@ func settingsStoragePanel(f *settingsForm) {
 // cannot change them.
 func settingsInputOf(v SettingsView) SettingsInput {
 	return SettingsInput{
-		AgentEnabled:    v.AgentEnabled,
-		Provider:        v.Provider,
-		BaseURL:         v.BaseURL,
-		Model:           v.Model,
-		APIKeyEnv:       v.APIKeyEnv,
-		Timeout:         v.Timeout,
-		MaxTokens:       v.MaxTokens,
-		Streaming:       v.Streaming,
-		Session:         v.Session,
-		TDXHosts:        v.TDXHosts,
-		AutoSyncMinutes: v.AutoSyncMinutes,
+		AgentEnabled:          v.AgentEnabled,
+		Provider:              v.Provider,
+		BaseURL:               v.BaseURL,
+		Model:                 v.Model,
+		APIKeyEnv:             v.APIKeyEnv,
+		Timeout:               v.Timeout,
+		MaxTokens:             v.MaxTokens,
+		Streaming:             v.Streaming,
+		Session:               v.Session,
+		TDXHosts:              v.TDXHosts,
+		AutoSyncMinutes:       v.AutoSyncMinutes,
+		AutoRevalidateMethods: v.AutoRevalidateMethods,
 	}
 }
 

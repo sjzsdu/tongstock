@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"sync"
 	"testing"
 
@@ -33,10 +32,11 @@ func TestTheMethodsPageKeepsTheStateOfTheKernel(t *testing.T) {
 func TestTheStatusFilterReadsInChinese(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"", "全部"},
-		{"verified", "已验证"},
+		{"verified", "在用"},
 		{"observing", "观察中"},
-		{"rejected", "已拒绝"},
-		{"VERIFIED", "已验证"},
+		{"degraded", "已降级"},
+		{"rejected", "未通过验证"},
+		{"VERIFIED", "在用"},
 	}
 	for _, c := range cases {
 		if got := methodStatusFilterLabel(c.in); got != c.want {
@@ -49,7 +49,7 @@ func TestTheStatusFilterReadsInChinese(t *testing.T) {
 // nothing else: a choice that is not a state of a method would filter
 // away every row.
 func TestTheStatusFilterOffersTheStatesOfAMethod(t *testing.T) {
-	want := []string{"", "verified", "observing", "rejected"}
+	want := []string{"", "verified", "observing", "degraded", "rejected", "draft", "retired"}
 	if len(methodStatusChoices) != len(want) {
 		t.Fatalf("the filter offers %v, want %v", methodStatusChoices, want)
 	}
@@ -151,47 +151,37 @@ func rejectedMethodsReadModel() PageData {
 	}
 }
 
-// The page shows why a method was rejected, the figures behind it, the
-// detail of the chosen row and removes the chosen method after asking.
-func TestTheMethodsPageShowsTheVerdictAndRemovesTheChosenMethod(t *testing.T) {
+// The experiments are folded away and their tools wait for a selection:
+// nothing is deleted before the user chooses and confirms.
+func TestTheMethodsPageKeepsTheDeletionBehindASelection(t *testing.T) {
 	svc := &fakeMethodAdminService{fakeActionService: fakeActionService{
-		pages: map[string]PageData{PageMethods: rejectedMethodsReadModel()},
+		pages:   map[string]PageData{},
+		library: sampleMethodLibrary(),
 	}}
 	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
 	settle(tt)
 
-	for _, want := range []string{"已拒绝", "样本外夏普低于 0.5", "1137", "-1.08", "没有通过验证门槛"} {
-		if !tt.HasText(want) {
-			t.Errorf("the page does not show %q; texts %q", want, tt.Texts())
-		}
-	}
-
-	if err := tt.Click("均线多头排列"); err != nil {
-		t.Fatalf("the page has no row to choose: %v", err)
+	if err := tt.Click("展开实验与未通过验证（1）"); err != nil {
+		t.Fatalf("the experiments cannot be opened: %v", err)
 	}
 	settle(tt)
-	if !tt.HasText("方法详情") || !tt.HasText("300 只 · 验证区间 2024-04-17 ~ 2025-01-15") {
-		t.Fatalf("the detail of the chosen method does not show; texts %q", tt.Texts())
+	if !tt.HasText("已选中 0 个") {
+		t.Fatalf("the experiments do not count the selection; texts %q", tt.Texts())
 	}
-
-	if err := tt.Click("删除此方法"); err != nil {
-		t.Fatalf("the detail has no delete button: %v", err)
+	if info, ok := tt.AccessNamed("删除选中 (0)"); !ok || !info.Disabled {
+		t.Fatalf("the delete button is ready without a selection (found=%v disabled=%v)", ok, info.Disabled)
 	}
-	settle(tt)
-	if err := tt.Click("确认"); err != nil {
-		t.Fatalf("the confirmation has no confirm button: %v", err)
-	}
-	settleUntil(tt, func() bool { return len(svc.deletedIDs()) > 0 })
-	if got := svc.deletedIDs(); len(got) != 1 || got[0] != "m-rej" {
-		t.Fatalf("the page deleted %q, want the chosen method", got)
+	if len(svc.deletedIDs()) != 0 {
+		t.Fatalf("the page deleted %q without asking", svc.deletedIDs())
 	}
 }
 
-// The page adds a custom method: the form sends the pasted definition to
-// the service, and the template fills the field with a working example.
-func TestTheMethodsPageAddsACustomMethod(t *testing.T) {
+// The wizard keeps the JSON import as an advanced entry: it is folded
+// away under the compile check, not the main path of adding a method.
+func TestTheMethodsPageKeepsTheJSONImportAsAnAdvancedEntry(t *testing.T) {
 	svc := &fakeMethodAdminService{fakeActionService: fakeActionService{
-		pages: map[string]PageData{PageMethods: rejectedMethodsReadModel()},
+		pages:   map[string]PageData{},
+		library: sampleMethodLibrary(),
 	}}
 	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
 	settle(tt)
@@ -200,20 +190,12 @@ func TestTheMethodsPageAddsACustomMethod(t *testing.T) {
 		t.Fatalf("the page has no add button: %v", err)
 	}
 	settle(tt)
-	if err := tt.Click("填入示例模板"); err != nil {
-		t.Fatalf("the add form has no template button: %v", err)
+	if !tt.HasText("第 1 步 · 起名与说明") {
+		t.Fatalf("the wizard did not open; texts %q", tt.Texts())
 	}
-	settle(tt)
-	if err := tt.Click("验证并加入方法库"); err != nil {
-		t.Fatalf("the add form has no submit button: %v", err)
+	if tt.HasText("方法定义 JSON") {
+		t.Fatalf("the JSON entry is in the way of the wizard; texts %q", tt.Texts())
 	}
-	settleUntil(tt, func() bool { return svc.addedRaw() != "" })
-
-	raw := svc.addedRaw()
-	if !strings.Contains(raw, `"name"`) || !strings.Contains(raw, `"entry_rule"`) {
-		t.Fatalf("the form sent %q, want the candidate definition", raw)
-	}
-	settleUntil(tt, func() bool { return tt.HasText("验证完成") })
 }
 
 // Deleting a method through the facade removes it from the library and

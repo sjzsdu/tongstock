@@ -126,14 +126,3 @@ func TestTheMethodsPageOffersTheSeed(t *testing.T) {
 		t.Errorf("the methods page does not offer the seed; texts %q", tt.Texts())
 	}
 }
-
-// The 范式库 page shows the paradigms of the library.
-func TestTheParadigmsPageShowsTheLibrary(t *testing.T) {
-	svc := &fakePages{page: samplePage()}
-	tt := ui.NewTester(func() { ListPage(svc, PageParadigms, nil)("") }, 1280, 800)
-	settle(tt)
-
-	if !tt.HasText("范式库") {
-		t.Errorf("the paradigms page does not show its title; texts %q", tt.Texts())
-	}
-}

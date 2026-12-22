@@ -100,14 +100,19 @@ var deskSnapshotStatusLabels = map[string]deskStatusLabel{
 }
 
 // deskMethodStatusLabels are the states of a method.
+//
+// The wording is the user's, not the kernel's: a method that did not pass
+// validation is 「未通过验证」, not 「已拒绝」 — what was rejected is that
+// run of the validation, not the method itself. Its tone is muted so that a
+// wall of experiments does not shout at the methods that do work.
 var deskMethodStatusLabels = map[string]deskStatusLabel{
 	"draft":     {label: "草稿", tone: deskToneMuted},
-	"candidate": {label: "候选", tone: deskToneAttention},
-	"verified":  {label: "已验证", tone: deskToneOK},
+	"candidate": {label: "验证中", tone: deskToneAttention},
+	"verified":  {label: "在用", tone: deskToneOK},
 	"observing": {label: "观察中", tone: deskToneAttention},
-	"degraded":  {label: "已退化", tone: deskToneAttention},
-	"retired":   {label: "已退役", tone: deskToneMuted},
-	"rejected":  {label: "已拒绝", tone: deskToneBlocked},
+	"degraded":  {label: "已降级", tone: deskToneAttention},
+	"retired":   {label: "已停用", tone: deskToneMuted},
+	"rejected":  {label: "未通过验证", tone: deskToneMuted},
 }
 
 // deskExclusionReasons are the reasons a stock may be left out of the

@@ -46,16 +46,30 @@ func feedSourceName(v string) string {
 	return v
 }
 
+// tabNews and tabHot are the two views of 新闻热点: the media stream first,
+// the aggregated hot stocks second.
+const (
+	newsTabStream = iota
+	newsTabHot
+)
+
+var topicTabLabels = []string{"最新资讯", "热点股票"}
+
+// openArticle opens a news item's original URL. It is a variable so tests can
+// capture the URL instead of calling the system browser.
+var openArticle = func(url string) { _ = mygo.Shell.OpenExternal(url) }
+
 // TopicsPage is 新闻热点. Entering it prepares the data once (the hot-list
 // query refreshes stale news), then shows what a reader actually came for:
 // the latest news from every outlet, sortable by heat or time and filterable
-// by source, with the day's hot stocks beneath it as a way into a stock.
+// by source, with the day's hot stocks in their own tab as a way into a stock.
 func TopicsPage(svc TopicService, navigate func(string)) shell.Page {
 	return func(string) {
 		rev := ui.NewSignal(0)
 		sort := ui.NewSignal(0)
 		source := ui.NewSignal("")
 		page := ui.NewSignal(1)
+		tab := ui.NewSignal(newsTabStream)
 		opsOpen := ui.NewSignal(false)
 		meta := ui.NewSignal("")
 
@@ -77,33 +91,42 @@ func TopicsPage(svc TopicService, navigate func(string)) shell.Page {
 		refresh := func() { rev.Update(func(n int) int { return n + 1 }) }
 		setSort := func(_ int) { page.Set(1) }
 
-		// The header stays put while the body scrolls: a long stream must
-		// be reachable in a short window.
+		// The header and the tab strip stay put; each tab scrolls on its own.
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			// The shell tells the page when data changed; no manual refresh.
 			followData(refresh)
 			PageHeader("新闻热点", func() string { return meta.Get() })
-			ui.ScrollView().Style(style.Of(
-				style.Width(style.Fill),
-				style.Grow(1),
-				style.MinHeight(0),
-				style.Gap(16),
-			)).Children(func() {
-				ui.Watch(func() string { return newsPageMetaText(view.Get()) }, func(v, _ string) { meta.Set(v) })
-				ui.Errored(func(err error, reset func()) {
-					ErrorState(err, reset)
+			ui.Watch(func() string { return newsPageMetaText(view.Get()) }, func(v, _ string) { meta.Set(v) })
+			ui.Errored(func(err error, reset func()) {
+				ErrorState(err, reset)
+			}, func() {
+				ui.Loading(func() {
+					LoadingRows(3)
 				}, func() {
-					ui.Loading(func() {
-						LoadingRows(3)
-					}, func() {
-						newsStreamCard(view, sort, source, page, navigate, refresh, setSort)
-						hotStockCard(view, navigate)
-						if ops, ok := svc.(NewsOps); ok {
-							ui.Collapsible("数据管理（抓取资讯 / 重建关联，通常无需手动操作）", opsOpen, func() {
-								newsOpsBody(ops, refresh)
-							})
-						}
+					ui.Row().Style(style.Of(style.Width(style.Fill), style.Align(style.Center))).Children(func() {
+						ui.Tabs(tab, topicTabLabels...)
 					})
+					ui.TabPanels(tab,
+						func() {
+							ui.ScrollView().Style(style.Of(
+								style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(16),
+							)).Children(func() {
+								newsStreamCard(view, sort, source, page, navigate, refresh, setSort)
+								if ops, ok := svc.(NewsOps); ok {
+									ui.Collapsible("数据管理（抓取资讯 / 重建关联，通常无需手动操作）", opsOpen, func() {
+										newsOpsBody(ops, refresh)
+									})
+								}
+							})
+						},
+						func() {
+							ui.ScrollView().Style(style.Of(
+								style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(16),
+							)).Children(func() {
+								hotStockCard(view, navigate)
+							})
+						},
+					)
 				})
 			})
 		})
@@ -145,13 +168,26 @@ func newsStreamCard(
 }
 
 // feedRowCard is one news item: where it came from, what it said, and the
-// stocks it touched. The stocks and the original article are one click away.
+// stocks it touched. With a URL the whole card opens the original article —
+// no repeated "打开原文" label — while the stock chips still open the stock.
 func feedRowCard(r FeedRow, navigate func(string)) {
-	ui.Column().Style(style.Of(
+	u := strings.TrimSpace(r.URL)
+	attrs := []style.Attr{
 		style.Width(style.Fill), style.Gap(4), style.Padding(8, 10),
 		style.Background(shell.Surface), style.BorderColor(shell.Border),
 		style.BorderWidth(1), style.Radius(shell.Radius10),
-	)).Children(func() {
+	}
+	card := ui.Column().Style(style.Of(attrs...))
+	if u != "" {
+		// A pointer cursor and a hover border say the card is clickable.
+		card = card.Style(style.Of(append(attrs,
+			style.Cursor(style.CursorPointer),
+			style.Hover(style.BorderColor(shell.Primary)),
+		)...))
+		article := u
+		card = card.Label("打开原文 " + r.Title).OnClick(func() { openArticle(article) })
+	}
+	card.Children(func() {
 		ui.Text(r.Title).Style(style.Of(
 			style.FontSize(shell.FontBody), style.FontWeight(style.Bold), style.TextColor(shell.Text),
 		))
@@ -159,40 +195,50 @@ func feedRowCard(r FeedRow, navigate func(string)) {
 		if strings.TrimSpace(r.Summary) != "" {
 			ui.Text(r.Summary).Style(shellBodyText)
 		}
-		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
-			for _, code := range r.Stocks {
-				c := code
-				if c != "" {
-					ui.Button("个股 " + c).OnClick(func() { openStock(navigate, c) })
+		if len(r.Stocks) > 0 {
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
+				for _, code := range r.Stocks {
+					c := code
+					if c != "" {
+						ui.Button("个股 " + c).OnClick(func() { openStock(navigate, c) })
+					}
 				}
-			}
-			if u := strings.TrimSpace(r.URL); u != "" {
-				ui.Button("打开原文").Tooltip("在浏览器中打开原文").OnClick(func() { _ = mygo.Shell.OpenExternal(u) })
-			}
-		})
+			})
+		}
 	})
 }
 
 // hotStockCard is the supporting content: the day's hot stocks aggregated
-// from the stream above. Each tile opens the stock itself.
+// from the stream. Each tile opens the stock itself on a click, the same way
+// the K-line page's recent-stock cards do — no redundant button on the tile.
 func hotStockCard(view *ui.Async[NewsPageView], navigate func(string)) {
-	SectionCard("今日热点股票", "由上面的资讯聚合而来；点股票进个股详情。", func() {
+	SectionCard("今日热点股票", "由资讯聚合而来；点股票卡片进个股详情。", func() {
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
 			ui.For(func() []TopicRow { return view.Get().Topics.Rows }, func(r TopicRow) string {
 				return r.Code
 			}, func(r TopicRow) {
-				ui.Column().Style(style.Of(
-					style.Width(180), style.Gap(2), style.Padding(10),
+				card := ui.Column().Style(style.Of(
+					style.Width(190), style.Gap(4), style.Padding(10),
 					style.Background(shell.Surface), style.BorderColor(shell.Border),
-					style.BorderWidth(1), style.Radius(shell.Radius10),
-				)).Children(func() {
-					ui.Text(fmt.Sprintf("%d. %s", r.Rank, r.Name)).Style(shellBodyText)
+					style.BorderWidth(1), style.Radius(shell.Radius12),
+					style.Cursor(style.CursorPointer),
+					style.Hover(style.BorderColor(shell.Primary)),
+				)).Label("查看个股 " + r.Name)
+				if navigate != nil {
+					code := r.Code
+					card = card.OnClick(func() { openStock(navigate, code) })
+				}
+				card.Children(func() {
+					title := r.Name
+					if title == "" {
+						title = r.Code
+					}
+					ui.Text(fmt.Sprintf("%d. %s", r.Rank, title)).Style(style.Of(
+						style.FontSize(shell.FontBody), style.FontWeight(style.Bold), style.TextColor(shell.Text),
+						style.NoWrap(true),
+					))
 					ui.Text(r.Code).Style(shellMutedText)
 					ui.Text(fmt.Sprintf("提及 %d · 热度 %d", r.Mentions, r.HotScore)).Style(shellMutedText)
-					if navigate != nil {
-						code := r.Code
-						ui.Button("查看个股").OnClick(func() { openStock(navigate, code) })
-					}
 				})
 			})
 		})

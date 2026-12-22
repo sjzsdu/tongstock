@@ -20,7 +20,6 @@ type ListPageService interface {
 // of a stock.
 func MountListPages(sh *shell.Shell, svc ListPageService) {
 	sh.Register(shell.RouteMethods, ListPage(svc, PageMethods, sh.Navigate))
-	sh.Register(shell.RouteParadigms, ListPage(svc, PageParadigms, sh.Navigate))
 	sh.Register(shell.RouteSelection, ListPage(svc, PageSelection, sh.Navigate))
 	sh.Register(shell.RouteWatchlist, ListPage(svc, PageWatchlist, sh.Navigate))
 	sh.Register(shell.RoutePools, ListPage(svc, PageBlocks, sh.Navigate))
@@ -95,13 +94,8 @@ func listTable(data *ui.Async[PageData], pageID string, navigate func(string)) {
 	})
 }
 
-// listCell is how the table of a page draws its cells: 范式库 keeps the
-// side, the review state and the reliability of a paradigm as the kernel
-// writes them and shows them in Chinese (page_paradigms.go). The other
-// pages have no cell of their own.
+// listCell is how the table of a page draws its cells. No migrated page
+// has a cell of its own now; the columns are rendered by deskCell.
 func listCell(pageID string) func(PageRow, PageColumn) {
-	if pageID == PageParadigms {
-		return paradigmCell
-	}
 	return nil
 }

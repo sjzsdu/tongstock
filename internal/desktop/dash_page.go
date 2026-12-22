@@ -185,6 +185,14 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 			runPositionDecision: runPositionDecision,
 			openExclusions:      func() { exclusionsOpen.Set(true) },
 		}
+		// The block that names the methods of the last run: the candidates
+		// on this page come from those methods, and a name opens the page
+		// of that method.
+		if methodSvc, ok := svc.(SelectionMethodsService); ok {
+			handlers.selectionMethods = func() {
+				selectionMethodsCard(methodSvc, revision, navigate)
+			}
+		}
 
 		// The page fills the window: the header with its actions stays
 		// and the body under it is the only thing that scrolls, so that
@@ -223,6 +231,9 @@ func todayBody(today func() *dashboard.Today, h todayHandlers, task *ui.Signal[s
 		todayBrief(today, h, task)
 		todayTodo(today, h)
 		todayCandidates(today, h.navigate)
+		if h.selectionMethods != nil {
+			h.selectionMethods()
+		}
 	})
 	todayRunDetails(today)
 	todayExclusions(today, exclusionsOpen)
@@ -247,6 +258,9 @@ type todayHandlers struct {
 	runSelection        func()
 	runPositionDecision func()
 	openExclusions      func()
+	// selectionMethods 是「本次用了哪些方法」那一块；服务不支持读它时
+	// 它是 nil，页面不画这一块。
+	selectionMethods func()
 }
 
 // todayActionService 是页面上那些一次性动作的服务：内核没有它们时，页面只读。

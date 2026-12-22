@@ -21,8 +21,6 @@ var (
 	iconPositions = mustIcon(`<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18"/>`)
 	// iconMethods is a set of sliders: the methods tuned.
 	iconMethods = mustIcon(`<path d="M4 7h8M17 7h3M4 17h3M12 17h8"/><circle cx="14.5" cy="7" r="2.2"/><circle cx="9.5" cy="17" r="2.2"/>`)
-	// iconParadigms are layers stacked on each other.
-	iconParadigms = mustIcon(`<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12.5l9 5 9-5"/>`)
 	// iconSelection is a funnel: the signals filtered.
 	iconSelection = mustIcon(`<path d="M3 5h18l-7 8.2V19l-4 2v-7.8L3 5z"/>`)
 	// iconWatchlist is a star.

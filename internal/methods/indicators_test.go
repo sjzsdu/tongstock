@@ -271,3 +271,101 @@ func TestEveryIndicatorFamilyIsBuiltin(t *testing.T) {
 		}
 	}
 }
+
+// TestBuiltinIndicatorCatalogMatchesCompute 保证指标目录与真实可算集合一致：
+// 出现在下拉里的名字必须能在真实 K 线上算出值，算不出来的绝不能进目录，
+// 否则用户会填出永远不触发的规则。
+func TestBuiltinIndicatorCatalogMatchesCompute(t *testing.T) {
+	bars := risingBars(300)
+	docs := BuiltinIndicators()
+	if len(docs) == 0 {
+		t.Fatal("catalog must not be empty")
+	}
+	seen := map[string]bool{}
+	for _, doc := range docs {
+		if doc.Name == "" || doc.Label == "" || doc.Group == "" {
+			t.Fatalf("catalog entry %+v is incomplete", doc)
+		}
+		if seen[doc.Name] {
+			t.Fatalf("duplicate catalog entry %q", doc.Name)
+		}
+		seen[doc.Name] = true
+		if !IsBuiltinIndicator(doc.Name) {
+			t.Errorf("catalog entry %q must be a builtin indicator", doc.Name)
+		}
+		if _, ok := ComputeBuiltinIndicator(doc.Name, bars); !ok {
+			t.Errorf("catalog entry %q must be computable on real bars", doc.Name)
+		}
+		if doc.Param != IndicatorNeedsParam(doc.Name) {
+			t.Errorf("catalog entry %q Param=%v disagrees with IndicatorNeedsParam", doc.Name, doc.Param)
+		}
+	}
+}
+
+// TestBuiltinIndicatorCatalogCoversEveryFamily 保证每个指标族在目录里都有
+// 常用周期示例，否则用户选了族却找不到可选项。
+func TestBuiltinIndicatorCatalogCoversEveryFamily(t *testing.T) {
+	names := map[string]bool{}
+	for _, doc := range BuiltinIndicators() {
+		names[doc.Name] = true
+	}
+	for _, family := range indicatorFamilies {
+		canonical := NormalizeIndicatorName(family.prefix)
+		if canonical == "" {
+			t.Errorf("family %q must normalize to a canonical name", family.prefix)
+			continue
+		}
+		if !names[canonical] {
+			t.Errorf("family %q has no catalog entry (expected %q)", family.prefix, canonical)
+		}
+	}
+}
+
+func TestNormalizeIndicatorName(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"MA20", "ma20"},
+		{" ma 20 ", "ma20"},
+		{"RSI", "rsi14"},
+		{"MACD", "macd_hist"},
+		{"dif", "macd_dif"},
+		{"dea", "macd_dea"},
+		{"close", "close"},
+		{"CLOSE", "close"},
+		{"MA33", "ma33"},
+		{"rsi7", "rsi7"},
+		// 周期非法或名字有歧义时必须显式拒绝，不能替用户猜。
+		{"ma0", ""},
+		{"volatility1", ""},
+		{"kdj", ""},
+		{"boll", ""},
+		{"unknown", ""},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := NormalizeIndicatorName(tc.in); got != tc.want {
+			t.Errorf("NormalizeIndicatorName(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestIsBuiltinIndicatorMatchesCatalogAndFamilies(t *testing.T) {
+	for _, name := range []string{"ma20", "MA20", " ma20 ", "rsi14", "macd_hist", "boll_upper", "return1", "gap_pct", "upstreak"} {
+		if !IsBuiltinIndicator(name) {
+			t.Errorf("%q must be a builtin indicator", name)
+		}
+	}
+	for _, name := range []string{"", "foo", "ma", "ma0", "volatility1", "kdj", "boll"} {
+		if IsBuiltinIndicator(name) {
+			t.Errorf("%q must not be a builtin indicator", name)
+		}
+	}
+	if IndicatorNeedsParam("ma20") != true {
+		t.Error("ma20 needs a period parameter")
+	}
+	if IndicatorNeedsParam("close") != false {
+		t.Error("close does not need a period parameter")
+	}
+}

@@ -17,8 +17,6 @@ func (f *Facade) Page(ctx context.Context, id string) (PageData, error) {
 		return f.methodsPage(ctx)
 	case PageWatchlist:
 		return f.watchlistPage(ctx)
-	case PageParadigms:
-		return f.paradigmsPage()
 	case PageSelection:
 		return f.selectionPage(ctx)
 	case PageBlocks:

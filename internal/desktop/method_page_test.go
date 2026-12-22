@@ -1,0 +1,307 @@
+package desktop
+
+import (
+	"context"
+	"sync"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/internal/methodregistry"
+	"github.com/sjzsdu/tongstock/internal/methods"
+)
+
+// fakeMethodLibraryService 是方法库页面与详情页的替身：它给出两个分区
+// 的数据，并记下向导提交上来的草稿。
+type fakeMethodLibraryService struct {
+	fakeActionService
+
+	mu          sync.Mutex
+	created     []methods.Draft
+	revalidated []string
+	deleted     []string
+}
+
+func (f *fakeMethodLibraryService) MethodLibrary(context.Context) (MethodLibraryView, error) {
+	return f.library, nil
+}
+
+func (f *fakeMethodLibraryService) MethodDetail(context.Context, string) (*MethodDetailView, error) {
+	detail := f.detail
+	return &detail, nil
+}
+
+func (f *fakeMethodLibraryService) CreateMethod(_ context.Context, draft methods.Draft) (<-chan SyncProgress, error) {
+	f.mu.Lock()
+	f.created = append(f.created, draft)
+	f.mu.Unlock()
+	ch := make(chan SyncProgress, 2)
+	ch <- SyncProgress{Message: "「测试方法」验证完成，状态：未通过验证"}
+	ch <- SyncProgress{Ended: true, Message: "「测试方法」验证完成，状态：未通过验证"}
+	close(ch)
+	return ch, nil
+}
+
+func (f *fakeMethodLibraryService) UpdateMethodRules(_ context.Context, id string, _ methods.Draft) (<-chan SyncProgress, error) {
+	f.mu.Lock()
+	f.revalidated = append(f.revalidated, id)
+	f.mu.Unlock()
+	ch := make(chan SyncProgress, 1)
+	ch <- SyncProgress{Ended: true, Message: "重跑完成"}
+	close(ch)
+	return ch, nil
+}
+
+func (f *fakeMethodLibraryService) RevalidateMethod(_ context.Context, id string) (<-chan SyncProgress, error) {
+	f.mu.Lock()
+	f.revalidated = append(f.revalidated, id)
+	f.mu.Unlock()
+	ch := make(chan SyncProgress, 1)
+	ch <- SyncProgress{Ended: true, Message: "重跑完成"}
+	close(ch)
+	return ch, nil
+}
+
+func (f *fakeMethodLibraryService) DeleteMethod(_ context.Context, id string) error {
+	f.mu.Lock()
+	f.deleted = append(f.deleted, id)
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeMethodLibraryService) createdDrafts() []methods.Draft {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]methods.Draft(nil), f.created...)
+}
+
+func (f *fakeMethodLibraryService) revalidatedIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.revalidated...)
+}
+
+// sampleMethodLibrary 是方法库的两个分区：两个在用的方法，一个没通过验证
+// 的实验。
+func sampleMethodLibrary() MethodLibraryView {
+	sharpe := 0.62
+	winRate := 0.542
+	return MethodLibraryView{
+		Note:        methodLibraryNote,
+		DataDate:    "2026-12-21",
+		Counts:      MethodCounts{InUse: 1, Observing: 1, Failed: 1, Total: 3},
+		EmptyReason: "1 个实验都登记在库里，但没有一个通过机器验证门槛 —— 所以今天选不出票。",
+		Active: []MethodSummary{
+			{
+				ID: "m1", Name: "均线多头排列", FamilyID: "seed-ma_alignment",
+				Status: "verified", StatusLabel: "在用", StatusTone: "ok",
+				RuleLine:  "MA5>MA10>MA20 且收盘站上 MA20 时买入；跌破 MA10 离场",
+				Universe:  "全市场可用股",
+				Holding:   "3-20个交易日",
+				HitsToday: 3,
+				UpdatedAt: "2026-12-21",
+				Evidence: MethodEvidenceView{
+					OOSTrades: 1137, WinRate: &winRate, Return: 0.082, Sharpe: &sharpe,
+					Verdict: "已通过验证，参与今天的选股",
+				},
+			},
+			{
+				ID: "m2", Name: "放量回踩", FamilyID: "seed-vol_dryup_pullback",
+				Status: "observing", StatusLabel: "观察中", StatusTone: "attention",
+				RuleLine:  "站上 20 日线且回踩 5 日线、5 日量比低于 0.6 时买入",
+				Universe:  "全市场可用股",
+				Holding:   "3-20个交易日",
+				UpdatedAt: "2026-12-20",
+				Evidence:  MethodEvidenceView{OOSTrades: 397, Return: -0.001, Verdict: "已通过验证，正在积累前向样本"},
+			},
+		},
+		Experiments: []MethodSummary{
+			{
+				ID: "m3", Name: "超跌反弹", FamilyID: "seed-bias20_reversal",
+				Status: "rejected", StatusLabel: "未通过验证", StatusTone: "muted",
+				RuleLine:  "20 日乖离率低于 -12% 且当日收在振幅高位时买入",
+				Universe:  "全市场可用股",
+				UpdatedAt: "2026-12-19",
+				Evidence: MethodEvidenceView{
+					OOSTrades: 162, Return: 0.0008,
+					Verdict: "样本外夏普 0.25，未达 样本外夏普 ≥ 0.50",
+					Gates: []methodregistry.GateResult{
+						{Name: "样本外交易", Threshold: "≥ 8 笔", Actual: "162 笔", Passed: true, Known: true, Severity: "hard"},
+						{Name: "样本外夏普", Threshold: "≥ 0.50", Actual: "0.25", Passed: false, Known: true, Severity: "hard"},
+					},
+					Advice: []string{"样本外夏普 0.25 未达 0.50：可尝试放宽持有期到 20 日以上，再验证一次。"},
+				},
+			},
+		},
+	}
+}
+
+// sampleMethodDetail 是详情页的数据：一个没通过验证的方法。
+func sampleMethodDetail() MethodDetailView {
+	library := sampleMethodLibrary()
+	detail := MethodDetailView{
+		MethodSummary: library.Experiments[0],
+		Versions: []MethodVersionView{
+			{Version: 1, CreatedAt: "2026-12-19", Verdict: "验证未通过", Reason: "样本外夏普低于 0.5"},
+		},
+	}
+	return detail
+}
+
+// The library page shows the methods that take part in today's selection as
+// cards: what the method does, what its evidence says and what it selected.
+func TestTheMethodsPageShowsTheMethodsThatTakePartInTodaysSelection(t *testing.T) {
+	svc := &fakeMethodLibraryService{fakeActionService: fakeActionService{pages: map[string]PageData{}, library: sampleMethodLibrary()}}
+	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	for _, want := range []string{
+		"我的方法（参与今日选股）",
+		"均线多头排列",
+		"MA5>MA10>MA20 且收盘站上 MA20 时买入；跌破 MA10 离场",
+		"样本外 1137 笔",
+		"今天命中 3 只",
+		"放量回踩",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("the page does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+}
+
+// The experiments — the methods that did not pass validation — are folded
+// away: a wall of rejections is not what the user came to see.
+func TestTheMethodsPageFoldsTheExperimentsAway(t *testing.T) {
+	svc := &fakeMethodLibraryService{fakeActionService: fakeActionService{pages: map[string]PageData{}, library: sampleMethodLibrary()}}
+	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("实验与未通过验证（1）") {
+		t.Fatalf("the page does not offer the experiments; texts %q", tt.Texts())
+	}
+	if tt.HasText("超跌反弹") {
+		t.Fatalf("the experiment is shown before it is asked for; texts %q", tt.Texts())
+	}
+	if err := tt.Click("展开实验与未通过验证（1）"); err != nil {
+		t.Fatalf("the experiments cannot be opened: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("超跌反弹") {
+		t.Fatalf("the experiment is still hidden; texts %q", tt.Texts())
+	}
+	if !tt.HasText("未通过验证") {
+		t.Fatalf("the experiment does not say that it did not pass validation; texts %q", tt.Texts())
+	}
+}
+
+// Clicking a method opens its own page: the detail is a route of its own,
+// not a card that appears inside the list.
+func TestTheMethodsPageOpensTheDetailPageOfAMethod(t *testing.T) {
+	svc := &fakeMethodLibraryService{fakeActionService: fakeActionService{pages: map[string]PageData{}, library: sampleMethodLibrary()}}
+	var routes []string
+	navigate := func(path string) { routes = append(routes, path) }
+	tt := ui.NewTester(func() { MethodsPageWithNavigate(svc, navigate)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("查看详情 →"); err != nil {
+		t.Fatalf("the card has no button to the detail page: %v", err)
+	}
+	settle(tt)
+	if len(routes) != 1 || routes[0] != "/methods/m1" {
+		t.Fatalf("the page went to %v, want [/methods/m1]", routes)
+	}
+}
+
+// When no method has passed validation, the page says so plainly and says
+// what to do next.
+func TestTheMethodsPageSaysThatNoMethodHasPassedValidation(t *testing.T) {
+	library := sampleMethodLibrary()
+	library.Active = nil
+	library.Counts = MethodCounts{Failed: 1, Total: 1}
+	svc := &fakeMethodLibraryService{fakeActionService: fakeActionService{pages: map[string]PageData{}, library: library}}
+	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("还没有在用的方法") {
+		t.Fatalf("the page does not say that no method is in use; texts %q", tt.Texts())
+	}
+	if !tt.HasText("没有一个通过机器验证门槛") {
+		t.Fatalf("the page does not say why there is no method; texts %q", tt.Texts())
+	}
+}
+
+// A method is created through the wizard: the user fills the steps, and
+// the draft — not a JSON blob — reaches the service.
+func TestTheMethodsPageAddsAMethodThroughTheWizard(t *testing.T) {
+	svc := &fakeMethodLibraryService{fakeActionService: fakeActionService{pages: map[string]PageData{}, library: sampleMethodLibrary()}}
+	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("新增方法"); err != nil {
+		t.Fatalf("the page has no add button: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("第 1 步 · 起名与说明") {
+		t.Fatalf("the wizard did not open; texts %q", tt.Texts())
+	}
+	if err := tt.Focus("方法名称"); err != nil {
+		t.Fatalf("the wizard has no name field: %v", err)
+	}
+	tt.Type("测试方法")
+	settle(tt)
+
+	for i := 0; i < 5; i++ {
+		if err := tt.Click("下一步"); err != nil {
+			t.Fatalf("the wizard has no next button on step %d: %v", i, err)
+		}
+		settle(tt)
+	}
+	if !tt.HasText("第 6 步 · 怎么算成功") {
+		t.Fatalf("the wizard did not reach the last step; texts %q", tt.Texts())
+	}
+	if err := tt.Click("编译检查"); err != nil {
+		t.Fatalf("the wizard has no compile check: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("编译检查与验证") {
+		t.Fatalf("the wizard did not show the compile check; texts %q", tt.Texts())
+	}
+	if err := tt.Click("开始真实回测验证"); err != nil {
+		t.Fatalf("the wizard has no verify button: %v", err)
+	}
+	settleUntil(tt, func() bool { return len(svc.createdDrafts()) > 0 })
+
+	drafts := svc.createdDrafts()
+	if len(drafts) != 1 {
+		t.Fatalf("the wizard sent %d drafts, want 1", len(drafts))
+	}
+	if drafts[0].Name != "测试方法" {
+		t.Fatalf("the draft carries the name %q, want the typed one", drafts[0].Name)
+	}
+	if drafts[0].Entry == nil {
+		t.Fatal("the draft carries no entry rule")
+	}
+	if drafts[0].PositionPct == nil || *drafts[0].PositionPct <= 0 || *drafts[0].PositionPct > 1 {
+		t.Fatalf("the draft carries the position %v, want a fraction of the equity", drafts[0].PositionPct)
+	}
+}
+
+// The detail page shows the gates one by one: the threshold, the value the
+// method actually reached, and whether it passed.
+func TestTheMethodDetailPageShowsTheGatesAndTheAdvice(t *testing.T) {
+	svc := &fakeMethodLibraryService{fakeActionService: fakeActionService{pages: map[string]PageData{}, library: sampleMethodLibrary(), detail: sampleMethodDetail()}}
+	tt := ui.NewTester(func() { MethodDetailPage(svc, nil)("m3") }, 1280, 800)
+	settle(tt)
+
+	for _, want := range []string{
+		"门槛对照",
+		"样本外夏普",
+		"≥ 0.50",
+		"0.25",
+		"下一步",
+		"放宽持有期",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("the detail page does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+}

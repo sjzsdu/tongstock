@@ -43,7 +43,7 @@ func settle(tt *ui.Tester) {
 	}
 }
 
-func TestSidebarHasFourGroupsAndFifteenEntries(t *testing.T) {
+func TestSidebarHasFourGroupsAndFourteenEntries(t *testing.T) {
 	want := []struct {
 		group, path, title string
 	}{
@@ -51,7 +51,6 @@ func TestSidebarHasFourGroupsAndFifteenEntries(t *testing.T) {
 		{"决策", RoutePositions, "持仓卖出"},
 		{"决策", RouteHoldings, "持仓与交易"},
 		{"研究", RouteMethods, "我的选股方法"},
-		{"研究", RouteParadigms, "范式库"},
 		{"研究", RouteSelection, "信号筛选"},
 		{"研究", RouteTopics, "新闻热点"},
 		{"研究", RouteResearch, "AI 研究工作台"},
@@ -126,7 +125,7 @@ func TestShellShowsTheSidebarAndTheTopBar(t *testing.T) {
 
 	for _, want := range []string{
 		"TongStock", "搜索股票",
-		"今日决策", "持仓卖出", "持仓与交易", "我的选股方法", "范式库", "信号筛选", "新闻热点",
+		"今日决策", "持仓卖出", "持仓与交易", "我的选股方法", "信号筛选", "新闻热点",
 		"AI 研究工作台", "自选股", "股票池", "K 线与指标", "板块", "证券主数据",
 		"质量与验收", "配置",
 		"数据日期 2026-12-18", "新鲜",
@@ -361,6 +360,28 @@ func TestTheKeyboardGoesBackAndForward(t *testing.T) {
 	settle(tt)
 	if got := s.Router().Path(); got != RoutePositions {
 		t.Fatalf("after going forward the router shows %q, want %q", got, RoutePositions)
+	}
+}
+
+func TestTheTopBarGoesBackToThePageBefore(t *testing.T) {
+	s := New(Options{Backend: newFakeBackend()})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	// A stock opened from a list leaves the sidebar with no entry chosen:
+	// the top bar's button is then the way back.
+	s.Navigate("/stock/600519")
+	settle(tt)
+	if got := s.Router().Path(); got != "/stock/600519" {
+		t.Fatalf("the router shows %q, want the stock page", got)
+	}
+
+	if err := tt.Click("← 返回"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := s.Router().Path(); got != RouteToday {
+		t.Fatalf("after going back the router shows %q, want %q", got, RouteToday)
 	}
 }
 
