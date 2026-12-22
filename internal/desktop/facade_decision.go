@@ -110,12 +110,23 @@ func (f *Facade) RunSelection(ctx context.Context) (ActionResult, error) {
 		return ActionResult{}, fmt.Errorf("运行选股失败: %w", err)
 	}
 	return ActionResult{
-		Title: "选股完成",
-		Summary: fmt.Sprintf("选股运行 %s：候选 %d，买入 %d（行情日 %s）",
-			run.ID, run.CandidateCount, run.BuyCount, run.SnapshotDate),
-		Detail: fmt.Sprintf("方法 %d 个 · 扫描 %d 只 · 状态 %s",
-			run.EligibleMethods, run.ScannedStocks, deskSelectionStatusLabel(run.Status)),
+		Title:   "选股完成",
+		Summary: fmt.Sprintf("选股完成：候选 %d，买入 %d（行情日 %s）", run.CandidateCount, run.BuyCount, run.SnapshotDate),
+		Detail:  selectionRunDetail(run),
 	}, nil
+}
+
+// selectionRunDetail is the line under the summary of a whole-market run:
+// how many methods took part, how many stocks were scanned, and the state.
+// A run with zero methods says why: the method library has no method that
+// passed validation, so the market data could not produce a candidate.
+func selectionRunDetail(run *selection.Run) string {
+	methods := fmt.Sprintf("参与方法 %d 个", run.EligibleMethods)
+	if run.EligibleMethods == 0 {
+		methods = "参与方法 0 个（方法库里没有通过验证的方法）"
+	}
+	return fmt.Sprintf("%s · 扫描 %d 只 · 状态 %s",
+		methods, run.ScannedStocks, deskSelectionStatusLabel(run.Status))
 }
 
 // RunPositionDecision runs the sell-side decision on the newest daily bar,

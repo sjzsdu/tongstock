@@ -269,7 +269,7 @@ func TestTheSelectionPageOpensOnTheCodeScreen(t *testing.T) {
 	tt := ui.NewTester(func() { page("") }, 1280, 800)
 	settle(tt)
 
-	for _, want := range []string{"按代码筛选", "全市场选股", "批量检查输入的代码", "筛选结果"} {
+	for _, want := range []string{"按代码筛选", "全市场选股", "批量检查代码或股票池", "筛选结果"} {
 		if !tt.HasText(want) {
 			t.Errorf("the page does not show %q; texts %q", want, tt.Texts())
 		}
@@ -314,7 +314,7 @@ func TestTheSelectionPageKeepsTheCodeScreenWhenTheTabChanges(t *testing.T) {
 	if !tt.HasText("运行选股") || !tt.HasText("选股结果") {
 		t.Errorf("the full-market tab does not show the run and its results; texts %q", tt.Texts())
 	}
-	if tt.HasText("批量检查输入的代码") {
+	if tt.HasText("批量检查代码或股票池") {
 		t.Errorf("the code screen still shows on the full-market tab; texts %q", tt.Texts())
 	}
 
@@ -445,12 +445,74 @@ func TestTheScreenCardSaysThatItChecksOnlyTheCodesTheUserGave(t *testing.T) {
 	tt := ui.NewTester(func() { screenCard(svc) }, 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("批量检查输入的代码") {
+	if !tt.HasText("批量检查代码或股票池") {
 		t.Fatalf("the card does not say what it does; texts %q", tt.Texts())
 	}
-	if !tt.HasText("只检查你输入的代码；全市场选股请切到「全市场选股」。") {
+	if !tt.HasText("检查你输入的代码，或一个股票池里的全部股票；全市场选股请切到「全市场选股」。") {
 		t.Fatalf("the card does not say the range of the screen; texts %q", tt.Texts())
 	}
+}
+
+// fakePoolScreener is a screen that also knows stock pools.
+type fakePoolScreener struct {
+	*fakeScreener
+	pools []MethodPoolOption
+	codes map[string][]string
+	// poolCalls are the pool IDs the screen resolved so far.
+	poolCalls []string
+}
+
+func (f *fakePoolScreener) MethodPools(context.Context) ([]MethodPoolOption, error) {
+	return f.pools, nil
+}
+
+func (f *fakePoolScreener) DefaultMethodPool() string { return "universe_usable" }
+
+func (f *fakePoolScreener) ScreenPoolCodes(_ context.Context, poolID string) ([]string, error) {
+	f.poolCalls = append(f.poolCalls, poolID)
+	return f.codes[poolID], nil
+}
+
+// A chosen pool replaces the typed codes: the screen checks every stock of
+// the pool on the latest trade date.
+func TestTheScreenCardScreensTheStocksOfAChosenPool(t *testing.T) {
+	svc := &fakePoolScreener{
+		fakeScreener: &fakeScreener{rows: map[string][]ScreenRow{
+			"golden_cross": {{Code: "600519", Date: "2026-12-18", Close: 1452}},
+		}},
+		pools: []MethodPoolOption{{ID: "universe_main", Name: "沪深主板", Size: 100, SizeKnown: true}},
+		codes: map[string][]string{"universe_main": {"000001", "600519"}},
+	}
+	tt := ui.NewTester(func() { screenCard(svc) }, 1280, 800)
+	settleUntil(tt, func() bool { return tt.HasText("手动输入代码") })
+
+	if err := tt.Click("手动输入代码"); err != nil {
+		t.Fatalf("the card has no pool selector: %v", err)
+	}
+	settle(tt)
+	if err := tt.Click("沪深主板 · 100 只"); err != nil {
+		t.Fatalf("the pool selector does not list the pool: %v", err)
+	}
+	settle(tt)
+	if err := tt.Click("金叉"); err != nil {
+		t.Fatalf("the card has no 金叉 checkbox: %v", err)
+	}
+	if err := tt.Click("筛选"); err != nil {
+		t.Fatalf("the card has no 筛选 button: %v", err)
+	}
+	settleUntil(tt, func() bool { return len(svc.screenCalls()) > 0 })
+
+	if len(svc.poolCalls) != 1 || svc.poolCalls[0] != "universe_main" {
+		t.Fatalf("the pool was resolved as %v, want [universe_main]", svc.poolCalls)
+	}
+	calls := svc.screenCalls()
+	if len(calls) != 1 {
+		t.Fatalf("the screen was asked %d times, want 1", len(calls))
+	}
+	if len(calls[0].codes) != 2 || calls[0].codes[0] != "000001" || calls[0].codes[1] != "600519" {
+		t.Fatalf("the screen was asked for %v, want the two pool codes", calls[0].codes)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("筛选完成：池内 2 只股票，命中 1 只") })
 }
 
 // The period reads in Chinese, and the screen is still asked for the
@@ -564,7 +626,7 @@ func TestTheMethodCardSaysHowHealthyTheMethodIs(t *testing.T) {
 func TestTheSelectionResultsSayThatNoCandidateIsAConclusion(t *testing.T) {
 	data := selectionResultsModel()
 	data.Rows = nil
-	data.Note = "选股运行 sel-2 没有候选。没有候选是结论，不是失败：没有股票同时通过这些方法的门槛，可以放宽信号或换一个快照再跑一次。"
+	data.Note = "没有候选是结论，不是失败：行情日 2026-12-16 的这次选股有 0 个方法通过验证，所以没有股票被选中，原因在方法库，不在行情。先到「我的选股方法」载入内置示例方法或重跑验证。"
 	svc := &fakeActionService{pages: map[string]PageData{PageSelection: data}}
 	tt := ui.NewTester(func() { SelectionPage(svc)("") }, 1280, 800)
 	settle(tt)

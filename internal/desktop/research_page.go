@@ -74,12 +74,14 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 		runErr := ui.NewSignal("")
 		notice := ui.NewSignal("")
 
-		// kindSig holds the value the select chooses ("name", "url" or
-		// "text"); the form converts it to the domain's InputKind.
-		kindSig := ui.NewSignal(string(methodresearch.InputName))
+		// The form asks the question in the user's words; the index of
+		// the segmented control is converted to the domain's InputKind
+		// when a run starts.
+		kindIndex := ui.NewSignal(researchKindNameIndex)
 		value := ui.NewSignal("")
 		stockCode := ui.NewSignal("")
 		model := ui.NewSignal("")
+		advancedOpen := ui.NewSignal(false)
 
 		goTo := func(path string) {
 			if navigate != nil {
@@ -103,6 +105,13 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 			notice.Set("")
 			stage.Set("")
 			stageNote.Set("")
+			// A new run starts from a clean form: a value left in the
+			// input from a cancelled run is never silently submitted.
+			kindIndex.Set(researchKindNameIndex)
+			value.Set("")
+			stockCode.Set("")
+			model.Set("")
+			advancedOpen.Set(false)
 			goTo(shell.RouteResearch)
 		}
 		// askNewResearch is the way a reader starts a run: the page
@@ -121,13 +130,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 			if running.Peek() || !cfg.Available {
 				return
 			}
-			kind := methodresearch.InputName
-			switch kindSig.Peek() {
-			case string(methodresearch.InputURL):
-				kind = methodresearch.InputURL
-			case string(methodresearch.InputText):
-				kind = methodresearch.InputText
-			}
+			kind := researchKindOf(kindIndex.Peek())
 			in := ResearchInput{Kind: kind, Value: strings.TrimSpace(value.Peek()), StockCode: strings.TrimSpace(stockCode.Peek()), Model: strings.TrimSpace(model.Peek())}
 			if in.Value == "" {
 				formErr.Set("请输入要研究的方法名称、URL 或文本描述")
@@ -233,7 +236,14 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 
 		ui.Column().Style(shellPageStyle).Children(func() {
 			followData(refresh)
-			PageHeader("AI 研究工作台", nil)
+			PageHeader("AI 研究工作台",
+				func() string {
+					return "从可追溯来源提取规则，核验冲突后编译成可验证的方法变体"
+				},
+				func() {
+					ui.PrimaryButton("新建研究").OnClick(askNewResearch)
+				},
+			)
 
 			if !cfg.Available {
 				configGateCard(cfg, openSettings)
@@ -253,7 +263,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 			)).Children(func() {
 				// Left: the history of saved results.
 				ui.Column().Style(style.Of(
-					style.Width(300),
+					style.Width(340),
 					style.Height(style.Fill),
 					style.MinWidth(0),
 					style.MinHeight(0),
@@ -262,15 +272,9 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
 						ui.Text("研究历史").Style(shellSectionTitle)
 						ui.Spacer()
-						// A run that is going keeps its own
-						// state on the page: the dialog opens
-						// over it without clearing it.
-						ui.PrimaryButton("新建研究").OnClick(func() {
-							if !running.Get() {
-								newResearch()
-							}
-							newOpen.Set(true)
-						})
+						// The one way to start a run lives in the
+						// page header; the list only reads and opens.
+						ui.Text("新的结果会自动存到这里").Style(shellMutedText)
 					})
 					ui.Column().Style(style.Of(shellCardStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 						ui.Errored(func(err error, reset func()) {
@@ -283,7 +287,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 									return service.ListResearch(ctx)
 								})
 								ui.Show(func() bool { return len(history.Get()) == 0 }, func() {
-									EmptyState("还没有研究记录", "点「新建研究」发起第一次研究。", nil)
+									EmptyState("还没有研究记录", "发起研究后，带引用的结果会保存在这里。", nil)
 								})
 								ui.Show(func() bool { return len(history.Get()) > 0 }, func() {
 									ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.Gap(4))).Children(func() {
@@ -373,9 +377,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 							ui.Show(func() bool {
 								return !running.Get() && lastResult.Get() == nil && runErr.Get() == ""
 							}, func() {
-								EmptyState("选择一条研究查看详情", "左侧是研究历史；还没有研究时，点「新建研究」发起第一次。", func() {
-									ui.PrimaryButton("新建研究").OnClick(func() { newOpen.Set(true) })
-								})
+								researchStartCard()
 							})
 
 							ui.Show(func() bool { return running.Get() }, func() {
@@ -418,30 +420,10 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 
 			// Setting a run up happens in a dialog over the page, so
 			// the history and the results keep the room they have.
-			FormDialog(newOpen, "新建研究", "按名称、URL 或文本发起。AI 会实际检索来源；找不到可靠规则时明确返回 insufficient，不会补造阈值或收益。", func() {
-				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true), style.Align(style.Center))).Children(func() {
-					ui.SelectNamed(kindSig, []string{string(methodresearch.InputName), string(methodresearch.InputURL), string(methodresearch.InputText)}, researchKindName).Label("研究类型")
-					ui.TextInput(value).Placeholder("方法名称 / URL / 自然语言描述").Label("研究输入")
-					ui.TextInput(stockCode).Placeholder("可选，例如 600519").Label("股票代码")
-					ui.TextInput(model).Placeholder("可选，覆盖配置模型").Label("模型覆盖")
-				})
-				ui.Show(func() bool { return !cfg.Available }, func() {
-					ui.Text("需要先配置模型后才能发起研究。").Style(shellMutedText)
-				})
-				ui.Show(func() bool { return formErr.Get() != "" }, func() {
-					ui.Text(func() string { return formErr.Get() }).Style(shellErrorText)
-				})
-			}, func() {
-				FormDialogFoot(func() {
-					ui.Button("取消").OnClick(func() {
-						formErr.Set("")
-						newOpen.Set(false)
-					})
-					ui.PrimaryButton("开始研究").
-						Disabled(func() bool { return running.Get() || !cfg.Available }).
-						OnClick(start)
-				})
-			})
+			researchFormDialog(newOpen, cfg, running, researchForm{
+				kind: kindIndex, value: value, stockCode: stockCode,
+				model: model, advanced: advancedOpen, err: formErr,
+			}, start)
 		})
 	}
 }
@@ -458,6 +440,159 @@ func configGateCard(cfg ResearchConfig, openSettings func()) {
 		ui.Text(cfg.Reason).Style(shellBodyText)
 		ui.Text(researchConfigSummary(cfg)).Style(shellMutedText)
 	})
+}
+
+// researchStartCard is the room the page keeps when no result is open. It
+// says what a research run is — sourcing and compiling rules, not a backtest —
+// and points at the one way to start one, in the page header. The history on
+// the left only reads.
+func researchStartCard() {
+	ui.Column().Style(style.Of(shellCardStyle, style.Gap(12))).Children(func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true))).Children(func() {
+			ui.Text("开始研究").Style(shellSectionTitle)
+			ui.Spacer()
+			ui.Text("点右上角「新建研究」发起").Style(shellMutedText)
+		})
+		ui.Text("研究不是回测：AI 先检索并抓取真实来源，把入场、出场、仓位规则变成带引用的声明；核验冲突后编译成可执行的方法变体，最后排队等待真实数据验证。").Style(shellBodyText)
+		ui.Text("来源不足时明确返回「证据不足」，不会编造阈值、收益或回测结果。").Style(shellMutedText)
+		ui.Text("一次研究依次经过").Style(researchFormLabel)
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
+			for i, step := range researchSteps {
+				ui.Column().Style(style.Of(
+					style.Width(116), style.Grow(1),
+					style.Padding(8, 10), style.Radius(shell.Radius8),
+					style.Background(style.Hex("#0f172a")),
+				)).Children(func() {
+					ui.Text(fmt.Sprintf("%d. %s", i+1, step)).Style(shellBodyText)
+				})
+			}
+		})
+	})
+}
+
+// researchForm is the state the new-research dialog edits. Keeping it in
+// one value lets the dialog be built apart from the page that starts the run.
+type researchForm struct {
+	kind      *ui.Signal[int]
+	value     *ui.Signal[string]
+	stockCode *ui.Signal[string]
+	model     *ui.Signal[string]
+	advanced  *ui.Signal[bool]
+	err       *ui.Signal[string]
+}
+
+// researchFormDialog is the form a run starts from. Labels are visible text:
+// Element.Label only names a control for assistive technology and tests, so a
+// form that uses it alone shows a row of unlabelled boxes to the reader.
+func researchFormDialog(open *ui.Signal[bool], cfg ResearchConfig, running *ui.Signal[bool], form researchForm, start func()) {
+	formDialog(open, "新建研究",
+		"AI 会实际检索来源；找不到可靠规则时明确返回「证据不足」，不会补造阈值或收益。",
+		720,
+		func() {
+			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(12))).Children(func() {
+				ui.Text("1 · 研究什么").Style(researchFormLabel)
+				ui.Text("选择输入方式，再写下方法名称、资料链接或你自己的描述。").Style(shellMutedText)
+				ui.Segmented(form.kind, researchKindLabels...).FillEqually().Label("研究类型")
+
+				ui.Text("研究输入（必填）").Style(researchFormLabel)
+				ui.TextArea(form.value).
+					Placeholder(func() string { return researchKindPlaceholder(form.kind.Get()) }).
+					Lines(3, 6).Label("研究输入")
+				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true))).Children(func() {
+					ui.Button("填入示例").OnClick(func() { form.value.Set(researchKindExample(form.kind.Peek())) })
+					ui.Text(func() string { return researchKindHint(form.kind.Get()) }).Style(shellMutedText)
+				})
+
+				ui.Text("2 · 验证范围（可选）").Style(researchFormLabel)
+				ui.Text("填股票代码：只为这只股票排队验证；留空：在全市场验证。").Style(shellMutedText)
+				ui.TextInput(form.stockCode).Placeholder("例如 600519").Label("股票代码")
+
+				collapsibleCard("高级设置", "默认使用系统配置中的模型；一般不需要改。", form.advanced, func() {
+					ui.Text("模型覆盖（本轮有效）").Style(researchFormLabel)
+					ui.TextInput(form.model).Placeholder("例如 deepseek-chat").Label("模型覆盖")
+				})
+
+				ui.Text("开始研究后会做什么").Style(researchFormLabel)
+				ui.Text("检索来源 → 核验引用 → 拆分冲突 → 编译变体 → 排队验证").Style(shellMutedText)
+
+				ui.Show(func() bool { return !cfg.Available }, func() {
+					ui.Text("需要先配置模型后才能发起研究。").Style(shellMutedText)
+				})
+				ui.Show(func() bool { return form.err.Get() != "" }, func() {
+					ui.Text(func() string { return form.err.Get() }).Style(shellErrorText)
+				})
+			})
+		},
+		func() {
+			FormDialogFoot(func() {
+				ui.Button("取消").OnClick(func() {
+					form.err.Set("")
+					open.Set(false)
+				})
+				ui.PrimaryButton("开始研究").
+					Disabled(func() bool { return running.Get() || !cfg.Available }).
+					OnClick(start)
+			})
+		},
+	)
+}
+
+// The steps a run reports, in the order the façade emits them. The page and
+// the form say the same words so the progress a reader watches is familiar.
+var researchSteps = []string{"检索来源", "核验引用", "拆分冲突", "编译变体", "排队验证"}
+
+var researchFormLabel = style.Of(shellBodyText, style.FontWeight(style.Bold))
+
+const (
+	researchKindNameIndex = iota
+	researchKindURLIndex
+	researchKindTextIndex
+)
+
+var researchKindLabels = []string{"方法名称", "资料链接", "自定义描述"}
+
+func researchKindOf(index int) methodresearch.InputKind {
+	switch index {
+	case researchKindURLIndex:
+		return methodresearch.InputURL
+	case researchKindTextIndex:
+		return methodresearch.InputText
+	default:
+		return methodresearch.InputName
+	}
+}
+
+func researchKindPlaceholder(index int) string {
+	switch index {
+	case researchKindURLIndex:
+		return "粘贴方法资料的公开 URL，例如 https://www.turtletrader.com/rules/"
+	case researchKindTextIndex:
+		return "用一段话描述方法的入场、出场和仓位规则，AI 会去找来源核实"
+	default:
+		return "输入方法名称，例如 海龟交易法"
+	}
+}
+
+func researchKindHint(index int) string {
+	switch index {
+	case researchKindURLIndex:
+		return "AI 会抓取正文并校验内容哈希，内网地址会被拒绝。"
+	case researchKindTextIndex:
+		return "描述里没有来源的规则不会被当作事实。"
+	default:
+		return "AI 会先搜真实来源，再交叉核验。"
+	}
+}
+
+func researchKindExample(index int) string {
+	switch index {
+	case researchKindURLIndex:
+		return "https://www.turtletrader.com/rules/"
+	case researchKindTextIndex:
+		return "价格突破过去 20 日最高价时买入，跌破过去 10 日最低价时卖出；每次投入资金的 10%。"
+	default:
+		return "海龟交易法"
+	}
 }
 
 // detailCard draws one verified result: its status, the evidence behind it,
@@ -690,17 +825,6 @@ func researchStatusColors(label string) (style.Color, style.Color) {
 		return shell.StatusBlocked, style.Hex("#ffffff")
 	default:
 		return style.Hex("#334155"), style.Hex("#e2e8f0")
-	}
-}
-
-func researchKindName(value string) string {
-	switch value {
-	case string(methodresearch.InputURL):
-		return "URL"
-	case string(methodresearch.InputText):
-		return "文本"
-	default:
-		return "名称"
 	}
 }
 

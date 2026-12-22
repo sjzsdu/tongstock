@@ -174,6 +174,32 @@ func TestTheMethodsPageKeepsTheDeletionBehindASelection(t *testing.T) {
 	if len(svc.deletedIDs()) != 0 {
 		t.Fatalf("the page deleted %q without asking", svc.deletedIDs())
 	}
+
+	// 选中之后的动作在表格下面：先看到行，再看到拿这些行做什么。
+	texts := tt.Texts()
+	tableAt, barAt := -1, -1
+	for i, text := range texts {
+		switch text {
+		case "共 1 行":
+			tableAt = i
+		case "已选中 0 个":
+			barAt = i
+		}
+	}
+	if tableAt < 0 || barAt < 0 || tableAt > barAt {
+		t.Fatalf("the action bar is not below the table (table=%d bar=%d); texts %q", tableAt, barAt, texts)
+	}
+}
+
+// 载入内置示例方法是冷启动的入口：库里有方法之后，它不再占着页面首页。
+func TestTheMethodsPageHidesTheSeedOnceMethodsExist(t *testing.T) {
+	svc := &fakeMethodLibraryService{fakeActionService: fakeActionService{library: sampleMethodLibrary()}}
+	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if tt.HasText("载入内置方法") {
+		t.Fatalf("the seed card is still in the way when the library has methods; texts %q", tt.Texts())
+	}
 }
 
 // The wizard keeps the JSON import as an advanced entry: it is folded

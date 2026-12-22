@@ -195,7 +195,7 @@ func methodDetailRulesCard(d *MethodDetailView) {
 // methodDetailEvidenceCard 是证据块：样本外的真实数字，以及它们的口径。
 func methodDetailEvidenceCard(d *MethodDetailView) {
 	ev := d.Evidence
-	SectionCard("证据（样本外）", "收益为各验证段的均值，不是累计收益；验证窗与股票池写明了这次验证的范围。", func() {
+	SectionCard("证据（样本外）", "夏普 = 超额收益 ÷ 波动率，衡量每承担一单位波动换来多少收益，越高越稳（门槛 ≥ 0.50）。收益为各验证段的均值，不是累计收益；验证窗与股票池写明了这次验证的范围。", func() {
 		if ev.OOSTrades == 0 && ev.Sharpe == nil {
 			methodDetailLine("状态", "尚未验证")
 			return

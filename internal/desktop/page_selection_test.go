@@ -94,6 +94,12 @@ func TestTheSelectionPageSaysThatNoCandidateIsAConclusion(t *testing.T) {
 	if !strings.Contains(p.Note, "没有候选是结论，不是失败") {
 		t.Fatalf("the page does not say that no candidate is a conclusion; note %q", p.Note)
 	}
+	if !strings.Contains(p.Note, "0 个方法通过验证") || !strings.Contains(p.Note, "我的选股方法") {
+		t.Fatalf("the page does not say the reason is the method library and what to do next; note %q", p.Note)
+	}
+	if strings.Contains(p.Note, "sel-") {
+		t.Fatalf("the page shows the run id; note %q", p.Note)
+	}
 }
 
 // The state of a run reads in Chinese, and a state nobody knows comes

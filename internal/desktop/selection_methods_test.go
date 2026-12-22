@@ -88,16 +88,27 @@ func TestTheSelectionPageOpensTheMethodOfTheRun(t *testing.T) {
 func TestTheSelectionPageSaysWhenNoMethodTookPart(t *testing.T) {
 	svc := &fakeSelectionService{
 		fakeActionService: &fakeActionService{pages: map[string]PageData{PageSelection: selectionResultsModel()}},
-		view:              SelectionMethodsView{Note: "这次运行没有方法通过资格检查，所以没有候选 —— 这是结论，不是故障。"},
+		view: SelectionMethodsView{
+			RunID: "selection-1", RunDate: "2026-12-21",
+			Note: "行情日 2026-12-21 的这次选股有 0 个方法通过验证，所以没有候选 —— 原因在方法库，不在行情。去「我的选股方法」载入内置示例方法或重跑验证，再回来运行选股。",
+		},
 	}
-	tt := ui.NewTester(func() { SelectionPageWithNavigate(svc, func(string) {})("") }, 1280, 800)
+	var opened string
+	tt := ui.NewTester(func() { SelectionPageWithNavigate(svc, func(path string) { opened = path })("") }, 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("没有方法通过资格检查") {
+	if !tt.HasText("有 0 个方法通过验证") {
 		t.Fatalf("the page does not say that no method took part; texts %q", tt.Texts())
 	}
 	if tt.HasText("命中 2 只") {
 		t.Fatalf("the page invents hits for a run without methods; texts %q", tt.Texts())
+	}
+	if err := tt.Click("去我的选股方法"); err != nil {
+		t.Fatalf("the page has no way to the method library: %v", err)
+	}
+	settle(tt)
+	if opened != "/methods" {
+		t.Fatalf("the button opened %q, want /methods", opened)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/internal/methodregistry"
 	"github.com/sjzsdu/tongstock/internal/methods"
 )
@@ -208,6 +209,34 @@ func TestTheMethodsPageOpensTheDetailPageOfAMethod(t *testing.T) {
 	settle(tt)
 	if len(routes) != 1 || routes[0] != "/methods/m1" {
 		t.Fatalf("the page went to %v, want [/methods/m1]", routes)
+	}
+}
+
+// 方法详情的路由真的挂上了：从方法库点「查看详情 →」会离开方法库，落到
+// 这个方法自己的页面，而不是占位页。
+func TestTheMountedMethodsRouteOpensTheDetailPage(t *testing.T) {
+	svc := &fakeMethodLibraryService{fakeActionService: fakeActionService{
+		library: sampleMethodLibrary(), detail: sampleMethodDetail(),
+	}}
+	sh := shell.New(shell.Options{})
+	MountActionPages(sh, svc)
+	tt := ui.NewTester(sh.View(), 1280, 800)
+	settle(tt)
+
+	sh.Navigate(shell.RouteMethods)
+	settle(tt)
+	if err := tt.Click("查看详情 →"); err != nil {
+		t.Fatalf("the card has no way to the detail page: %v", err)
+	}
+	settle(tt)
+	if got := sh.Router().Path(); got != "/methods/m1" {
+		t.Fatalf("the page went to %q, want %q", got, "/methods/m1")
+	}
+	if tt.HasText("页面内容尚未接入。") {
+		t.Fatalf("the detail route is not mounted; texts %q", tt.Texts())
+	}
+	if !tt.HasText("证据（样本外）") {
+		t.Fatalf("the detail page did not show; texts %q", tt.Texts())
 	}
 }
 

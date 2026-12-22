@@ -470,3 +470,138 @@ func TestResearchPageSaysWhenTheHistoryIsEmpty(t *testing.T) {
 		t.Fatalf("the page offers no way to start; texts %q", tt.Texts())
 	}
 }
+
+// TestResearchPageStartCardExplainsTheWorkAndKeepsOneEntry checks the page
+// a reader sees before the first run: the workbench says what research is,
+// lists the stages it will watch, and offers one way to start — not one in
+// the header, one in the empty history and one in the empty result panel.
+func TestResearchPageStartCardExplainsTheWorkAndKeepsOneEntry(t *testing.T) {
+	svc := &fakeResearch{cfg: availableResearchConfig()}
+	page := researchPage(svc, nil)
+	tt := ui.NewTester(func() { page("") }, 1280, 900)
+	settle(tt)
+
+	for _, want := range []string{
+		"从可追溯来源提取规则，核验冲突后编译成可验证的方法变体",
+		"研究不是回测", "排队等待真实数据验证", "证据不足", "开始研究",
+		"还没有研究记录", "发起研究后，带引用的结果会保存在这里。",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("the workbench does not say %q; texts %q", want, tt.Texts())
+		}
+	}
+	for _, step := range researchSteps {
+		if !tt.HasText(step) {
+			t.Errorf("the workbench does not show the step %q; texts %q", step, tt.Texts())
+		}
+	}
+	entries := 0
+	for _, a := range tt.AccessAll() {
+		if a.Role == ui.RoleButton && a.Name == "新建研究" {
+			entries++
+		}
+	}
+	if entries != 1 {
+		t.Fatalf("the page offers %d 新建研究 buttons, want 1", entries)
+	}
+}
+
+// TestResearchFormLabelsItsFieldsAndAdaptsToTheKind checks that a reader
+// sees what each box takes: Element.Label alone is invisible, so the form
+// needs visible text and a placeholder that follows the chosen input kind.
+func TestResearchFormLabelsItsFieldsAndAdaptsToTheKind(t *testing.T) {
+	svc := &fakeResearch{cfg: availableResearchConfig()}
+	page := researchPage(svc, nil)
+	tt := ui.NewTester(func() { page("") }, 1280, 900)
+	settle(tt)
+	openNewResearch(t, tt)
+
+	for _, want := range []string{
+		"1 · 研究什么", "研究类型", "研究输入（必填）",
+		"2 · 验证范围（可选）", "高级设置", "开始研究后会做什么",
+		"检索来源 → 核验引用 → 拆分冲突 → 编译变体 → 排队验证",
+	} {
+		if !tt.HasExactText(want) {
+			t.Errorf("the form has no visible label %q; texts %q", want, tt.Texts())
+		}
+	}
+	input, ok := tt.AccessNamed("研究输入")
+	if !ok {
+		t.Fatalf("the form has no research input; texts %q", tt.Texts())
+	}
+	if input.Placeholder != researchKindPlaceholder(researchKindNameIndex) {
+		t.Fatalf("the name placeholder is %q, want %q", input.Placeholder, researchKindPlaceholder(researchKindNameIndex))
+	}
+
+	for _, tc := range []struct {
+		label string
+		index int
+	}{
+		{"资料链接", researchKindURLIndex},
+		{"自定义描述", researchKindTextIndex},
+	} {
+		if err := tt.Click(tc.label); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		input, ok := tt.AccessNamed("研究输入")
+		if !ok || input.Placeholder != researchKindPlaceholder(tc.index) {
+			t.Fatalf("%s: placeholder=%q, want %q", tc.label, input.Placeholder, researchKindPlaceholder(tc.index))
+		}
+		if err := tt.Click("填入示例"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		input, _ = tt.AccessNamed("研究输入")
+		if input.Value != researchKindExample(tc.index) {
+			t.Fatalf("%s: example=%q, want %q", tc.label, input.Value, researchKindExample(tc.index))
+		}
+	}
+}
+
+// TestResearchFormSendsTheChosenKindAndScope checks that the segmented
+// control and the optional fields reach the domain input, not just the
+// screen: a URL run stays a URL run and a scope stays on its one stock.
+func TestResearchFormSendsTheChosenKindAndScope(t *testing.T) {
+	svc := &fakeResearch{cfg: availableResearchConfig(), progress: make(chan ResearchProgress, 8)}
+	page := researchPage(svc, nil)
+	tt := ui.NewTester(func() { page("") }, 1280, 900)
+	settle(tt)
+	openNewResearch(t, tt)
+
+	if err := tt.Click("资料链接"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Focus("研究输入"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("https://www.turtletrader.com/rules/")
+	if err := tt.Focus("股票代码"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("600519")
+	if err := tt.Click("展开高级设置"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Focus("模型覆盖"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("deepseek-reasoner")
+	if err := tt.Click("开始研究"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if svc.runs != 1 {
+		t.Fatalf("runs=%d, want 1", svc.runs)
+	}
+	want := ResearchInput{
+		Kind: methodresearch.InputURL, Value: "https://www.turtletrader.com/rules/",
+		StockCode: "600519", Model: "deepseek-reasoner",
+	}
+	if got := svc.inputs[0]; got != want {
+		t.Fatalf("input=%+v, want %+v", got, want)
+	}
+}

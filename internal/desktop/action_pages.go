@@ -23,10 +23,12 @@ type ActionService interface {
 
 // MountActionPages mounts the two pages whose list is driven by an action:
 // 信号筛选 (run selection) and 我的选股方法 (load the built-in methods). They
-// replace the read-only list pages mounted before.
+// replace the read-only list pages mounted before. The detail page of one
+// method is mounted here too: 查看详情 and a click on a row both go there.
 func MountActionPages(sh *shell.Shell, svc ActionService) {
 	sh.Register(shell.RouteSelection, SelectionPageWithNavigate(svc, sh.Navigate))
-	sh.Register(shell.RouteMethods, MethodsPage(svc))
+	sh.Register(shell.RouteMethods, MethodsPageWithNavigate(svc, sh.Navigate))
+	sh.Register(shell.RouteMethodDetail, MethodDetailPage(svc, sh.Navigate))
 }
 
 // actionCard is the card above a list: the button that runs one action and
@@ -190,7 +192,7 @@ func SelectionPageWithNavigate(svc ActionService, navigate func(string)) shell.P
 
 		selectPanel := func() {
 			ui.ScrollView().Style(signalScrollStyle).Children(func() {
-				actionCard("运行选股", "运行前自动准备最新行情；然后在这份行情上跑全部可信方法。", "运行选股", running, result, run)
+				actionCard("运行选股", "运行前自动准备最新行情；然后用「我的选股方法」里通过验证的方法，在各自选定的股票池里选股（没指定池的方法用默认池「全市场可交易」）。方法库里没有通过验证的方法时，不会选出股票。", "运行选股", running, result, run)
 				selectionResultsCard(data, navigate)
 				if hasMethods {
 					selectionMethodsCard(methodSvc, revision, navigate)
@@ -201,7 +203,7 @@ func SelectionPageWithNavigate(svc ActionService, navigate func(string)) shell.P
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			followData(refresh)
 			PageHeader("信号筛选", func() string {
-				return "输入代码，按技术信号批量检查个股；或运行全市场选股并查看候选。"
+				return "输入代码或选一个股票池，按技术信号批量检查个股；或运行全市场选股并查看候选。"
 			})
 			OfflineBanner(svc)
 			if !hasScreen {
@@ -216,9 +218,9 @@ func SelectionPageWithNavigate(svc ActionService, navigate func(string)) shell.P
 				ui.Spacer()
 				ui.Text(func() string {
 					if tab.Get() == 0 {
-						return "只检查你输入的代码，不发全市场请求。"
+						return "只检查你输入的代码或选的股票池，不发全市场请求。"
 					}
-					return "在最新快照上运行全部可信方法，或查看最近一次结果。"
+					return "用「我的选股方法」里通过验证的方法，在各自的股票池里选股，或查看最近一次结果。"
 				}).Style(shellMutedText)
 			})
 			ui.TabPanels(tab,
@@ -246,6 +248,18 @@ const (
 // screenPeriodChoices are the periods the batch screen checks, as the
 // kernel names them.
 var screenPeriodChoices = []string{"day", "week", "month"}
+
+// ScreenPoolService is the stock-pool side of the code screen: the pool
+// list the selector shows, and the member codes of one pool on the latest
+// trade date. *Facade implements it.
+type ScreenPoolService interface {
+	MethodPoolService
+	ScreenPoolCodes(ctx context.Context, poolID string) ([]string, error)
+}
+
+// screenPoolManual is the pool choice of the code screen: screen only the
+// codes typed in the input.
+const screenPoolManual = ""
 
 // signalScrollStyle is the scroll area of one tab of 信号筛选: the panel
 // fills what the header and the tab strip leave, and its cards follow each
@@ -297,7 +311,9 @@ func screenCardWithNavigate(svc ScreenService, navigate func(string)) {
 // the last run returned. The page keeps it outside the tab panel, so a
 // look at the other tab does not lose the codes, the signals or the rows.
 type signalScreenState struct {
-	codes      *ui.Signal[string]
+	codes *ui.Signal[string]
+	// pool 是这次筛选的股票池：screenPoolManual = 只筛选输入框里的代码。
+	pool       *ui.Signal[string]
 	period     *ui.Signal[string]
 	golden     *ui.Signal[bool]
 	death      *ui.Signal[bool]
@@ -313,6 +329,7 @@ type signalScreenState struct {
 func newSignalScreenState() *signalScreenState {
 	return &signalScreenState{
 		codes:      ui.NewSignal(""),
+		pool:       ui.NewSignal(screenPoolManual),
 		period:     ui.NewSignal("day"),
 		golden:     ui.NewSignal(false),
 		death:      ui.NewSignal(false),
@@ -344,14 +361,16 @@ func (s *signalScreenState) selectedSignals() []string {
 	return out
 }
 
-// run checks the codes the user typed by the signals they picked.
+// run checks the stocks of the chosen pool, or the codes the user typed by
+// the signals they picked. A chosen pool wins over the typed codes.
 func (s *signalScreenState) run(svc ScreenService) {
 	// The window's thread reads the inputs and hands the goroutine a
 	// snapshot of them: MyGo's signals are not safe to read from another
 	// goroutine.
 	list := splitCodes(s.codes.Peek())
-	if len(list) == 0 {
-		s.message.Set("请先输入股票代码")
+	poolID := strings.TrimSpace(s.pool.Peek())
+	if len(list) == 0 && poolID == screenPoolManual {
+		s.message.Set("请先输入股票代码，或选一个股票池")
 		return
 	}
 	period := s.period.Peek()
@@ -360,7 +379,40 @@ func (s *signalScreenState) run(svc ScreenService) {
 	s.message.Set("正在筛选…")
 	c := ui.Current()
 	go func() {
-		rows, err := svc.ScreenMulti(context.Background(), list, period, signals)
+		codes := list
+		if poolID != screenPoolManual {
+			poolSvc, ok := svc.(ScreenPoolService)
+			if !ok {
+				c.Post(func() {
+					s.running.Set(false)
+					s.message.Set("筛选失败：当前服务不支持按股票池筛选")
+				})
+				return
+			}
+			members, err := poolSvc.ScreenPoolCodes(context.Background(), poolID)
+			if err != nil {
+				c.Post(func() {
+					s.running.Set(false)
+					s.rows = nil
+					s.ran.Set(false)
+					s.revision.Update(func(n int) int { return n + 1 })
+					s.message.Set("筛选失败：读取股票池失败：" + err.Error())
+				})
+				return
+			}
+			codes = members
+			if len(codes) == 0 {
+				c.Post(func() {
+					s.running.Set(false)
+					s.rows = nil
+					s.ran.Set(true)
+					s.revision.Update(func(n int) int { return n + 1 })
+					s.message.Set("筛选完成：这个股票池今天没有成分股")
+				})
+				return
+			}
+		}
+		rows, err := svc.ScreenMulti(context.Background(), codes, period, signals)
 		c.Post(func() {
 			s.running.Set(false)
 			if err != nil {
@@ -375,6 +427,10 @@ func (s *signalScreenState) run(svc ScreenService) {
 			s.rows = rows
 			s.ran.Set(true)
 			s.revision.Update(func(n int) int { return n + 1 })
+			if poolID != screenPoolManual {
+				s.message.Set(fmt.Sprintf("筛选完成：池内 %d 只股票，命中 %d 只", len(codes), len(rows)))
+				return
+			}
 			s.message.Set(fmt.Sprintf("筛选完成：%d 只", len(rows)))
 		})
 	}()
@@ -410,6 +466,7 @@ func (s *signalScreenState) copyHits() {
 // clear empties the form and the table, so the next screen starts clean.
 func (s *signalScreenState) clear() {
 	s.codes.Set("")
+	s.pool.Set(screenPoolManual)
 	s.golden.Set(false)
 	s.death.Set(false)
 	s.overbought.Set(false)
@@ -425,16 +482,19 @@ func (s *signalScreenState) clear() {
 func (s *signalScreenState) formCard(svc ScreenService) {
 	ui.Column().Style(shellCardStyle).Children(func() {
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center), style.Wrap(true))).Children(func() {
-			ui.Text("批量检查输入的代码").Style(shellSectionTitle)
-			ui.Text("只检查你输入的代码；全市场选股请切到「全市场选股」。").Style(shellMutedText)
+			ui.Text("批量检查代码或股票池").Style(shellSectionTitle)
+			ui.Text("检查你输入的代码，或一个股票池里的全部股票；全市场选股请切到「全市场选股」。").Style(shellMutedText)
 		})
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
 			ui.TextInput(s.codes).Placeholder("600519,000001").Label("股票代码").Style(style.Width(320))
 			ui.SelectNamed(s.period, screenPeriodChoices, screenPeriodLabel).Label("周期")
+			if poolSvc, ok := svc.(ScreenPoolService); ok {
+				s.poolPicker(poolSvc)
+			}
 			ui.PrimaryButton("筛选").Disabled(func() bool { return s.running.Get() }).OnClick(func() { s.run(svc) })
 			ui.Button("清空").Disabled(func() bool { return s.running.Get() }).OnClick(s.clear)
 		})
-		ui.Text("代码用逗号或空格分隔；不选信号时，返回每只代码的最新指标。").Style(shellMutedText)
+		ui.Text("代码用逗号或空格分隔；选股票池时，筛选池里的全部股票，不用输入代码；不选信号时，返回每只股票的最新指标。").Style(shellMutedText)
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
 			ui.Text("技术信号").Style(shellBodyText)
 			ui.Checkbox(s.golden, deskSignalLabel(signalGoldenCross))
@@ -448,6 +508,42 @@ func (s *signalScreenState) formCard(svc ScreenService) {
 				style.FontSize(shell.FontBody),
 				style.TextColor(func() style.Color { return signalMessageColor(s.message.Get()) }),
 			))
+		})
+	})
+}
+
+// poolPicker is the stock-pool selector of the code screen: a drop-down of
+// the built-in pools and the user's own pools, each with its size. The
+// list is read asynchronously, so the selector is made again once it
+// arrives.
+func (s *signalScreenState) poolPicker(svc ScreenPoolService) {
+	pools := ui.NewAsync(func() int { return 0 }, func(ctx context.Context, _ int) ([]MethodPoolOption, error) {
+		return svc.MethodPools(ctx)
+	})
+	ui.Loading(func() {
+		LoadingRows(1)
+	}, func() {
+		ui.Dynamic(func() {
+			list := pools.Get()
+			if list == nil {
+				return
+			}
+			ids := make([]string, 0, len(list)+1)
+			byID := make(map[string]MethodPoolOption, len(list))
+			ids = append(ids, screenPoolManual)
+			for _, p := range list {
+				ids = append(ids, p.ID)
+				byID[p.ID] = p
+			}
+			ui.SelectNamed(s.pool, func() []string { return ids }, func(id string) string {
+				if id == screenPoolManual {
+					return "手动输入代码"
+				}
+				if p, ok := byID[id]; ok {
+					return methodPoolOptionLabel(p) + " · " + methodPoolSizeText(p)
+				}
+				return id
+			}).Label("股票池")
 		})
 	})
 }
@@ -509,9 +605,9 @@ func (s *signalScreenState) resultsCard(navigate func(string)) {
 				EmptyTitle: "没有筛选结果",
 				EmptyHint: func() string {
 					if s.ran.Get() {
-						return "这次筛选没有命中的股票。可以去掉部分信号、增加代码，或换一个周期再试。"
+						return "这次筛选没有命中的股票。可以去掉部分信号、增加代码或换一个股票池，或换一个周期再试。"
 					}
-					return "输入股票代码，选择技术信号后点「筛选」。"
+					return "输入股票代码，或选一个股票池，选择技术信号后点「筛选」。"
 				},
 			})
 		})
@@ -732,19 +828,27 @@ func MethodsPageWithNavigate(svc ActionService, navigate func(string)) shell.Pag
 			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
 				ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(16))).Children(func() {
 					OfflineBanner(svc)
-					// 载入内置方法始终可用：库读不出来的时候，用户恰恰需要这
-
-					// 条路把方法装进来。
-
-					actionCard("载入内置示例方法",
-						"逐个编译并在真实数据上回测，按验证工厂的结论注册。未通过验证的方法不会参与选股，原因见实验区。",
-						"载入内置方法", running, result, run)
+					// 载入内置示例方法只在冷启动时占页面：库里一个方法都没有的
+					// 时候，它是把第一批方法装进来的路；库读不出来的时候也留着
+					// 它，用户恰恰需要这条路。已经有方法时它不再出现，重装入口
+					// 在「今日决策」的空态里。
+					seedCard := func() {
+						actionCard("载入内置示例方法",
+							"逐个编译并在真实数据上回测，按验证工厂的结论注册。未通过验证的方法不会参与选股，原因见实验区。",
+							"载入内置方法", running, result, run)
+					}
 					ui.Errored(func(err error, reset func()) {
 						ErrorState(err, reset)
+						seedCard()
 					}, func() {
 						ui.Loading(func() {
 							LoadingRows(3)
 						}, func() {
+							ui.Dynamic(func() {
+								if data.Get().Counts.Total == 0 {
+									seedCard()
+								}
+							})
 							// 方法库的数据读在一个被跟踪的地方：mygo 的
 							// async 只在被跟踪的计算里才会订阅，数据落地
 							// 时这里重做一次，页面才从「还没有方法」变成
@@ -754,8 +858,20 @@ func MethodsPageWithNavigate(svc ActionService, navigate func(string)) shell.Pag
 								view := data.Get()
 								methodActiveSection(view, navigate, statusFilter.Get())
 								methodExperimentsSection(view, experimentsOpen, chosen, navigate, statusFilter.Get(), func() {
-									ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+									// 选中之后的动作放在表格下面，做成一条操作栏：
+									// 先选行，再在表格末尾决定拿这些行做什么。
+									ui.Row().Style(style.Of(
+										style.Width(style.Fill),
+										style.Gap(shell.Space8),
+										style.Align(style.Center),
+										style.Padding(shell.Space8, shell.Space12),
+										style.Background(shell.Surface),
+										style.BorderColor(shell.Border),
+										style.BorderWidth(1),
+										style.Radius(shell.Radius8),
+									)).Children(func() {
 										ui.Text(func() string { return fmt.Sprintf("已选中 %d 个", chosen.Len()) }).Style(shellMutedText)
+										ui.Spacer()
 										ui.Button(func() string { return fmt.Sprintf("删除选中 (%d)", chosen.Len()) }).
 											Disabled(func() bool { return admin == nil || busy.Get() || chosen.Len() == 0 }).
 											OnClick(func() { confirmDelete.Set(true) })

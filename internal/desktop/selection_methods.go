@@ -113,7 +113,9 @@ func (f *Facade) SelectionMethods(ctx context.Context) (SelectionMethodsView, er
 		view.Methods = append(view.Methods, use)
 	}
 	if len(view.Methods) == 0 {
-		view.Note = "这次运行没有方法通过资格检查，所以没有候选 —— 这是结论，不是故障。"
+		view.Note = fmt.Sprintf(
+			"行情日 %s 的这次选股有 0 个方法通过验证，所以没有候选 —— 原因在方法库，不在行情。去「我的选股方法」载入内置示例方法或重跑验证，再回来运行选股。",
+			view.RunDate)
 	}
 	return view, nil
 }
@@ -157,6 +159,9 @@ func selectionMethodsCard(svc SelectionMethodsService, revision *ui.Signal[int],
 func selectionMethodsList(v SelectionMethodsView, navigate func(string)) {
 	if v.Note != "" {
 		ui.Text(v.Note).Style(shellMutedText)
+		if v.RunID != "" && navigate != nil {
+			ui.Button("去我的选股方法").OnClick(func() { navigate(shell.RouteMethods) })
+		}
 		return
 	}
 	ui.Text(selectionMethodsHeader(v)).Style(shellMutedText)

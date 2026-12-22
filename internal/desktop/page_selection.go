@@ -67,9 +67,15 @@ func (f *Facade) selectionPage(ctx context.Context) (PageData, error) {
 		}))
 	}
 	if len(p.Rows) == 0 {
-		p.Note = fmt.Sprintf(
-			"选股运行 %s 没有候选。没有候选是结论，不是失败：没有股票同时通过这些方法的门槛，可以放宽信号或换一个快照再跑一次。",
-			run.ID)
+		if run.EligibleMethods == 0 {
+			p.Note = fmt.Sprintf(
+				"没有候选是结论，不是失败：行情日 %s 的这次选股有 0 个方法通过验证，所以没有股票被选中，原因在方法库，不在行情。先到「我的选股方法」载入内置示例方法或重跑验证，也可以先用「按代码筛选」检查你已经看好的股票。",
+				run.SnapshotDate)
+		} else {
+			p.Note = fmt.Sprintf(
+				"没有候选是结论，不是失败：行情日 %s 的这次选股用了 %d 个通过验证的方法，但没有股票同时满足它们的条件。可以放宽方法条件，或换一个行情日再运行。",
+				run.SnapshotDate, run.EligibleMethods)
+		}
 	}
 	return p, nil
 }

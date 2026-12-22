@@ -71,6 +71,27 @@ func (f *Facade) MethodPools(ctx context.Context) ([]MethodPoolOption, error) {
 	return out, nil
 }
 
+// ScreenPoolCodes 把一个股票池解析成最新交易日的成分股代码，供「按代码
+// 筛选」按池筛选。当天筛选用完整条件（非历史回测口径）。
+func (f *Facade) ScreenPoolCodes(ctx context.Context, poolID string) ([]string, error) {
+	poolID = strings.TrimSpace(poolID)
+	if poolID == "" {
+		return nil, fmt.Errorf("请选择股票池")
+	}
+	if f.universes == nil {
+		return nil, fmt.Errorf("股票池服务不可用")
+	}
+	date := f.latestTradeDate(ctx)
+	if date == "" {
+		return nil, fmt.Errorf("还没有本地日线数据，请先同步行情")
+	}
+	codes, err := f.universes.Resolve(ctx, poolID, date, false)
+	if err != nil {
+		return nil, err
+	}
+	return codes, nil
+}
+
 // DefaultMethodPool 是不指定股票池时使用的池。设置页可改；没有配置时用
 // 内置的默认池（全市场可交易）。
 func (f *Facade) DefaultMethodPool() string {

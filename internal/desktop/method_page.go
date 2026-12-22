@@ -134,7 +134,8 @@ func methodHitsLine(item MethodSummary) string {
 	return "今天未命中"
 }
 
-// methodExperimentsSection 是没有通过验证的方法：折叠着的表格，和它的原因。
+// methodExperimentsSection 是没有通过验证的方法：折叠着的表格，表格下面是
+// 选中这些行之后的操作栏。
 func methodExperimentsSection(view MethodLibraryView, open *ui.Signal[bool], chosen *ui.Set[string], navigate func(string), status string, toolbar func()) {
 	items := methodFiltered(view.Experiments, status)
 	if len(items) == 0 {
@@ -143,9 +144,6 @@ func methodExperimentsSection(view MethodLibraryView, open *ui.Signal[bool], cho
 	title := fmt.Sprintf("实验与未通过验证（%d）", len(view.Experiments))
 	hint := methodExperimentsHint(view)
 	collapsibleCard(title, hint, open, func() {
-		if toolbar != nil {
-			toolbar()
-		}
 		DeskTable(DeskTableOptions{
 			PageID:  PageMethods,
 			Columns: methodExperimentColumns,
@@ -163,6 +161,9 @@ func methodExperimentsSection(view MethodLibraryView, open *ui.Signal[bool], cho
 			EmptyTitle: "没有实验",
 			EmptyHint:  func() string { return "" },
 		})
+		if toolbar != nil {
+			toolbar()
+		}
 	})
 }
 
@@ -182,7 +183,7 @@ func methodExperimentsHint(view MethodLibraryView) string {
 		return "这些方法没有通过验证门槛，不参与今天的选股。"
 	}
 	sortStrings(parts)
-	return "未通过原因：" + strings.Join(parts, "；") + "。点一行打开它自己的页面，看差在哪条门槛。"
+	return "未通过原因：" + strings.Join(parts, "；") + "。点一行打开它自己的页面，看差在哪条门槛。「夏普」是风险调整后的收益：超额收益 ÷ 波动率，越高越稳，样本外夏普 ≥ 0.50 才过门槛。"
 }
 
 // methodExperimentColumns 是实验表格的列：名字、状态、原因和几个关键数字。
