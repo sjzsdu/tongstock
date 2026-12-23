@@ -19,6 +19,8 @@ type fakeMethodLibraryService struct {
 	mu          sync.Mutex
 	created     []methods.Draft
 	revalidated []string
+	updatedIDs  []string
+	updated     []methods.Draft
 	deleted     []string
 }
 
@@ -42,9 +44,11 @@ func (f *fakeMethodLibraryService) CreateMethod(_ context.Context, draft methods
 	return ch, nil
 }
 
-func (f *fakeMethodLibraryService) UpdateMethodRules(_ context.Context, id string, _ methods.Draft) (<-chan SyncProgress, error) {
+func (f *fakeMethodLibraryService) UpdateMethodRules(_ context.Context, id string, draft methods.Draft) (<-chan SyncProgress, error) {
 	f.mu.Lock()
 	f.revalidated = append(f.revalidated, id)
+	f.updatedIDs = append(f.updatedIDs, id)
+	f.updated = append(f.updated, draft)
 	f.mu.Unlock()
 	ch := make(chan SyncProgress, 1)
 	ch <- SyncProgress{Ended: true, Message: "重跑完成"}
@@ -81,11 +85,34 @@ func (f *fakeMethodLibraryService) revalidatedIDs() []string {
 	return append([]string(nil), f.revalidated...)
 }
 
+func (f *fakeMethodLibraryService) updatedDrafts() ([]string, []methods.Draft) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.updatedIDs...), append([]methods.Draft(nil), f.updated...)
+}
+
+func (f *fakeMethodLibraryService) deletedIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.deleted...)
+}
+
 // sampleMethodLibrary 是方法库的两个分区：两个在用的方法，一个没通过验证
 // 的实验。
 func sampleMethodLibrary() MethodLibraryView {
 	sharpe := 0.62
 	winRate := 0.542
+	pct := 0.10
+	stopLoss := -0.07
+	takeProfit := 0.20
+	entry := &methods.Expr{
+		Type: methods.NodeAnd,
+		Children: []*methods.Expr{
+			{Type: methods.NodeCompare, Op: methods.CmpGT, Left: &methods.Expr{Type: methods.NodeIndicator, Indicator: "ma5"}, Right: &methods.Expr{Type: methods.NodeIndicator, Indicator: "ma10"}},
+			{Type: methods.NodeCompare, Op: methods.CmpGT, Left: &methods.Expr{Type: methods.NodeIndicator, Indicator: "close"}, Right: &methods.Expr{Type: methods.NodeIndicator, Indicator: "ma20"}},
+		},
+	}
+	reversal := &methods.Expr{Type: methods.NodeCompare, Op: methods.CmpLT, Left: &methods.Expr{Type: methods.NodeIndicator, Indicator: "bias20"}, Right: &methods.Expr{Type: methods.NodeConstant, Value: floatPtr(-0.12)}}
 	return MethodLibraryView{
 		Note:        methodLibraryNote,
 		DataDate:    "2026-12-21",
@@ -95,11 +122,19 @@ func sampleMethodLibrary() MethodLibraryView {
 			{
 				ID: "m1", Name: "均线多头排列", FamilyID: "seed-ma_alignment",
 				Status: "verified", StatusLabel: "在用", StatusTone: "ok",
-				RuleLine:  "MA5>MA10>MA20 且收盘站上 MA20 时买入；跌破 MA10 离场",
-				Universe:  "全市场可用股",
-				Holding:   "3-20个交易日",
-				HitsToday: 3,
-				UpdatedAt: "2026-12-21",
+				RuleLine:   "MA5>MA10>MA20 且收盘站上 MA20 时买入；跌破 MA10 离场",
+				Universe:   "全市场可用股",
+				UniverseID: "universe_usable",
+				Holding:    "3-20个交易日",
+				HitsToday:  3,
+				UpdatedAt:  "2026-12-21",
+				Scope:      methods.Scope{Universe: "universe_usable", ExcludeST: true, MaxPositions: 10},
+				Rules: &methodregistry.CardRules{
+					EntryRule: entry,
+					Position:  &methods.PosRule{Mode: "pct_equity", PctEquity: &pct},
+					Holding:   &methods.HoldingRule{MinDays: 3, MaxDays: 20, StopLoss: &stopLoss, TakeProfit: &takeProfit},
+				},
+				Outcome: methods.OutcomeRule{HorizonDays: 10, PriceBasis: "close", Success: "price_gte_target"},
 				Evidence: MethodEvidenceView{
 					OOSTrades: 1137, WinRate: &winRate, Return: 0.082, Sharpe: &sharpe,
 					Verdict: "已通过验证，参与今天的选股",
@@ -119,9 +154,17 @@ func sampleMethodLibrary() MethodLibraryView {
 			{
 				ID: "m3", Name: "超跌反弹", FamilyID: "seed-bias20_reversal",
 				Status: "rejected", StatusLabel: "未通过验证", StatusTone: "muted",
-				RuleLine:  "20 日乖离率低于 -12% 且当日收在振幅高位时买入",
-				Universe:  "全市场可用股",
-				UpdatedAt: "2026-12-19",
+				RuleLine:   "20 日乖离率低于 -12% 且当日收在振幅高位时买入",
+				Universe:   "全市场可用股",
+				UniverseID: "universe_usable",
+				UpdatedAt:  "2026-12-19",
+				Scope:      methods.Scope{Universe: "universe_usable", ExcludeST: true},
+				Rules: &methodregistry.CardRules{
+					EntryRule: reversal,
+					Position:  &methods.PosRule{Mode: "pct_equity", PctEquity: &pct},
+					Holding:   &methods.HoldingRule{MinDays: 3, MaxDays: 20, StopLoss: &stopLoss, TakeProfit: &takeProfit},
+				},
+				Outcome: methods.OutcomeRule{HorizonDays: 10},
 				Evidence: MethodEvidenceView{
 					OOSTrades: 162, Return: 0.0008,
 					Verdict: "样本外夏普 0.25，未达 样本外夏普 ≥ 0.50",
@@ -135,6 +178,9 @@ func sampleMethodLibrary() MethodLibraryView {
 		},
 	}
 }
+
+// floatPtr 是一个浮点数的地址，写测试数据里的常量用。
+func floatPtr(v float64) *float64 { return &v }
 
 // sampleMethodDetail 是详情页的数据：一个没通过验证的方法。
 func sampleMethodDetail() MethodDetailView {
@@ -355,5 +401,127 @@ func TestTheMethodDetailPageShowsTheGatesAndTheAdvice(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Errorf("the detail page does not show %q; texts %q", want, tt.Texts())
 		}
+	}
+}
+
+// 每个方法都带着三个操作：重新验证、编辑、删除。按钮在卡片上和实验表格
+// 的「操作」列里都有，无障碍标签带上方法名，读屏也知道动的是哪一个。
+func TestTheMethodsPageOffersTheOperationsOfAMethod(t *testing.T) {
+	svc := &fakeMethodLibraryService{fakeActionService: fakeActionService{pages: map[string]PageData{}, library: sampleMethodLibrary()}}
+	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	for _, want := range []string{"重新验证 均线多头排列", "编辑 均线多头排列", "删除 均线多头排列"} {
+		if _, ok := tt.AccessNamed(want); !ok {
+			t.Errorf("the card has no %q; texts %q", want, tt.Texts())
+		}
+	}
+
+	if err := tt.Click("重新验证 均线多头排列"); err != nil {
+		t.Fatalf("the card cannot revalidate its method: %v", err)
+	}
+	settleUntil(tt, func() bool { return len(svc.revalidatedIDs()) > 0 })
+	if got := svc.revalidatedIDs(); len(got) != 1 || got[0] != "m1" {
+		t.Fatalf("the page revalidated %q, want [m1]", got)
+	}
+
+	if err := tt.Click("展开实验与未通过验证（1）"); err != nil {
+		t.Fatalf("the experiments cannot be opened: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("操作") {
+		t.Fatalf("the experiments table has no operation column; texts %q", tt.Texts())
+	}
+	for _, want := range []string{"重新验证 超跌反弹", "编辑 超跌反弹", "删除 超跌反弹"} {
+		if _, ok := tt.AccessNamed(want); !ok {
+			t.Errorf("the table row has no %q; texts %q", want, tt.Texts())
+		}
+	}
+}
+
+// 表格里的删除先问一次：确认之后才真的删掉，取消什么也不做。
+func TestTheMethodsPageDeletesOneMethodAfterConfirmation(t *testing.T) {
+	svc := &fakeMethodLibraryService{fakeActionService: fakeActionService{pages: map[string]PageData{}, library: sampleMethodLibrary()}}
+	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("展开实验与未通过验证（1）"); err != nil {
+		t.Fatalf("the experiments cannot be opened: %v", err)
+	}
+	settle(tt)
+	// 折叠区在卡片下面：先滚到表格，再点行里的删除。
+	tt.Scroll(ui.Point{X: 480, Y: 600}, 0, 800)
+	settle(tt)
+	if err := tt.Click("删除 超跌反弹"); err != nil {
+		t.Fatalf("the table row has no delete: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("将删除「超跌反弹」及其版本记录") {
+		t.Fatalf("the confirmation does not name the method; texts %q", tt.Texts())
+	}
+	if len(svc.deletedIDs()) != 0 {
+		t.Fatalf("the page deleted %q before the confirmation", svc.deletedIDs())
+	}
+	if err := tt.Click("确认"); err != nil {
+		t.Fatalf("the confirmation cannot be accepted: %v", err)
+	}
+	settleUntil(tt, func() bool { return len(svc.deletedIDs()) > 0 })
+	if got := svc.deletedIDs(); len(got) != 1 || got[0] != "m3" {
+		t.Fatalf("the page deleted %q, want [m3]", got)
+	}
+}
+
+// 编辑把方法当前的规则反解到表单：名字、股票池、仓位和证据口径都在，
+// 保存走的是「改规则重验」，新草稿里不会丢掉表单没展示的字段。
+func TestTheMethodsPageEditsAMethodFromItsOwnRules(t *testing.T) {
+	svc := &fakeMethodLibraryService{fakeActionService: fakeActionService{pages: map[string]PageData{}, library: sampleMethodLibrary()}}
+	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("编辑 均线多头排列"); err != nil {
+		t.Fatalf("the card has no edit button: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("编辑方法") {
+		t.Fatalf("the edit form did not open; texts %q", tt.Texts())
+	}
+	if err := tt.Focus("编辑方法名称"); err != nil {
+		t.Fatalf("the edit form has no name field: %v", err)
+	}
+	tt.Type("改")
+	settle(tt)
+	if err := tt.Click("保存并重新验证"); err != nil {
+		t.Fatalf("the edit form has no save button: %v", err)
+	}
+	settleUntil(tt, func() bool {
+		ids, _ := svc.updatedDrafts()
+		return len(ids) > 0
+	})
+
+	ids, drafts := svc.updatedDrafts()
+	if len(ids) != 1 || ids[0] != "m1" {
+		t.Fatalf("the page updated %q, want [m1]", ids)
+	}
+	d := drafts[0]
+	if d.Name != "均线多头排列改" {
+		t.Fatalf("the draft carries the name %q, want the edited one", d.Name)
+	}
+	if d.Universe != "universe_usable" {
+		t.Fatalf("the draft lost the stock pool: %q", d.Universe)
+	}
+	if d.Entry == nil {
+		t.Fatal("the draft lost the entry rule")
+	}
+	if d.Outcome.HorizonDays != 10 {
+		t.Fatalf("the draft lost the outcome label: %+v", d.Outcome)
+	}
+	if d.PositionPct == nil || *d.PositionPct != 0.10 {
+		t.Fatalf("the draft lost the position: %v", d.PositionPct)
+	}
+	if d.StopLossPct == nil || *d.StopLossPct != -0.07 {
+		t.Fatalf("the draft lost the stop loss: %v", d.StopLossPct)
+	}
+	if d.HoldingMaxDays != 20 {
+		t.Fatalf("the draft lost the holding period: %d", d.HoldingMaxDays)
 	}
 }

@@ -173,48 +173,89 @@ func stockCompanyPanel(data *stockTabData) {
 					})
 					ui.Show(func() bool { return strings.TrimSpace(data.company.Get().Block) != "" }, func() {
 						f10BeautifyButton(data)
-					})
-				})
-				// 源数据与美化后之间可以切换：两个面讲的是同一栏目的内容，
-				// 读者随时可以对照着看。
-				ui.DynamicOn(func() string { return strings.TrimSpace(data.company.Get().Block) }, func(block string) {
-					if block == "" {
-						return
-					}
-					f10ViewSwitch(data, block)
-				})
-				ui.Show(func() bool { return f10ViewMode(data) == f10ViewSource }, func() {
-					ui.Show(func() bool { return data.company.Get().ContentError != "" }, func() {
-						StatusBanner("blocked", func() string { return data.company.Get().ContentError })
-					})
-					ui.Show(func() bool { return data.company.Get().Block == "" }, func() {
-						noteCard("点一个栏目查看公司资料。")
-					})
-					ui.Show(func() bool {
-						v := data.company.Get()
-						return v.Block != "" && v.ContentError == "" && strings.TrimSpace(v.Content.Text) == ""
-					}, func() {
-						noteCard("这个栏目没有正文。")
-					})
-					ui.Show(func() bool {
-						v := data.company.Get()
-						return v.ContentError == "" && len(v.Content.Sections) > 0
-					}, func() {
-						// The body is made anew for every column: each column
-						// has a scroll of its own, and keeps the place it was
-						// left in.
-						ui.DynamicOn(func() string { return data.company.Get().Block }, func(block string) {
-							companyBody(data, block)
+						ui.Button("全屏查看").OnClick(func() {
+							data.sources.companyFullscreen.Set(true)
 						})
 					})
-					ui.Show(func() bool { return data.company.Get().SavedError != "" }, func() {
-						ui.Text(func() string { return data.company.Get().SavedError }).Style(shellMutedText)
+				})
+				companyBodyArea(data)
+			})
+		})
+	})
+}
+
+// companyBodyArea is the body of the F10 column that is showing: the switch
+// between its two faces and the face itself. The F10 tab and the fullscreen
+// view share it.
+func companyBodyArea(data *stockTabData) {
+	// 源数据与美化后之间可以切换：两个面讲的是同一栏目的内容，
+	// 读者随时可以对照着看。
+	ui.DynamicOn(func() string { return strings.TrimSpace(data.company.Get().Block) }, func(block string) {
+		if block == "" {
+			return
+		}
+		f10ViewSwitch(data, block)
+	})
+	ui.Show(func() bool { return f10ViewMode(data) == f10ViewSource }, func() {
+		ui.Show(func() bool { return data.company.Get().ContentError != "" }, func() {
+			StatusBanner("blocked", func() string { return data.company.Get().ContentError })
+		})
+		ui.Show(func() bool { return data.company.Get().Block == "" }, func() {
+			noteCard("点一个栏目查看公司资料。")
+		})
+		ui.Show(func() bool {
+			v := data.company.Get()
+			return v.Block != "" && v.ContentError == "" && strings.TrimSpace(v.Content.Text) == ""
+		}, func() {
+			noteCard("这个栏目没有正文。")
+		})
+		ui.Show(func() bool {
+			v := data.company.Get()
+			return v.ContentError == "" && len(v.Content.Sections) > 0
+		}, func() {
+			// The body is made anew for every column: each column
+			// has a scroll of its own, and keeps the place it was
+			// left in.
+			ui.DynamicOn(func() string { return data.company.Get().Block }, func(block string) {
+				companyBody(data, block)
+			})
+		})
+		ui.Show(func() bool { return data.company.Get().SavedError != "" }, func() {
+			ui.Text(func() string { return data.company.Get().SavedError }).Style(shellMutedText)
+		})
+	})
+	ui.Show(func() bool { return f10ViewMode(data) == f10ViewBeauty }, func() {
+		f10BeautifyPanel(data)
+	})
+}
+
+// stockCompanyFullscreen is the F10 column alone: it takes the place of the
+// quote and the tabs and fills the page, until the reader leaves it.
+func stockCompanyFullscreen(data *stockTabData) {
+	tabColumn(func() {
+		ui.Column().Style(style.Of(shellCardStyle, style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Align(style.Center), style.Gap(8))).Children(func() {
+				ui.Text(func() string {
+					block := strings.TrimSpace(data.company.Get().Block)
+					if block == "" {
+						return "F10 · 全屏"
+					}
+					return data.sources.code + " · " + block
+				}).Style(shellSectionTitle)
+				ui.Show(func() bool { return strings.TrimSpace(data.company.Get().Content.Text) != "" }, func() {
+					ui.Button("复制全文").OnClick(func() {
+						ui.Current().Clipboard().SetText(data.company.Peek().Content.Text)
 					})
 				})
-				ui.Show(func() bool { return f10ViewMode(data) == f10ViewBeauty }, func() {
-					f10BeautifyPanel(data)
+				ui.Show(func() bool { return strings.TrimSpace(data.company.Get().Block) != "" }, func() {
+					f10BeautifyButton(data)
+				})
+				ui.Spacer()
+				ui.Button("退出全屏").OnClick(func() {
+					data.sources.companyFullscreen.Set(false)
 				})
 			})
+			companyBodyArea(data)
 		})
 	})
 }

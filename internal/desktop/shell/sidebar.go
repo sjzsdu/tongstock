@@ -13,7 +13,7 @@ import (
 // (desktop-shell spec §2 and §8).
 func (s *Shell) sidebar(c *ui.Context) {
 	target := func() float32 {
-		if narrow(c) {
+		if narrow(c) || !s.sidebarOpen.Get() {
 			return SidebarCollapsedWidth
 		}
 		return SidebarWidth
@@ -21,7 +21,7 @@ func (s *Shell) sidebar(c *ui.Context) {
 	// The width moves over 200ms. Where the desktop asks for less motion,
 	// the animated value goes to its target at once, as MyGo does.
 	width := ui.AnimateTo(target, ui.Animation{Duration: CollapseDuration, Ease: ui.EaseOut})
-	collapsed := func() bool { return narrow(c) }
+	collapsed := func() bool { return narrow(c) || !s.sidebarOpen.Get() }
 
 	ui.Column().Style(style.Of(
 		style.Width(func() float32 { return width.Get() }),
@@ -51,6 +51,27 @@ func (s *Shell) sidebar(c *ui.Context) {
 				},
 			)
 		})
+		// A narrow window already collapses the sidebar: the button only
+		// shows when there is room for both widths.
+		ui.Show(func() bool { return !narrow(c) }, func() {
+			s.sidebarToggle(collapsed)
+		})
+	})
+}
+
+// sidebarToggle is the button that folds the sidebar to its icons and opens
+// it again.
+func (s *Shell) sidebarToggle(collapsed func() bool) {
+	ui.Button(func() string {
+		if collapsed() {
+			return "»"
+		}
+		return "« 收起"
+	}).Style(style.Of(
+		style.Width(style.Fill),
+		style.NoShrink(true),
+	)).Tooltip("折叠 / 展开侧栏").OnClick(func() {
+		s.sidebarOpen.Set(!s.sidebarOpen.Peek())
 	})
 }
 

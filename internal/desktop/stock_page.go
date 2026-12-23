@@ -54,12 +54,15 @@ func StockDetailPage(svc StockDetailService, navigate func(string), openers ...C
 		// The page takes the window: the tabs below share what is
 		// left of it, and what does not fit in a tab scrolls there.
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
-			PageHeader("个股详情", func() string {
-				d := detail.Peek()
-				if d.Code == "" {
-					return ""
-				}
-				return d.Code + " " + d.Name
+			// A fullscreen F10 column takes the page title away as well.
+			ui.Show(func() bool { return !sources.companyFullscreen.Get() }, func() {
+				PageHeader("个股详情", func() string {
+					d := detail.Peek()
+					if d.Code == "" {
+						return ""
+					}
+					return d.Code + " " + d.Name
+				})
 			})
 			OfflineBanner(svc)
 			ui.Errored(func(err error, reset func()) {
@@ -103,8 +106,10 @@ func newStockHeaderActions(svc StockDetailService, code string, navigate func(st
 }
 
 func (a stockHeaderActions) render() {
+	// The row takes the width of its buttons: a filled row inside the
+	// quote header would squeeze the stock name into a wrapped line.
 	ui.Row().Style(style.Of(
-		style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center),
+		style.Gap(6), style.Wrap(true), style.Align(style.Center),
 	)).Children(func() {
 		if a.navigate != nil {
 			ui.Button("查看 K 线").OnClick(func() { a.navigate(shell.ChartPath(a.code)) })
@@ -149,8 +154,70 @@ func (a stockHeaderActions) render() {
 func stockBasicInfo(data *stockTabData, actions stockHeaderActions) {
 	ui.Column().Style(style.Of(shellCardStyle, style.Gap(12))).Children(func() {
 		stockQuoteHeader(data.detail, data.sources.code, actions)
+		stockProfileRow(data.detail)
 		stockSubDataError(data.detail)
 		stockQuoteGrid(data.detail)
+	})
+}
+
+// stockProfileTag is one fact of the stock the local master holds.
+type stockProfileTag struct {
+	label string
+	value string
+}
+
+// stockProfileTags are the easy facts of the stock from the securities
+// master: its market, 地域, 行业, 上市日期, 总市值 and ST mark. A fact the
+// master does not have stays out.
+func stockProfileTags(d StockDetail) []stockProfileTag {
+	var tags []stockProfileTag
+	add := func(label, value string) {
+		if strings.TrimSpace(value) != "" {
+			tags = append(tags, stockProfileTag{label: label, value: value})
+		}
+	}
+	add("市场", d.Board)
+	add("地域", d.Region)
+	add("行业", d.Industry)
+	add("上市", d.IPODate)
+	if d.TotalMarketCap > 0 {
+		add("总市值", fmt.Sprintf("%.2f 亿元", d.TotalMarketCap))
+	}
+	if d.ST {
+		add("标记", "ST")
+	}
+	return tags
+}
+
+// stockProfileRow shows the tags of the stock under the quote, so the
+// reader sees what the stock is beside how it trades.
+func stockProfileRow(detail *ui.Async[StockDetail]) {
+	ui.Show(func() bool { return len(stockProfileTags(detail.Get())) > 0 }, func() {
+		ui.Row().Style(style.Of(
+			style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center),
+		)).Children(func() {
+			ui.For(func() []stockProfileTag { return stockProfileTags(detail.Get()) },
+				func(tag stockProfileTag) string { return tag.label },
+				func(tag stockProfileTag) {
+					ui.Row().Style(style.Of(
+						style.Padding(2, 8),
+						style.Radius(6),
+						style.BorderColor(shell.Border),
+						style.BorderWidth(1),
+						style.Gap(4),
+						style.Align(style.Center),
+					)).Children(func() {
+						ui.Text(tag.label).Style(style.Of(
+							style.FontSize(shell.FontLabel),
+							style.TextColor(shell.TextMuted),
+						))
+						ui.Text(tag.value).Style(style.Of(
+							style.FontSize(shell.FontLabel),
+							style.TextColor(shell.Text),
+						))
+					})
+				})
+		})
 	})
 }
 
@@ -167,28 +234,34 @@ func stockQuoteHeader(detail *ui.Async[StockDetail], code string, actions stockH
 			style.FontSize(18),
 			style.FontWeight(style.Bold),
 			style.TextColor(shell.Text),
+			style.NoWrap(true),
+			style.NoShrink(true),
 		))
 		ui.Text(func() string { return detail.Get().Code }).Style(style.Of(
 			style.FontSize(shell.FontMuted),
 			style.TextColor(shell.TextMuted),
 			style.Font(monoFont),
+			style.NoShrink(true),
 		))
 		ui.Text(func() string { d := detail.Get(); return fmt.Sprintf("%.2f", d.Price) }).Style(style.Of(
 			style.FontSize(30),
 			style.FontWeight(style.Bold),
 			style.TextColor(func() style.Color { return quoteColor(detail.Get()) }),
 			style.Font(monoFont),
+			style.NoShrink(true),
 		))
 		ui.Text(func() string { d := detail.Get(); return fmt.Sprintf("%+.2f%%", d.ChangePct) }).Style(style.Of(
 			style.FontSize(shell.FontBody),
 			style.FontWeight(style.Bold),
 			style.TextColor(func() style.Color { return quoteColor(detail.Get()) }),
 			style.Font(monoFont),
+			style.NoShrink(true),
 		))
 		ui.Text(func() string { d := detail.Get(); return fmt.Sprintf("%+.2f", d.Price-d.LastClose) }).Style(style.Of(
 			style.FontSize(shell.FontBody),
 			style.TextColor(func() style.Color { return quoteColor(detail.Get()) }),
 			style.Font(monoFont),
+			style.NoShrink(true),
 		))
 		ui.Spacer()
 		ui.Show(func() bool { return windowWidth() >= shell.NarrowWidth }, func() {
@@ -251,29 +324,47 @@ func stockQuoteGrid(detail *ui.Async[StockDetail]) {
 							style.FontSize(shell.FontLabel),
 							style.TextColor(shell.TextMuted),
 						))
-						ui.Text(cell.value).Style(shellMonoText)
+						ui.Text(cell.value).Style(style.Of(shellMonoText, style.TextColor(cell.color)))
 					})
 				}
 			})
 		})
 }
 
-// quoteCell is one field of the quote grid.
+// quoteCell is one field of the quote grid. Its color is the tone of the
+// value: red above 昨收, green below it, neutral otherwise (ADR-0001).
 type quoteCell struct {
 	label string
 	value string
+	color style.Color
 }
 
 // quoteCells are the fields of the quote grid, in the order the design
-// shows them.
+// shows them. 今开 / 最高 / 最低 take their color from the comparison with
+// 昨收; the volume and the date carry no direction and stay neutral.
 func quoteCells(d StockDetail) []quoteCell {
 	return []quoteCell{
-		{"今开", fmt.Sprintf("%.2f", d.Open)},
-		{"最高", fmt.Sprintf("%.2f", d.High)},
-		{"最低", fmt.Sprintf("%.2f", d.Low)},
-		{"昨收", fmt.Sprintf("%.2f", d.LastClose)},
-		{"成交量", formatVolume(d.Volume)},
-		{"数据日期", orDash(d.DataDate)},
+		{"今开", fmt.Sprintf("%.2f", d.Open), priceTone(d.Open, d.LastClose)},
+		{"最高", fmt.Sprintf("%.2f", d.High), priceTone(d.High, d.LastClose)},
+		{"最低", fmt.Sprintf("%.2f", d.Low), priceTone(d.Low, d.LastClose)},
+		{"昨收", fmt.Sprintf("%.2f", d.LastClose), shell.Text},
+		{"成交量", formatVolume(d.Volume), shell.Text},
+		{"数据日期", orDash(d.DataDate), shell.Text},
+	}
+}
+
+// priceTone is the color of a price against 昨收: red when it is above,
+// green when it is below, neutral when it is equal or either is missing.
+func priceTone(price, lastClose float64) style.Color {
+	switch {
+	case price <= 0 || lastClose <= 0:
+		return shell.Text
+	case price > lastClose:
+		return shell.PriceUp
+	case price < lastClose:
+		return shell.PriceDown
+	default:
+		return shell.PriceFlat
 	}
 }
 

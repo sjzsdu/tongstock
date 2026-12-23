@@ -693,24 +693,20 @@ func MethodsPageWithNavigate(svc ActionService, navigate func(string)) shell.Pag
 		statusFilter := ui.NewSignal("")
 		chosen := ui.NewSet[string]()
 		confirmDelete := ui.NewSignal(false)
+		confirmRemoveOne := ui.NewSignal(false)
+		pendingDeleteID := ui.NewSignal("")
+		pendingDeleteName := ui.NewSignal("")
 		wizardOpen := ui.NewSignal(false)
 		busy := ui.NewSignal(false)
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
+		editForm := newMethodEditForm(svc, refresh)
 		admin, _ := svc.(MethodAdminService)
 		writer, _ := svc.(MethodWriter)
 
-		// revalidateSelected 用当前真实数据重跑选中的方法，产出新的证据。
-		revalidateSelected := func() {
-			if writer == nil || busy.Peek() {
-				return
-			}
-			ids := make([]string, 0, chosen.PeekLen())
-			for _, key := range chosen.PeekKeys() {
-				if id := strings.TrimSpace(key); id != "" {
-					ids = append(ids, id)
-				}
-			}
-			if len(ids) == 0 {
+		// revalidateIDs 用当前真实数据重跑这些方法的验证，产出新的证据。
+		// 卡片、表格行和批量选择都走这一条路，口径不会分叉。
+		revalidateIDs := func(ids []string, clearChosen bool) {
+			if writer == nil || busy.Peek() || len(ids) == 0 {
 				return
 			}
 			busy.Set(true)
@@ -744,10 +740,63 @@ func MethodsPageWithNavigate(svc ActionService, navigate func(string)) shell.Pag
 						return
 					}
 					result.Set(fmt.Sprintf("已重跑 %d 个方法，结论见下方表格", len(ids)))
-					chosen.Clear()
+					if clearChosen {
+						chosen.Clear()
+					}
 					refresh()
 				})
 			}()
+		}
+
+		// revalidateSelected 重跑选中的方法。
+		revalidateSelected := func() {
+			ids := make([]string, 0, chosen.PeekLen())
+			for _, key := range chosen.PeekKeys() {
+				if id := strings.TrimSpace(key); id != "" {
+					ids = append(ids, id)
+				}
+			}
+			revalidateIDs(ids, true)
+		}
+
+		// removeOne 删除一个方法：先问，再删，审计记录保留。
+		removeOne := func() {
+			id := strings.TrimSpace(pendingDeleteID.Peek())
+			pendingDeleteID.Set("")
+			if id == "" || writer == nil || busy.Peek() {
+				return
+			}
+			busy.Set(true)
+			result.Set("正在删除方法…")
+			c := ui.Current()
+			go func() {
+				err := writer.DeleteMethod(context.Background(), id)
+				c.Post(func() {
+					busy.Set(false)
+					if err != nil {
+						result.Set("删除失败：" + err.Error())
+						return
+					}
+					result.Set("已删除该方法，审计记录保留")
+					refresh()
+				})
+			}()
+		}
+
+		// actions 是每个方法上的三个操作：重新验证、编辑、删除。
+		actions := methodRowActions{
+			Revalidate: func(item MethodSummary) { revalidateIDs([]string{item.ID}, false) },
+			Edit: func(item MethodSummary) {
+				if !editForm.Load(item) {
+					result.Set("这个方法没有保存可执行的规则，无法编辑；可以重跑验证，或删除后重建。")
+				}
+			},
+			Delete: func(item MethodSummary) {
+				pendingDeleteID.Set(item.ID)
+				pendingDeleteName.Set(item.Name)
+				confirmRemoveOne.Set(true)
+			},
+			Busy: func() bool { return busy.Get() },
 		}
 
 		run := func() {
@@ -859,7 +908,7 @@ func MethodsPageWithNavigate(svc ActionService, navigate func(string)) shell.Pag
 							methodLibrarySummaryCard(func() MethodLibraryView { return data.Get() }, statusFilter)
 							ui.Dynamic(func() {
 								view := data.Get()
-								methodActiveSection(view, navigate, statusFilter.Get())
+								methodActiveSection(view, navigate, statusFilter.Get(), actions)
 								methodExperimentsSection(view, experimentsOpen, chosen, navigate, statusFilter.Get(), func() {
 									// 选中之后的动作放在表格下面，做成一条操作栏：
 									// 先选行，再在表格末尾决定拿这些行做什么。
@@ -885,7 +934,7 @@ func MethodsPageWithNavigate(svc ActionService, navigate func(string)) shell.Pag
 											Disabled(func() bool { return chosen.Len() == 0 }).
 											OnClick(func() { chosen.Clear() })
 									})
-								})
+								}, actions)
 							})
 						})
 					})
@@ -895,7 +944,15 @@ func MethodsPageWithNavigate(svc ActionService, navigate func(string)) shell.Pag
 			// rules in, the compiler checks them, and the real backtest
 			// decides whether the method goes into the library.
 			MethodWizardDialog(svc, wizardOpen, refresh)
+			// 编辑是一个带规则的表单：改完存为新版本并重新验证。
+			editForm.Mount()
 			ConfirmDialog(confirmDelete, "删除选中的方法", "将删除选中的方法，删除后不可恢复；删除记录仍保留审计。", deleteSelected)
+			confirmDialogOf(confirmRemoveOne, "删除这个方法", func() string {
+				if name := pendingDeleteName.Get(); name != "" {
+					return "将删除「" + name + "」及其版本记录，删除后不可恢复；审计记录仍会保留。"
+				}
+				return "将删除该方法及其版本记录，删除后不可恢复；审计记录仍会保留。"
+			}, removeOne)
 		})
 	}
 }

@@ -49,15 +49,24 @@ const dateTimeLayout = "2006-01-02 15:04"
 // StockDetail is the read model behind the 个股详情 window. Its fields are
 // taken from the unified stockdata read path, the same one the CLI uses.
 type StockDetail struct {
-	Code             string  `json:"code"`
-	Name             string  `json:"name"`
-	Price            float64 `json:"price"`
-	LastClose        float64 `json:"last_close"`
-	ChangePct        float64 `json:"change_pct"`
-	Open             float64 `json:"open"`
-	High             float64 `json:"high"`
-	Low              float64 `json:"low"`
-	Volume           float64 `json:"volume"`
+	Code      string  `json:"code"`
+	Name      string  `json:"name"`
+	Price     float64 `json:"price"`
+	LastClose float64 `json:"last_close"`
+	ChangePct float64 `json:"change_pct"`
+	Open      float64 `json:"open"`
+	High      float64 `json:"high"`
+	Low       float64 `json:"low"`
+	Volume    float64 `json:"volume"`
+	// Profile fields come from the local securities master. A TDX quote
+	// carries no name, so the master names the stock and adds the easy
+	// facts of the header: 市场, 地域, 行业, 上市日期, 总市值 and ST.
+	Board            string  `json:"board,omitempty"`
+	Region           string  `json:"region,omitempty"`
+	Industry         string  `json:"industry,omitempty"`
+	IPODate          string  `json:"ipo_date,omitempty"`
+	ST               bool    `json:"st,omitempty"`
+	TotalMarketCap   float64 `json:"total_market_cap,omitempty"`
 	DataDate         string  `json:"data_date"`
 	Freshness        string  `json:"freshness"`
 	Reason           string  `json:"reason"`
@@ -272,6 +281,7 @@ func (f *Facade) StockDetail(ctx context.Context, code string) (StockDetail, err
 	} else {
 		out.FinanceAvailable = finance.Finance != nil
 	}
+	f.enrichStockDetail(&out)
 	return out, nil
 }
 

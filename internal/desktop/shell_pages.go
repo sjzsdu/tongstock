@@ -62,7 +62,7 @@ type ExtraService interface {
 // The two list pages mounted before this call are replaced by the writable
 // versions.
 func MountExtraPages(sh *shell.Shell, svc ExtraService) {
-	sh.Register(shell.RouteWatchlist, WatchlistPage(svc))
+	sh.Register(shell.RouteWatchlist, WatchlistPageWithNavigate(svc, sh.Navigate))
 	sh.Register(shell.RoutePools, PoolPage(svc, sh.Navigate))
 	sh.Register(shell.RouteMarket, MarketPage(svc))
 	sh.Register(shell.RouteBlocks, BlocksPage(svc, sh.Navigate))

@@ -107,6 +107,9 @@ type Shell struct {
 	// searchError is the message the search box shows beside itself, in
 	// place of a dialog.
 	searchError *ui.Signal[string]
+	// sidebarOpen is whether the reader wants the sidebar open. A narrow
+	// window collapses it anyway.
+	sidebarOpen *ui.Signal[bool]
 	// navElements are the sidebar's items, by their route, so that the
 	// keyboard can move the focus from one to the next.
 	navElements map[string]ui.Element
@@ -151,6 +154,7 @@ func New(opts Options) *Shell {
 		revision:      ui.NewSignal(0),
 		search:        ui.NewSignal(""),
 		searchError:   ui.NewSignal(""),
+		sidebarOpen:   ui.NewSignal(true),
 		refreshError:  ui.NewSignal(""),
 		navElements:   map[string]ui.Element{},
 		stockSearcher: stockSearcher,

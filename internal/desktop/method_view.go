@@ -64,10 +64,19 @@ type MethodSummary struct {
 	EntrySummary string
 	ExitSummary  string
 	Holding      string
-	Universe     string
-	Scope        methods.Scope
-	Evidence     MethodEvidenceView
-	Health       *methodregistry.HealthState
+	// Universe 是股票池的中文名；UniverseID 是它真正的池 ID，编辑表单
+	// 用它把方法放回自己原来的池。
+	Universe   string
+	UniverseID string
+	// Description 是方法说明，编辑表单的「方法说明」一栏读它。
+	Description string
+	Scope       methods.Scope
+	// Rules 是编译产物里的可执行规则；编辑表单据此把规则反解回控件。
+	// nil = 这个方法没有可执行的规则，不能编辑。
+	Rules    *methodregistry.CardRules
+	Outcome  methods.OutcomeRule
+	Evidence MethodEvidenceView
+	Health   *methodregistry.HealthState
 	// HitsToday 是今天这个方法选出的股票数；没有选股运行时是 0。
 	HitsToday int
 	UpdatedAt string
@@ -138,7 +147,11 @@ func methodSummaryFromCard(card methodregistry.Card) MethodSummary {
 		ExitSummary:  card.ExitSummary,
 		Holding:      card.HoldingPeriod,
 		Universe:     methodUniverseLabel(card.Universe),
+		UniverseID:   card.Universe,
+		Description:  card.Description,
 		Scope:        card.Scope,
+		Rules:        card.Rules,
+		Outcome:      card.Outcome,
 		Health:       card.Health,
 		UpdatedAt:    pageDate(card.UpdatedAt),
 	}

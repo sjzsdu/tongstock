@@ -131,6 +131,10 @@ func main() {
 		// closes with it, as the window model asks.
 		chartWindow.SetMainWindow(main)
 
+		// The beautified face of an F10 column is a document shown in a web
+		// view inside this window: the host needs the window to make it.
+		desktop.SetF10HTMLWindow(main)
+
 		// The menu bar and the tray speak the shell's language: the 前往
 		// menu holds the sidebar's own entries, the tray holds the two
 		// pages the user opens the app for, and the one window beside the

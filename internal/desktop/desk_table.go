@@ -76,6 +76,8 @@ var listColumnSpecs = map[string]listColumnSpec{
 	"rank":        {width: 56},
 	"code":        {width: 88},
 	"action":      {width: 88},
+	"op":          {width: 150},
+	"actions":     {width: 216},
 	"score":       {width: 80},
 	"signals":     {width: 180, long: true},
 	"err":         {width: 200, long: true},
@@ -96,6 +98,7 @@ var listColumnSpecs = map[string]listColumnSpec{
 	"reason":      {width: 220, long: true},
 	"exit":        {width: 220, long: true},
 	"window":      {width: 190, long: true},
+	"buy_window":  {width: 320, long: true},
 	"trades":      {width: 96},
 	"winrate":     {width: 80},
 	"return":      {width: 96},
@@ -520,7 +523,7 @@ func DeskTable(opts DeskTableOptions) {
 					ui.Table(
 						func() []deskRow { return deskTableRows(opts, sortBy.Get()) },
 						func(r deskRow) string { return r.key },
-						deskTableColumns(visible),
+						deskTableColumns(opts.PageID, visible),
 						func(r deskRow, col int) { deskCellOf(opts, r, visible[col], drill) },
 					).
 						SortBy(sortBy).
@@ -574,17 +577,35 @@ func deskTableOf(data *ui.Async[PageData], opts DeskTableOptions) {
 	})
 }
 
-// listVisibleColumns drops the column the page hides in a narrow window
+// narrowHiddenColumnKeys are the columns the page drops in a narrow
+// window. 自选股 drops the figures beside the operation column too, so the
+// edit and delete buttons on the right stay reachable without a sideways
+// scroll.
+func narrowHiddenColumnKeys(pageID string) []string {
+	if pageID == PageWatchlist {
+		return []string{"added", "amount", "cap"}
+	}
+	if key := narrowHiddenColumn(pageID); key != "" {
+		return []string{key}
+	}
+	return nil
+}
+
+// listVisibleColumns drops the columns the page hides in a narrow window
 // (desktop-shell states.md) and keeps the rest in order: the rule the
 // tables of the desktop share.
 func listVisibleColumns(pageID string, cols []PageColumn) []PageColumn {
-	hidden := narrowHiddenColumn(pageID)
-	if hidden == "" || windowWidth() >= shell.NarrowWidth {
+	hidden := narrowHiddenColumnKeys(pageID)
+	if len(hidden) == 0 || windowWidth() >= shell.NarrowWidth {
 		return cols
+	}
+	drop := make(map[string]bool, len(hidden))
+	for _, key := range hidden {
+		drop[key] = true
 	}
 	out := make([]PageColumn, 0, len(cols))
 	for _, c := range cols {
-		if c.Key != hidden {
+		if !drop[c.Key] {
 			out = append(out, c)
 		}
 	}
@@ -619,16 +640,35 @@ func deskColumnsByKey(cols []PageColumn, key string) []PageColumn {
 	return out
 }
 
+// watchlistColumnWidths are the widths the 自选股 table uses so that all
+// ten of its columns — including the operation column on the right — fit in
+// a normal window without a horizontal scroll.
+var watchlistColumnWidths = map[string]int{
+	"name":   160,
+	"group":  100,
+	"note":   160,
+	"amount": 120,
+	"cap":    120,
+	"added":  100,
+	"op":     130,
+}
+
 // deskTableColumns are the columns of the table as the table wants them:
 // the width the pages share, the numbers to the right, and the first
 // column pinned so that it stays while the others scroll.
-func deskTableColumns(cols []PageColumn) []ui.TableColumn {
+func deskTableColumns(pageID string, cols []PageColumn) []ui.TableColumn {
 	out := make([]ui.TableColumn, len(cols))
 	for i, c := range cols {
+		width := listColumnSpecOf(c.Key).width
+		if pageID == PageWatchlist {
+			if w, ok := watchlistColumnWidths[c.Key]; ok {
+				width = w
+			}
+		}
 		out[i] = ui.TableColumn{
 			Title:    c.Label,
 			ID:       c.Key,
-			Width:    float32(listColumnSpecOf(c.Key).width),
+			Width:    float32(width),
 			MinWidth: 48,
 			Sortable: true,
 			Frozen:   i == 0,
@@ -652,7 +692,7 @@ func deskColumnAlign(c PageColumn) style.Alignment {
 // click anywhere in the row opens it, as the row did before the table
 // took its place. A long text keeps its whole value on hover, as
 // states.md asks.
-func deskCell(r deskRow, col PageColumn, drill string, onActivate func(PageRow)) {
+func deskCell(r deskRow, col PageColumn, drill string, onActivate func(PageRow)) ui.Element {
 	value := r.row.Cells[col.Key]
 	cell := ui.Text(value)
 	if drill != "" && onActivate != nil {
@@ -661,10 +701,18 @@ func deskCell(r deskRow, col PageColumn, drill string, onActivate func(PageRow))
 			cell.Style(style.Cursor(style.CursorPointer))
 		}
 	}
-	if listColumnSpecOf(col.Key).long && value != "" {
-		cell.Tooltip(value)
+	if listColumnSpecOf(col.Key).long {
+		// A long value keeps to one line and is cut with an ellipsis: the
+		// rows of the table are as high as the table's, so a value that
+		// wrapped would spill out of its row and over the line below it.
+		// The whole value shows on hover, as states.md asks.
+		if value != "" {
+			cell.Tooltip(value)
+		}
+		cell.Style(style.MinWidth(0), style.SingleLine(true))
 	}
 	cell.Style(deskCellStyle(col.Key, value))
+	return cell
 }
 
 // directionColumnKeys are the columns whose value says in which direction

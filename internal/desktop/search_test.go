@@ -11,7 +11,7 @@ import (
 func watchlistPage() PageData {
 	return PageData{
 		Title:   "自选股",
-		Columns: []PageColumn{{"code", "代码"}, {"name", "名称"}},
+		Columns: []PageColumn{{"code", "代码"}, {"name", "名称"}, {"op", "操作"}},
 		Rows: []PageRow{
 			{Cells: map[string]string{"code": "600519", "name": "贵州茅台"}},
 			{Cells: map[string]string{"code": "000001", "name": "平安银行"}},

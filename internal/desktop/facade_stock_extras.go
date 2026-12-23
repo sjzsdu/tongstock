@@ -73,7 +73,87 @@ func (f *Facade) StockQuote(ctx context.Context, code string) (StockDetail, erro
 			out.DataDate = formatTime(kline.Klines[len(kline.Klines)-1].Time)
 		}
 	}
+	f.enrichStockDetail(&out)
 	return out, nil
+}
+
+// enrichStockDetail fills the name and the easy facts of a stock from the
+// local securities master. A TDX quote carries no name, so the header would
+// show the code alone; the master also holds 地域, 行业, 上市日期 and 总市值,
+// and reading it needs no network call.
+func (f *Facade) enrichStockDetail(d *StockDetail) {
+	if f.stockinfo == nil || d == nil || d.Code == "" {
+		return
+	}
+	info, err := f.stockinfo.GetByCode(d.Code)
+	if err != nil || info == nil {
+		return
+	}
+	if d.Name == "" {
+		d.Name = strings.TrimSpace(info.Name)
+	}
+	d.Board = stockBoard(info.Code, info.Exchange)
+	d.Region = provinceName(info.Province)
+	d.Industry = industryName(info.Industry)
+	d.IPODate = formatIPODate(info.IPODate)
+	d.ST = info.StFlag != 0 || strings.Contains(strings.ToUpper(d.Name), "ST")
+	d.TotalMarketCap = info.TotalMarketCap
+}
+
+// stockBoard is the exchange and the board of a code, in the words a
+// reader knows it by: 上交所 · 主板, 深交所 · 创业板 and so on.
+func stockBoard(code, exchange string) string {
+	switch {
+	case strings.HasPrefix(code, "688") || strings.HasPrefix(code, "689"):
+		return "上交所 · 科创板"
+	case strings.HasPrefix(code, "300") || strings.HasPrefix(code, "301"):
+		return "深交所 · 创业板"
+	case exchange == "bj" || strings.HasPrefix(code, "8") || strings.HasPrefix(code, "4"):
+		return "北交所"
+	case exchange == "sh" || strings.HasPrefix(code, "6"):
+		return "上交所 · 主板"
+	case exchange == "sz" || strings.HasPrefix(code, "0") || strings.HasPrefix(code, "3"):
+		return "深交所 · 主板"
+	}
+	return ""
+}
+
+// formatIPODate turns the master's YYYYMMDD listing date into a date.
+func formatIPODate(v uint32) string {
+	if v < 19000101 {
+		return ""
+	}
+	return fmt.Sprintf("%04d-%02d-%02d", v/10000, v/100%100, v%100)
+}
+
+// provinceName names the 地域 code the finance record carries.
+func provinceName(code uint16) string { return provinceNames[code] }
+
+// industryName names the 行业 code the finance record carries.
+func industryName(code uint16) string { return industryNames[code] }
+
+// provinceNames maps the 地域 code of the TDX finance record to its name.
+var provinceNames = map[uint16]string{
+	1: "黑龙江", 2: "新疆", 3: "吉林", 4: "甘肃", 5: "辽宁", 6: "青海",
+	7: "北京", 8: "陕西", 9: "天津", 10: "广西", 11: "河北", 12: "广东",
+	13: "河南", 14: "宁夏", 15: "山东", 16: "上海", 17: "山西", 18: "深圳",
+	19: "湖北", 20: "福建", 21: "湖南", 22: "江西", 23: "四川", 24: "安徽",
+	25: "重庆", 26: "江苏", 27: "云南", 28: "浙江", 29: "贵州", 30: "海南",
+	31: "西藏", 32: "内蒙古",
+}
+
+// industryNames maps the 行业 code of the TDX finance record to its broad
+// 通达信研究行业 name. A code outside this table stays out of the header.
+var industryNames = map[uint16]string{
+	1: "金融", 3: "钢铁", 4: "轻工制造", 5: "石油石化", 6: "交通运输", 7: "汽车",
+	8: "交通运输", 9: "医药医疗", 10: "社会服务", 11: "房地产", 12: "商业贸易",
+	13: "商贸", 14: "食品饮料", 15: "纺织服饰", 16: "公用事业", 17: "农林牧渔",
+	18: "传媒", 19: "化工", 20: "煤炭", 21: "建筑", 22: "建材", 23: "家电",
+	24: "通信", 25: "综合", 26: "机械设备", 27: "化工", 28: "化工", 29: "电力设备",
+	30: "汽车", 31: "房地产", 32: "汽车", 33: "国防军工", 34: "医药医疗", 35: "电子",
+	36: "有色金属", 37: "食品饮料", 38: "轻工制造", 39: "公用事业", 40: "轻工制造",
+	41: "纺织服饰", 42: "公用事业", 43: "电力设备", 45: "机械设备", 46: "轻工制造",
+	47: "化工", 48: "建材", 49: "国防军工", 50: "社会服务", 51: "电子", 52: "机械设备",
 }
 
 // Finance reads the finance snapshot of one stock. The unified stockdata

@@ -9,8 +9,12 @@ import (
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 )
 
-// financeStat is one figure of the finance grids.
-type financeStat struct{ label, value string }
+// financeStat is one figure of the finance grids. warn marks a risk
+// figure, which is shown in amber; everything else stays neutral.
+type financeStat struct {
+	label, value string
+	warn         bool
+}
 
 // financeGroup is one card of the 财务 tab: a title, its figures and an
 // optional line under them.
@@ -22,6 +26,17 @@ type financeGroup struct {
 // financeHeroItem is one large figure of a strip.
 type financeHeroItem struct {
 	label, value, note string
+	warn               bool
+}
+
+// financeTone is the color of a finance figure: amber for a risk figure,
+// neutral text for all the others. Red and green keep the direction of the
+// price (ADR-0001).
+func financeTone(warn bool) style.Color {
+	if warn {
+		return shell.StatusAttention
+	}
+	return shell.Text
 }
 
 func financeSourceLine(v FinanceView) string {
@@ -69,7 +84,9 @@ func stockFinanceSummary(data *stockTabData) {
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
 					ui.For(func() []financeStat { return keyFinanceStats(data.finance.Get()) },
 						func(stat financeStat) string { return stat.label },
-						func(stat financeStat) { miniStat(stat.label, stat.value) })
+						func(stat financeStat) {
+							miniStatColored(stat.label, func() string { return stat.value }, financeTone(stat.warn))
+						})
 				})
 			})
 		})
@@ -120,9 +137,9 @@ func financeHighlights(v FinanceView) []financeHeroItem {
 	}
 	d := financeDerivedOf(v)
 	return []financeHeroItem{
-		{label: "净资产", value: formatYi(v.JingZiChan), note: "每股 " + formatYuan(v.MeiGuJingZiChan)},
+		{label: "净资产", value: formatYi(v.JingZiChan), note: "每股 " + formatYuan(v.MeiGuJingZiChan), warn: v.JingZiChan < 0},
 		{label: "净利润", value: formatYi(v.JingLiRun), note: "每股收益 " + d.eps()},
-		{label: "资产负债率", value: d.ratio(d.debtRatio), note: "总资产 " + formatYi(v.ZongZiChan)},
+		{label: "资产负债率", value: d.ratio(d.debtRatio), note: "总资产 " + formatYi(v.ZongZiChan), warn: v.ZongZiChan > 0 && d.debtRatio > 100},
 		{label: "净利率", value: d.ratio(d.netMargin), note: "主营收入 " + formatYi(v.ZhuYingShouRu)},
 	}
 }
@@ -175,24 +192,26 @@ func financeGroups(v FinanceView) []financeGroup {
 		return nil
 	}
 	d := financeDerivedOf(v)
+	negEquity := v.JingZiChan < 0
+	highDebt := v.ZongZiChan > 0 && d.debtRatio > 100
 	return []financeGroup{
 		{title: "股本结构", rows: []financeStat{
-			{"总股本", fmt.Sprintf("%.2f 万股", v.ZongGuBen)},
-			{"流通股本", fmt.Sprintf("%.2f 万股", v.LiuTongGuBen)},
-			{"流通比例", d.ratio(d.floatRatio)},
-			{"股东人数", fmt.Sprintf("%.0f 人", v.GuDongRenShu)},
+			{label: "总股本", value: fmt.Sprintf("%.2f 万股", v.ZongGuBen)},
+			{label: "流通股本", value: fmt.Sprintf("%.2f 万股", v.LiuTongGuBen)},
+			{label: "流通比例", value: d.ratio(d.floatRatio)},
+			{label: "股东人数", value: fmt.Sprintf("%.0f 人", v.GuDongRenShu)},
 		}},
 		{title: "资产负债", rows: []financeStat{
-			{"总资产", formatYi(v.ZongZiChan)},
-			{"净资产", formatYi(v.JingZiChan)},
-			{"资产负债率", d.ratio(d.debtRatio)},
-			{"每股净资产", formatYuan(v.MeiGuJingZiChan)},
+			{label: "总资产", value: formatYi(v.ZongZiChan)},
+			{label: "净资产", value: formatYi(v.JingZiChan), warn: negEquity},
+			{label: "资产负债率", value: d.ratio(d.debtRatio), warn: highDebt},
+			{label: "每股净资产", value: formatYuan(v.MeiGuJingZiChan)},
 		}},
 		{title: "经营盈利", rows: []financeStat{
-			{"主营收入", formatYi(v.ZhuYingShouRu)},
-			{"净利润", formatYi(v.JingLiRun)},
-			{"净利率", d.ratio(d.netMargin)},
-			{"每股收益", d.eps()},
+			{label: "主营收入", value: formatYi(v.ZhuYingShouRu)},
+			{label: "净利润", value: formatYi(v.JingLiRun)},
+			{label: "净利率", value: d.ratio(d.netMargin)},
+			{label: "每股收益", value: d.eps()},
 		}},
 	}
 }
@@ -218,7 +237,7 @@ func financeHero(items []financeHeroItem) {
 				))
 				ui.Text(item.value).Style(style.Of(
 					style.FontSize(shell.FontSection), style.FontWeight(style.Bold),
-					style.TextColor(shell.Text), style.Font(monoFont),
+					style.TextColor(financeTone(item.warn)), style.Font(monoFont),
 				))
 				if item.note != "" {
 					ui.Text(item.note).Style(shellMutedText)
@@ -244,7 +263,7 @@ func financeCard(group financeGroup) {
 			)).Children(func() {
 				ui.Text(row.label).Style(shellMutedText)
 				ui.Spacer()
-				ui.Text(row.value).Style(shellMonoText)
+				ui.Text(row.value).Style(style.Of(shellMonoText, style.TextColor(financeTone(row.warn))))
 			})
 		}
 		if group.note != "" {
@@ -278,9 +297,9 @@ func keyFinanceStats(v FinanceView) []financeStat {
 		return nil
 	}
 	return []financeStat{
-		{"净资产", formatYi(v.JingZiChan)},
-		{"净利润", formatYi(v.JingLiRun)},
-		{"每股净资产", formatYuan(v.MeiGuJingZiChan)},
-		{"总股本", fmt.Sprintf("%.2f 万股", v.ZongGuBen)},
+		{label: "净资产", value: formatYi(v.JingZiChan), warn: v.JingZiChan < 0},
+		{label: "净利润", value: formatYi(v.JingLiRun)},
+		{label: "每股净资产", value: formatYuan(v.MeiGuJingZiChan)},
+		{label: "总股本", value: fmt.Sprintf("%.2f 万股", v.ZongGuBen)},
 	}
 }

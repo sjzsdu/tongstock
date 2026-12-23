@@ -81,21 +81,21 @@ func methodFiltered(items []MethodSummary, status string) []MethodSummary {
 }
 
 // methodActiveSection 是参与今日选股的方法：每个方法一张卡片。
-func methodActiveSection(view MethodLibraryView, navigate func(string), status string) {
+func methodActiveSection(view MethodLibraryView, navigate func(string), status string, actions methodRowActions) {
 	items := methodFiltered(view.Active, status)
 	if len(items) == 0 {
 		EmptyState("还没有在用的方法", view.EmptyReason, nil)
 		return
 	}
-	SectionCard("我的方法（参与今日选股）", "点卡片上的「查看详情」打开这个方法自己的页面。", func() {
+	SectionCard("我的方法（参与今日选股）", "点卡片上的「查看详情」打开这个方法自己的页面；「编辑」改规则后会存为新版本并重新验证。", func() {
 		for _, item := range items {
-			methodCard(item, navigate)
+			methodCard(item, navigate, actions)
 		}
 	})
 }
 
 // methodCard 是一个方法：名字、状态、它做什么、它的证据和它今天选出了什么。
-func methodCard(item MethodSummary, navigate func(string)) {
+func methodCard(item MethodSummary, navigate func(string), actions methodRowActions) {
 	ui.Column().Style(style.Of(shellCardStyle, style.Gap(8))).Children(func() {
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
 			ui.Text(item.Name).Style(style.Of(style.FontSize(shell.FontSizeSection), style.FontWeight(style.Bold), style.TextColor(shell.Text)))
@@ -123,6 +123,9 @@ func methodCard(item MethodSummary, navigate func(string)) {
 		}
 		ui.Text(methodEvidenceLine(item.Evidence)).Style(shellMutedText)
 		ui.Text(methodHitsLine(item)).Style(shellMutedText)
+		if actions.hasAny() {
+			methodActionButtons(item, actions)
+		}
 	})
 }
 
@@ -134,22 +137,75 @@ func methodHitsLine(item MethodSummary) string {
 	return "今天未命中"
 }
 
+// methodRowActions 是方法上可以直接做的三件事：用当前数据重新验证、改
+// 规则并重验、删除。页面上每个方法（卡片或表格行）都带上它，用户不用先
+// 进详情页才能动一个方法。
+type methodRowActions struct {
+	Revalidate func(MethodSummary)
+	Edit       func(MethodSummary)
+	Delete     func(MethodSummary)
+	// Busy 表示有一个操作正在跑：跑的时候按钮都按下去。
+	Busy func() bool
+}
+
+// hasAny 说明这里有没有可做的操作；一个都没有时页面上不画空的操作栏。
+func (a methodRowActions) hasAny() bool {
+	return a.Revalidate != nil || a.Edit != nil || a.Delete != nil
+}
+
+// idle 是按钮能不能按：没有操作在跑。
+func (a methodRowActions) idle() bool {
+	return a.Busy == nil || !a.Busy()
+}
+
+// canEdit 说明这个方法能不能进编辑表单：规则得是已经编译出来的可执行
+// 规则，否则表单没有东西可反解。
+func (a methodRowActions) canEdit(item MethodSummary) bool {
+	return a.Edit != nil && item.Rules != nil && item.Rules.EntryRule != nil
+}
+
+// methodActionButtons 是一行操作按钮。按钮的无障碍标签带上方法名，屏幕上
+// 只看得到「重新验证」「编辑」「删除」，读屏和测试却知道它动的是哪个方法。
+func methodActionButtons(item MethodSummary, actions methodRowActions) {
+	ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space4), style.Align(style.Center))).Children(func() {
+		if actions.Revalidate != nil {
+			ui.Button("重新验证").
+				Label("重新验证 " + item.Name).
+				Disabled(func() bool { return !actions.idle() }).
+				OnClick(func() { actions.Revalidate(item) })
+		}
+		if actions.Edit != nil {
+			ui.Button("编辑").
+				Label("编辑 " + item.Name).
+				Disabled(func() bool { return !actions.idle() || !actions.canEdit(item) }).
+				OnClick(func() { actions.Edit(item) })
+		}
+		if actions.Delete != nil {
+			ui.Button("删除").
+				Label("删除 " + item.Name).
+				Disabled(func() bool { return !actions.idle() }).
+				OnClick(func() { actions.Delete(item) })
+		}
+	})
+}
+
 // methodExperimentsSection 是没有通过验证的方法：折叠着的表格，表格下面是
 // 选中这些行之后的操作栏。
-func methodExperimentsSection(view MethodLibraryView, open *ui.Signal[bool], chosen *ui.Set[string], navigate func(string), status string, toolbar func()) {
+func methodExperimentsSection(view MethodLibraryView, open *ui.Signal[bool], chosen *ui.Set[string], navigate func(string), status string, toolbar func(), actions methodRowActions) {
 	items := methodFiltered(view.Experiments, status)
 	if len(items) == 0 {
 		return
 	}
 	title := fmt.Sprintf("实验与未通过验证（%d）", len(view.Experiments))
 	hint := methodExperimentsHint(view)
+	byID := methodSummariesByID(items)
 	collapsibleCard(title, hint, open, func() {
 		DeskTable(DeskTableOptions{
 			PageID:  PageMethods,
 			Columns: methodExperimentColumns,
 			Rows:    func() []PageRow { return methodExperimentRows(items) },
 			Cell: func(row PageRow, col PageColumn) {
-				methodExperimentCell(row, col, navigate)
+				methodExperimentCell(row, col, navigate, actions, byID[row.Cells["id"]])
 			},
 			Chosen: chosen,
 			RowKey: func(r PageRow) string { return r.Cells["id"] },
@@ -165,6 +221,16 @@ func methodExperimentsSection(view MethodLibraryView, open *ui.Signal[bool], cho
 			toolbar()
 		}
 	})
+}
+
+// methodSummariesByID 把一组方法按 ID 索引：表格的一行只带单元格文字，
+// 操作列要找回它背后的方法。
+func methodSummariesByID(items []MethodSummary) map[string]MethodSummary {
+	out := make(map[string]MethodSummary, len(items))
+	for _, item := range items {
+		out[item.ID] = item
+	}
+	return out
 }
 
 // methodExperimentsHint 是折叠区的说明：这些方法为什么没通过。
@@ -183,10 +249,11 @@ func methodExperimentsHint(view MethodLibraryView) string {
 		return "这些方法没有通过验证门槛，不参与今天的选股。"
 	}
 	sortStrings(parts)
-	return "未通过原因：" + strings.Join(parts, "；") + "。点一行打开它自己的页面，看差在哪条门槛。「夏普」是风险调整后的收益：收益 ÷ 波动率，越高越稳；样本外夏普按组合账户口径计算，≥ 0.50 才过门槛。"
+	return "未通过原因：" + strings.Join(parts, "；") + "。点一行打开它自己的页面，看差在哪条门槛；「操作」列可以直接重新验证、编辑或删除。「夏普」是风险调整后的收益：收益 ÷ 波动率，越高越稳；样本外夏普按组合账户口径计算，≥ 0.50 才过门槛。"
 }
 
-// methodExperimentColumns 是实验表格的列：名字、状态、原因和几个关键数字。
+// methodExperimentColumns 是实验表格的列：名字、状态、原因和几个关键数字，
+// 最后一列是这一行能做的操作。
 var methodExperimentColumns = []PageColumn{
 	{"name", "名称"},
 	{"status", "状态"},
@@ -194,6 +261,7 @@ var methodExperimentColumns = []PageColumn{
 	{"trades", "样本外交易"},
 	{"sharpe", "夏普"},
 	{"updated", "更新时间"},
+	{"actions", "操作"},
 }
 
 // methodExperimentRows 把实验变成表格的行。
@@ -223,8 +291,8 @@ func methodExperimentRows(items []MethodSummary) []PageRow {
 }
 
 // methodExperimentCell 是实验表格里一格的内容：状态写成中文并带语气，
-// 名字那一格打开这个方法自己的页面。
-func methodExperimentCell(row PageRow, col PageColumn, navigate func(string)) {
+// 名字那一格打开这个方法自己的页面，操作列放重新验证/编辑/删除。
+func methodExperimentCell(row PageRow, col PageColumn, navigate func(string), actions methodRowActions, item MethodSummary) {
 	switch col.Key {
 	case "status":
 		label, tone := deskMethodStatus(row.Cells["status"])
@@ -235,6 +303,12 @@ func methodExperimentCell(row PageRow, col PageColumn, navigate func(string)) {
 		if navigate != nil {
 			cell.OnClick(func() { navigate(shell.MethodPath(row.Cells["id"])) })
 		}
+		return
+	case "actions":
+		if item.ID == "" {
+			return
+		}
+		methodActionButtons(item, actions)
 		return
 	}
 	deskCell(deskRow{row: row}, col, "", nil)

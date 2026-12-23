@@ -114,6 +114,22 @@ type f10BeautySnapshot struct {
 	Version int
 }
 
+// peek is the state of the column without following it: the page reads it
+// where it does not wait for a change — in a body that is made again when
+// something else changes.
+func (s *f10BeautyState) peek() f10BeautySnapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return f10BeautySnapshot{
+		Status:     s.status,
+		View:       s.view,
+		Err:        s.err,
+		SourceHash: s.sourceHash,
+		Model:      s.model,
+		Version:    s.version,
+	}
+}
+
 // snapshot reads the state of the column and wakes the page when it changes.
 func (s *f10BeautyState) snapshot() f10BeautySnapshot {
 	s.rev.Get()
@@ -158,6 +174,31 @@ func f10BeautifyLive(data *stockTabData) f10BeautySnapshot {
 		return f10BeautySnapshot{}
 	}
 	return data.sources.companyBeauty.of(block).snapshot()
+}
+
+// f10BeautifyLivePeek is the state of the column that is showing, read
+// without following it.
+func f10BeautifyLivePeek(data *stockTabData) f10BeautySnapshot {
+	block := strings.TrimSpace(data.company.Peek().Block)
+	if block == "" {
+		return f10BeautySnapshot{}
+	}
+	return data.sources.companyBeauty.of(block).peek()
+}
+
+// f10BeautifyPlanPeek is the plan the page shows, read without following
+// it: the page follows the plan where it watches for it, and reads the
+// plan itself where it draws it.
+func f10BeautifyPlanPeek(data *stockTabData) (F10BeautifyView, string, bool) {
+	live := f10BeautifyLivePeek(data)
+	if live.Status == f10BeautyDone {
+		return live.View, live.SourceHash, true
+	}
+	saved := data.company.Peek().Saved
+	if saved.Saved {
+		return saved.Result.View, saved.Result.SourceHash, true
+	}
+	return F10BeautifyView{}, "", false
 }
 
 // f10BeautifyStored is the plan which was kept for the column that is
@@ -313,8 +354,8 @@ func f10BeautifyRun(data *stockTabData) {
 	}()
 }
 
-// f10BeautifyPanel is the beautified face of the column: this round's plan,
-// the plan which was kept, or the reason there is none.
+// f10BeautifyPanel is the beautified face of the column: the document of
+// the column, with the plan of the model in it when there is one.
 //
 // Each state has its own condition, so that the page follows the state as
 // it changes: a condition that stays true would keep the old text.
@@ -338,20 +379,9 @@ func f10BeautifyPanel(data *stockTabData) {
 			ui.Button("重新美化这一栏").OnClick(func() { f10BeautifyRun(data) })
 		})
 	})
-	ui.DynamicOn(func() string { return f10BeautifyVersion(data) }, func(version string) {
-		if version == "" {
-			return
-		}
-		view, _, _ := f10BeautifyPlan(data)
-		f10BeautifyCard(view)
-	})
-	ui.Show(func() bool { return f10BeautifyStatus(data) == f10BeautyIdle && !f10BeautifyHasPlan(data) }, func() {
-		ui.Column().Style(shellCardStyle).Children(func() {
-			ui.Text("这个栏目还没有美化过").Style(shellSectionTitle)
-			ui.Text("让 AI 挑出值得看的行、给它起个名字、画一张图；数值仍然取自原文，核实不过的部分会被丢掉并说明。").Style(shellBodyText)
-			ui.Button("让 AI 美化这一栏").OnClick(func() { f10BeautifyRun(data) })
-		})
-	})
+	// 这一栏本身：原文的表格被重新排过，数字卡片、趋势线与占比都来自
+	// 原文的单元格。AI 的方案在它上面，不在它里面。
+	f10HTMLView(data)
 }
 
 // f10BeautifyCard is the plan of the column: what the model chose, with

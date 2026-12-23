@@ -657,7 +657,7 @@ func watchlistPageWithNotes() PageData {
 	return PageData{
 		Title: "自选股",
 		Columns: []PageColumn{
-			{"code", "代码"}, {"name", "名称"}, {"group", "分组"}, {"note", "备注"},
+			{"code", "代码"}, {"name", "名称"}, {"group", "分组"}, {"note", "备注"}, {"op", "操作"},
 		},
 		Rows: []PageRow{
 			{Cells: map[string]string{"code": "600519", "name": "贵州茅台", "group": "核心", "note": "旧备注"}},
@@ -679,7 +679,7 @@ func TestTheWatchlistPageEditsTheNoteOfTheRowItShows(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if err := tt.Click("编辑选中行"); err != nil {
+	if err := tt.Click("编辑 600519"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)

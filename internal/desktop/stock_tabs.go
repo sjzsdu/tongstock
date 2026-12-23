@@ -89,6 +89,10 @@ type stockTabSources struct {
 	// companyView keeps which face every F10 column is showing: the column
 	// itself or its beautified face, each column a face of its own.
 	companyView companyViewModes
+	// companyFullscreen shows the F10 column alone, filling the page.
+	companyFullscreen *ui.Signal[bool]
+	// tabsOpen is whether the content under the tab strip shows.
+	tabsOpen *ui.Signal[bool]
 }
 
 func newStockTabSources(code string) *stockTabSources {
@@ -102,6 +106,7 @@ func newStockTabSources(code string) *stockTabSources {
 		block: ui.NewSignal(""), newsFilter: ui.NewSignal(0),
 		selectedNews: ui.NewSignal(0),
 		indicatorSub: ui.NewSignal(indicatorSubMACD), indicatorView: ui.NewSignal(indicatorViewChart),
+		companyFullscreen: ui.NewSignal(false), tabsOpen: ui.NewSignal(true),
 	}
 }
 
@@ -259,6 +264,19 @@ func newStockTabData(extra StockExtraService, beautifier F10BeautifyService, sou
 // of the detail page over the page-scoped data. The gate is armed when a
 // tab first becomes current.
 func stockDetailTabs(data *stockTabData, actions stockHeaderActions) {
+	// A fullscreen F10 column takes the whole page: the quote and the
+	// tabs go away until the reader leaves it.
+	ui.Show(func() bool { return data.sources.companyFullscreen.Get() }, func() {
+		stockCompanyFullscreen(data)
+	})
+	ui.Show(func() bool { return !data.sources.companyFullscreen.Get() }, func() {
+		stockDetailBody(data, actions)
+	})
+}
+
+// stockDetailBody is the detail page without the fullscreen F10 column:
+// the basic information, the tab strip and the panel of the tab.
+func stockDetailBody(data *stockTabData, actions stockHeaderActions) {
 	// The basic information stands above the tabs: it is what the reader
 	// keeps in view while the tab below changes.
 	stockBasicInfo(data, actions)
@@ -273,7 +291,23 @@ func stockDetailTabs(data *stockTabData, actions stockHeaderActions) {
 		style.Width(style.Fill), style.Align(style.Center), style.Gap(8),
 	)).Children(func() {
 		ui.Tabs(data.sources.tab, stockTabLabels...)
+		ui.Spacer()
+		ui.Button(func() string {
+			if data.sources.tabsOpen.Get() {
+				return "收起内容"
+			}
+			return "展开内容"
+		}).Tooltip("折叠 / 展开标签页内容").OnClick(func() {
+			data.sources.tabsOpen.Set(!data.sources.tabsOpen.Peek())
+		})
 	})
+	ui.Show(func() bool { return data.sources.tabsOpen.Get() }, func() {
+		stockTabPanels(data, actions)
+	})
+}
+
+// stockTabPanels is the panel of the tab that is showing.
+func stockTabPanels(data *stockTabData, actions stockHeaderActions) {
 	ui.TabPanels(data.sources.tab,
 		func() { stockOverviewPanel(data) },
 		func() { stockFinancePanel(data) },
@@ -306,6 +340,11 @@ func miniStat(label, value string) {
 
 // miniStatDyn follows an Async after its value lands.
 func miniStatDyn(label string, value func() string) {
+	miniStatColored(label, value, shell.Text)
+}
+
+// miniStatColored is miniStat with a value color, for a risk figure.
+func miniStatColored(label string, value func() string, color style.Color) {
 	ui.Column().Style(style.Of(
 		style.Grow(1),
 		style.MinWidth(120),
@@ -320,7 +359,7 @@ func miniStatDyn(label string, value func() string) {
 			style.FontSize(shell.FontLabel),
 			style.TextColor(shell.TextMuted),
 		))
-		ui.Text(value).Style(shellMonoText)
+		ui.Text(value).Style(style.Of(shellMonoText, style.TextColor(color)))
 	})
 }
 
@@ -518,31 +557,33 @@ func stockNewsPanel(data *stockTabData) {
 			ErrorState(err, reset)
 		}, func() {
 			ui.Loading(func() { LoadingRows(3) }, func() {
-				ui.Row().Style(style.Of(style.Width(style.Fill), style.Align(style.Center), style.Gap(10))).Children(func() {
-					ui.Text(func() string {
-						v := data.news.Get()
-						line := fmt.Sprintf("共 %d 条 · 状态 %s", len(rowsOf()), orDash(deskNewsStatusLabel(v.Status)))
-						if v.Message != "" {
-							line += " · " + v.Message
-						}
-						if v.WeakCount > 0 {
-							line += fmt.Sprintf(" · 另有 %d 条名称提及未纳入", v.WeakCount)
-						}
-						return line
-					}).Style(shellMutedText)
-					ui.Spacer()
-					ui.Segmented(data.sources.newsFilter, "全部", "仅强关联")
-				})
-				ui.Show(func() bool { return newsUsesVerticalLayout(windowWidth()) }, func() {
-					ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(10))).Children(func() {
-						newsListCard(data, rowsOf)
-						newsDetailCard(data, rowsOf)
+				ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Gap(10))).Children(func() {
+					ui.Row().Style(style.Of(style.Width(style.Fill), style.Align(style.Center), style.Gap(10))).Children(func() {
+						ui.Text(func() string {
+							v := data.news.Get()
+							line := fmt.Sprintf("共 %d 条 · 状态 %s", len(rowsOf()), orDash(deskNewsStatusLabel(v.Status)))
+							if v.Message != "" {
+								line += " · " + v.Message
+							}
+							if v.WeakCount > 0 {
+								line += fmt.Sprintf(" · 另有 %d 条名称提及未纳入", v.WeakCount)
+							}
+							return line
+						}).Style(shellMutedText)
+						ui.Spacer()
+						ui.Segmented(data.sources.newsFilter, "全部", "仅强关联")
 					})
-				})
-				ui.Show(func() bool { return !newsUsesVerticalLayout(windowWidth()) }, func() {
-					ui.Row().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(10))).Children(func() {
-						newsListCard(data, rowsOf)
-						newsDetailCard(data, rowsOf)
+					ui.Show(func() bool { return newsUsesVerticalLayout(windowWidth()) }, func() {
+						ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Gap(10))).Children(func() {
+							newsListCard(data, rowsOf)
+							newsDetailCard(data, rowsOf)
+						})
+					})
+					ui.Show(func() bool { return !newsUsesVerticalLayout(windowWidth()) }, func() {
+						ui.Row().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Gap(10))).Children(func() {
+							newsListCard(data, rowsOf)
+							newsDetailCard(data, rowsOf)
+						})
 					})
 				})
 			})
@@ -577,9 +618,10 @@ func filteredNews(rows []NewsRow, strongOnly bool) []NewsRow {
 }
 
 func newsListCard(data *stockTabData, rows func() []NewsRow) {
-	ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0), shellCardStyle)).Children(func() {
+	ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0),
+		style.AlignSelf(style.Stretch), shellCardStyle)).Children(func() {
 		ui.Text("资讯列表").Style(shellSectionTitle)
-		ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1))).Children(func() {
+		ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
 			ui.For(rows, func(row NewsRow) string { return row.Time + "/" + row.Title }, func(row NewsRow) {
 				idx := indexOfNews(rows(), row)
 				ui.Column().Style(style.Of(
@@ -614,7 +656,8 @@ func newsSelected(rows []NewsRow, idx int) int {
 }
 
 func newsDetailCard(data *stockTabData, rows func() []NewsRow) {
-	ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0), shellCardStyle)).Children(func() {
+	ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0),
+		style.AlignSelf(style.Stretch), shellCardStyle)).Children(func() {
 		ui.Text(func() string {
 			selected := newsSelected(rows(), data.sources.selectedNews.Get())
 			if selected < 0 {
@@ -630,7 +673,7 @@ func newsDetailCard(data *stockTabData, rows func() []NewsRow) {
 			row := rows()[selected]
 			return fmt.Sprintf("来源 %s · 时间 %s · 关联 %s", orDash(row.Source), orDash(row.Time), orDash(row.Match))
 		}).Style(shellMutedText)
-		ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1))).Children(func() {
+		ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
 			ui.Text(func() string {
 				selected := newsSelected(rows(), data.sources.selectedNews.Get())
 				if selected < 0 {

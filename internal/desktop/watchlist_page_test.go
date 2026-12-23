@@ -179,7 +179,7 @@ func watchlistRowsForFilter() PageData {
 	return PageData{
 		Title: "自选股",
 		Columns: []PageColumn{
-			{"code", "代码"}, {"name", "名称"}, {"group", "分组"}, {"note", "备注"}, {"price", "现价"},
+			{"code", "代码"}, {"name", "名称"}, {"group", "分组"}, {"note", "备注"}, {"price", "现价"}, {"op", "操作"},
 		},
 		Rows: []PageRow{
 			{Cells: map[string]string{"code": "600519", "name": "贵州茅台", "group": "核心", "note": "", "price": "1688.50"}},
@@ -230,7 +230,11 @@ func TestFilteredWatchlistRowsAreStillRemoved(t *testing.T) {
 		t.Fatalf("the page does not count the selection without a filter; texts %q", tt.Texts())
 	}
 
-	// The group chip hides the chosen rows; the selection stays intact.
+	// The group filter hides the chosen rows; the selection stays intact.
+	if err := tt.Click("分组筛选"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if err := tt.Click("成长"); err != nil {
 		t.Fatal(err)
 	}
@@ -357,12 +361,12 @@ func TestWatchlistEditSnapshotsItsInputs(t *testing.T) {
 	if tt.HasText(watchlistEditHint) {
 		t.Fatalf("the edit dialog opens with the row, before the user asks; texts %q", tt.Texts())
 	}
-	if err := tt.Click("编辑选中行"); err != nil {
+	if err := tt.Click("编辑 600519"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
 	if !tt.HasText(watchlistEditHint) {
-		t.Fatalf("the edit dialog does not open for the chosen row; texts %q", tt.Texts())
+		t.Fatalf("the edit dialog does not open for the row; texts %q", tt.Texts())
 	}
 	if err := tt.Focus("编辑备注"); err != nil {
 		t.Fatal(err)
@@ -412,31 +416,18 @@ func TestWatchlistEditSnapshotsItsInputs(t *testing.T) {
 	}
 }
 
-// TestWatchlistEditAreaNeedsExactlyOneRow checks that the edit dialog is
-// offered for exactly one chosen row and for no other count, and that it
-// leaves nothing behind when the user closes it.
-func TestWatchlistEditAreaNeedsExactlyOneRow(t *testing.T) {
+// TestWatchlistRowEditNeedsNoSelection checks that the edit of a row is
+// opened from its own button regardless of the selection, and that a
+// cancelled edit leaves nothing behind.
+func TestWatchlistRowEditNeedsNoSelection(t *testing.T) {
 	svc := newAsyncWatchlist(watchlistRowsForFilter())
 	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
 	settle(tt)
 
-	// editable is whether the toolbar offers the edit of a row: the
-	// button is live for exactly one chosen row and dead for the rest.
-	editable := func() bool {
-		info, ok := tt.AccessNamed("编辑选中行")
-		return ok && !info.Disabled
+	if _, ok := tt.AccessNamed("编辑选中行"); ok {
+		t.Fatal("the toolbar still offers a second edit besides the row's button")
 	}
-	if editable() {
-		t.Fatal("the page offers to edit with no row chosen")
-	}
-	if err := tt.Click("600519"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
-	if !editable() {
-		t.Fatal("the page does not offer to edit one chosen row")
-	}
-	if err := tt.Click("编辑选中行"); err != nil {
+	if err := tt.Click("编辑 600519"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -450,25 +441,36 @@ func TestWatchlistEditAreaNeedsExactlyOneRow(t *testing.T) {
 	if tt.HasText(watchlistEditHint) {
 		t.Fatalf("cancel left the edit dialog open; texts %q", tt.Texts())
 	}
+	if !tt.HasText("未选中行") {
+		t.Fatalf("editing a row chose it; texts %q", tt.Texts())
+	}
 
+	if err := tt.Click("600519"); err != nil {
+		t.Fatal(err)
+	}
 	tt.HoldModifiers(ui.Cmd)
 	if err := tt.Click("000001"); err != nil {
 		t.Fatal(err)
 	}
 	tt.HoldModifiers(0)
 	settle(tt)
-	if editable() {
-		t.Fatal("the page offers to edit two chosen rows")
+	if err := tt.Click("编辑 300750"); err != nil {
+		t.Fatal(err)
 	}
+	settle(tt)
+	if !tt.HasText(watchlistEditHint) {
+		t.Fatalf("the row edit is blocked when two other rows are chosen; texts %q", tt.Texts())
+	}
+	if err := tt.Click("取消"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if err := tt.Click("清除选择"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
 	if !tt.HasText("未选中行") {
 		t.Fatalf("the clear button did not clear the selection; texts %q", tt.Texts())
-	}
-	if editable() {
-		t.Fatal("the page offers to edit after the selection was cleared")
 	}
 }
 
@@ -484,7 +486,7 @@ func TestWatchlistPageScrollsAndOpensItsEditorAtNarrowHeight(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if err := tt.Click("编辑选中行"); err != nil {
+	if err := tt.Click("编辑 600500"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -531,7 +533,7 @@ func watchlistRowsToScroll() PageData {
 	return PageData{
 		Title: "自选股",
 		Columns: []PageColumn{
-			{"code", "代码"}, {"name", "名称"}, {"group", "分组"}, {"note", "备注"}, {"price", "现价"},
+			{"code", "代码"}, {"name", "名称"}, {"group", "分组"}, {"note", "备注"}, {"price", "现价"}, {"op", "操作"},
 		},
 		Rows: rows,
 	}
@@ -639,21 +641,29 @@ func TestTheWatchlistAddTakesACodeAndAChosenGroup(t *testing.T) {
 	}
 }
 
-// TestTheGroupListFiltersTheTable checks that the list of groups is the
-// filter of the table: a group hides the rows that are not in it, and 全部
-// takes the filter off again.
+// TestTheGroupListFiltersTheTable checks that the group filter of the page
+// is what the rows are filtered by: a group hides the rows that are not in
+// it, and 全部 takes the filter off again.
 func TestTheGroupListFiltersTheTable(t *testing.T) {
 	svc := newAsyncWatchlist(watchlistRowsForFilter())
 	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
 	settle(tt)
 
+	if err := tt.Click("分组筛选"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if err := tt.Click("成长"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
 	if tt.HasText("贵州茅台") || !tt.HasText("宁德时代") {
-		t.Fatalf("the list does not filter the table; texts %q", tt.Texts())
+		t.Fatalf("the filter does not hide the other groups; texts %q", tt.Texts())
 	}
+	if err := tt.Click("分组筛选"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if err := tt.Click("全部"); err != nil {
 		t.Fatal(err)
 	}
@@ -663,20 +673,147 @@ func TestTheGroupListFiltersTheTable(t *testing.T) {
 	}
 }
 
-// TestTheWatchlistGroupsAreAnEditableList checks the list of groups the
-// page keeps apart from the stocks: a group is created on it, renamed in
-// place, and deleted after a confirmation that counts the stocks going
-// with it. The fallback group is on the list and is not edited away.
+// TestWatchlistRowActionsEditAndDelete checks the operation column: each
+// row carries its own edit and delete buttons, so neither needs a selection
+// first, and the delete asks before it removes the stock.
+func TestWatchlistRowActionsEditAndDelete(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsForFilter())
+	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("编辑 000001"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText(watchlistEditHint) || !tt.HasText("未选中行") {
+		t.Fatalf("the row edit opened without a selection, or the dialog is missing; texts %q", tt.Texts())
+	}
+	if err := tt.Focus("编辑备注"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("新备注")
+	if err := tt.Click("保存"); err != nil {
+		t.Fatal(err)
+	}
+	waitForWrite(t, svc, tt)
+	waitForWrite(t, svc, tt) // the note and the group are two writes
+	svc.mu.Lock()
+	note, group := svc.notes["000001"], svc.groups["000001"]
+	svc.mu.Unlock()
+	if note != "新备注" || group != "核心" {
+		t.Fatalf("the row edit saved %q / %q, want 新备注 / 核心", note, group)
+	}
+
+	if err := tt.Click("删除 300750"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("将 300750 从自选股中移除") {
+		t.Fatalf("the row delete did not name the stock; texts %q", tt.Texts())
+	}
+	if err := tt.Click("确认移除"); err != nil {
+		t.Fatal(err)
+	}
+	waitForWrite(t, svc, tt)
+	if codes := svc.removedCodes(); len(codes) != 1 || codes[0] != "300750" {
+		t.Fatalf("the page removed %q, want [300750]", codes)
+	}
+	if !tt.HasText("已移除 300750") {
+		t.Fatalf("the page did not report the removal; texts %q", tt.Texts())
+	}
+}
+
+// TestWatchlistStockCellsOpenTheDetailPage checks that a click on the code
+// or the name of a row opens that stock's detail page, while a Cmd-click
+// only chooses the row for a batch action.
+func TestWatchlistStockCellsOpenTheDetailPage(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsForFilter())
+	var routes []string
+	navigate := func(path string) { routes = append(routes, path) }
+	tt := ui.NewTester(func() { WatchlistPageWithNavigate(svc, navigate)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("600519"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("平安银行"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if len(routes) != 2 || routes[0] != "/stock/600519" || routes[1] != "/stock/000001" {
+		t.Fatalf("the stock cells went to %q, want the two detail routes", routes)
+	}
+
+	tt.HoldModifiers(ui.Cmd)
+	if err := tt.Click("300750"); err != nil {
+		t.Fatal(err)
+	}
+	tt.HoldModifiers(0)
+	settle(tt)
+	if len(routes) != 2 {
+		t.Fatalf("a Cmd-click also opened a detail page: %q", routes)
+	}
+	if !tt.HasText("已选中 2 只") {
+		t.Fatalf("the Cmd-click did not add the row to the selection; texts %q", tt.Texts())
+	}
+}
+
+// TestTheGroupDialogFiltersTheTable checks that choosing a group in the
+// management dialog filters the table and closes the dialog again.
+func TestTheGroupDialogFiltersTheTable(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsForFilter())
+	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("管理分组 (3)"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("成长"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.HasText(watchlistGroupHint) {
+		t.Fatalf("choosing a group left the dialog open; texts %q", tt.Texts())
+	}
+	if tt.HasText("贵州茅台") || !tt.HasText("宁德时代") {
+		t.Fatalf("the chosen group did not filter the table; texts %q", tt.Texts())
+	}
+	if err := tt.Click("分组筛选"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("全部"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("贵州茅台") {
+		t.Fatalf("全部 did not take the filter off; texts %q", tt.Texts())
+	}
+}
+
+// TestTheWatchlistGroupsAreAnEditableList checks the group dialog: a group
+// is created in it, renamed in place, and deleted after a confirmation that
+// counts the stocks going with it. The fallback group is on the list and is
+// not edited away.
 func TestTheWatchlistGroupsAreAnEditableList(t *testing.T) {
 	svc := newAsyncWatchlist(watchlistRowsForFilter())
 	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("默认分组") || !tt.HasText("3 个分组") {
-		t.Fatalf("the list does not hold the fallback group with the groups of the rows; texts %q", tt.Texts())
+	if tt.HasText(watchlistGroupHint) {
+		t.Fatalf("the group dialog opens before the user asks; texts %q", tt.Texts())
+	}
+	if err := tt.Click("管理分组 (3)"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("默认分组") || !tt.HasText("3 个分组") || !tt.HasText(watchlistGroupHint) {
+		t.Fatalf("the dialog does not hold the fallback group with the groups of the rows; texts %q", tt.Texts())
 	}
 
-	// A group is built on the list, before any stock is in it.
+	// A group is built in the dialog, before any stock is in it.
 	if err := tt.Focus("新建分组"); err != nil {
 		t.Fatal(err)
 	}
@@ -690,11 +827,11 @@ func TestTheWatchlistGroupsAreAnEditableList(t *testing.T) {
 		t.Fatalf("the page asked to create %v, want [长线]", created)
 	}
 	if !tt.HasText("已新建分组 长线") || !tt.HasText("4 个分组") {
-		t.Fatalf("the new group is not on the list; texts %q", tt.Texts())
+		t.Fatalf("the new group is not in the dialog; texts %q", tt.Texts())
 	}
 
 	// The rename opens in the row of the group, holding its name.
-	if err := tt.Click("重命名"); err != nil {
+	if err := tt.Click("重命名分组 长线"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -715,7 +852,7 @@ func TestTheWatchlistGroupsAreAnEditableList(t *testing.T) {
 	}
 
 	// Deleting an empty group says so before it goes.
-	if err := tt.Click("删除"); err != nil {
+	if err := tt.Click("删除分组 长线观察"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -735,8 +872,13 @@ func TestTheWatchlistGroupsAreAnEditableList(t *testing.T) {
 	}
 
 	// Deleting a group with stocks in it counts them first, and the
-	// toast says where they went.
-	if err := tt.Click("删除"); err != nil {
+	// toast says where they went. The dialog closed for the confirmation,
+	// so it is opened again.
+	if err := tt.Click("管理分组 (3)"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("删除分组 核心"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
