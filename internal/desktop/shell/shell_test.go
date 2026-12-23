@@ -52,6 +52,7 @@ func TestSidebarHasFourGroupsAndFourteenEntries(t *testing.T) {
 		{"决策", RouteHoldings, "持仓与交易"},
 		{"研究", RouteMethods, "我的选股方法"},
 		{"研究", RouteSelection, "信号筛选"},
+		{"研究", RouteReview, "每日复盘"},
 		{"研究", RouteTopics, "新闻热点"},
 		{"研究", RouteResearch, "AI 研究工作台"},
 		{"行情", RouteWatchlist, "自选股"},

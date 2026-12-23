@@ -404,6 +404,8 @@ func (s *Shell) page(r *ui.Route) {
 		s.show(r, RouteMethods, "")
 	case r.Match(RouteSelection):
 		s.show(r, RouteSelection, "")
+	case r.Match(RouteReview):
+		s.show(r, RouteReview, "")
 	case r.Match(RouteWatchlist):
 		s.show(r, RouteWatchlist, "")
 	case r.Match(RoutePools):

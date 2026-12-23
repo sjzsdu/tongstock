@@ -23,6 +23,8 @@ var (
 	iconMethods = mustIcon(`<path d="M4 7h8M17 7h3M4 17h3M12 17h8"/><circle cx="14.5" cy="7" r="2.2"/><circle cx="9.5" cy="17" r="2.2"/>`)
 	// iconSelection is a funnel: the signals filtered.
 	iconSelection = mustIcon(`<path d="M3 5h18l-7 8.2V19l-4 2v-7.8L3 5z"/>`)
+	// iconReview is a notebook with a pen: the daily review record.
+	iconReview = mustIcon(`<path d="M5 4h11a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4z"/><path d="M9 8h6M9 12h4"/><path d="M19 14l-5 5v2h2l5-5z"/>`)
 	// iconWatchlist is a star.
 	iconWatchlist = mustIcon(`<path d="M12 3.5l2.7 5.5 6 .9-4.35 4.25 1.03 6L12 17.4l-5.38 2.85 1.03-6L3.3 9.9l6-.9L12 3.5z"/>`)
 	// iconPools is a grid of tiles.

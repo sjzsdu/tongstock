@@ -108,6 +108,8 @@ func main() {
 	// the trades.
 	desktop.MountResearchPages(desktopShell, facade)
 	desktop.MountHoldingsPages(desktopShell, facade)
+	// 每日复盘：每个交易日一条记录，可加股票、导入当天选股候选。
+	desktop.MountReviewPages(desktopShell, facade)
 
 	mygo.App.WhenReady(func() {
 		// The icon of the app: the Dock icon on macOS, the window icon on

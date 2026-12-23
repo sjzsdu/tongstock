@@ -1,0 +1,193 @@
+package desktop
+
+import (
+	"context"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/pkg/storage"
+)
+
+func seedReviewKlines(s *storage.Storage) {
+	_, _ = s.DB().Exec(`INSERT INTO kline(code,ktype,date,open,high,low,close,volume,amount) VALUES
+		('000001',9,'20261215',10,10,10,10,1000,10000),
+		('000001',9,'20261216',10,12,9.5,11,1000,11000),
+		('000001',9,'20261217',11,12.5,10,12,1000,12000),
+		('000001',9,'20261218',12,13,11.5,13,1000,13000),
+		('000001',9,'20261219',13,14,12.5,14,1000,14000)`)
+}
+
+func reviewApprox(t *testing.T, name string, got *float64, want float64) {
+	t.Helper()
+	if got == nil {
+		t.Fatalf("%s is nil, want %.4f", name, want)
+	}
+	if math.Abs(*got-want) > 0.001 {
+		t.Fatalf("%s = %.4f, want %.4f", name, *got, want)
+	}
+}
+
+func TestReviewRecordEvaluatesAddedStocks(t *testing.T) {
+	facade := newCacheOnlyFacade(t, seedReviewKlines)
+	ctx := context.Background()
+
+	stock, err := facade.AddReviewStock(ctx, "2026-12-15", "000001", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(stock.AddedPrice-10) > 0.001 {
+		t.Fatalf("added price = %.2f, want the close 10.00 of the record day", stock.AddedPrice)
+	}
+	if _, err := facade.AddReviewStock(ctx, "2026-12-15", "000001", 0); err == nil {
+		t.Fatal("adding the same stock twice must say it is already in the record")
+	}
+
+	view, err := facade.ReviewRecord(ctx, "2026-12-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Rows) != 1 || view.Rows[0].Code != "000001" {
+		t.Fatalf("rows = %+v", view.Rows)
+	}
+	row := view.Rows[0]
+	reviewApprox(t, "d1", row.Returns[1], 10)
+	reviewApprox(t, "d3", row.Returns[3], 30)
+	if row.Returns[5] != nil || row.Returns[10] != nil || row.Returns[20] != nil {
+		t.Fatalf("horizons without bars must stay nil: %+v", row.Returns)
+	}
+	reviewApprox(t, "max gain", row.MaxGain, 40)
+	reviewApprox(t, "max drawdown", row.MaxDrawdown, -5)
+	reviewApprox(t, "avg latest", view.Summary.AvgLatest, 40)
+	if view.Summary.Up != 1 || view.Summary.Count != 1 {
+		t.Fatalf("summary = %+v", view.Summary)
+	}
+	if len(view.Dates) != 1 || view.Dates[0].Date != "2026-12-15" || view.Dates[0].StockCount != 1 {
+		t.Fatalf("record dates = %+v", view.Dates)
+	}
+
+	// A manual price overrides the close of the record day.
+	if _, err := facade.AddReviewStock(ctx, "2026-12-16", "000001", 22); err != nil {
+		t.Fatal(err)
+	}
+	manual, err := facade.ReviewRecord(ctx, "2026-12-16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(manual.Rows[0].AddedPrice-22) > 0.001 {
+		t.Fatalf("manual price = %.2f, want 22", manual.Rows[0].AddedPrice)
+	}
+	reviewApprox(t, "manual latest", manual.Rows[0].LatestReturn, (14.0-22.0)/22.0*100)
+
+	if err := facade.RemoveReviewStock(ctx, "2026-12-15", "000001"); err != nil {
+		t.Fatal(err)
+	}
+	empty, err := facade.ReviewRecord(ctx, "2026-12-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(empty.Rows) != 0 || !strings.Contains(empty.Note, "还没有股票") {
+		t.Fatalf("empty record rows = %d, note = %q", len(empty.Rows), empty.Note)
+	}
+}
+
+func TestReviewHorizonsAreConfigurable(t *testing.T) {
+	facade := newCacheOnlyFacade(t, seedReviewKlines)
+	ctx := context.Background()
+	if _, err := facade.AddReviewStock(ctx, "2026-12-15", "000001", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := facade.SetReviewHorizons(ctx, "1,2"); err != nil {
+		t.Fatal(err)
+	}
+	view, err := facade.ReviewRecord(ctx, "2026-12-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Horizons) != 2 || view.Horizons[0] != 1 || view.Horizons[1] != 2 {
+		t.Fatalf("horizons = %v, want [1 2]", view.Horizons)
+	}
+	if len(view.Summary.Horizons) != 2 {
+		t.Fatalf("horizon stats = %d, want 2", len(view.Summary.Horizons))
+	}
+	if err := facade.SetReviewHorizons(ctx, "0"); err == nil {
+		t.Fatal("an invalid horizon must fail")
+	}
+}
+
+func TestReviewImportsTheDaySelectionCandidates(t *testing.T) {
+	facade := newCacheOnlyFacade(t, func(s *storage.Storage) {
+		seedReviewKlines(s)
+		seedSelectionRunWithCandidates(s)
+	})
+	ctx := context.Background()
+
+	result, err := facade.ImportReviewCandidates(ctx, "2026-12-16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Imported != 1 || result.Skipped != 0 || result.Missing != 0 {
+		t.Fatalf("import result = %+v", result)
+	}
+	view, err := facade.ReviewRecord(ctx, "2026-12-16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Rows) != 1 || view.Rows[0].Code != "000001" {
+		t.Fatalf("rows = %+v", view.Rows)
+	}
+	if view.Rows[0].Source != "selection" {
+		t.Fatalf("source = %q, want selection", view.Rows[0].Source)
+	}
+	if math.Abs(view.Rows[0].AddedPrice-11) > 0.001 {
+		t.Fatalf("added price = %.2f, want close 11.00", view.Rows[0].AddedPrice)
+	}
+
+	again, err := facade.ImportReviewCandidates(ctx, "2026-12-16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Imported != 0 || again.Skipped != 1 {
+		t.Fatalf("second import = %+v", again)
+	}
+
+	none, err := facade.ImportReviewCandidates(ctx, "2026-12-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if none.Imported != 0 || !strings.Contains(none.Message, "还没有选股运行") {
+		t.Fatalf("import without a run = %+v", none)
+	}
+}
+
+func TestTheReviewPageShowsTheRecordAndItsStatistics(t *testing.T) {
+	facade := newCacheOnlyFacade(t, seedReviewKlines)
+	ctx := context.Background()
+	if _, err := facade.AddReviewStock(ctx, "2026-12-15", "000001", 0); err != nil {
+		t.Fatal(err)
+	}
+
+	tt := ui.NewTester(func() { ReviewPage(facade, nil)("") }, 1280, 800)
+	settle(tt)
+	// The page opens on the newest trading day; switch to the record day.
+	if err := tt.Focus("记录日期"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("2026-12-15")
+	if err := tt.Click("打开记录"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	for _, want := range []string{
+		"每日复盘", "添加股票", "导入当天选股候选", "统计天数",
+		"记录内统计", "000001", "加入价", "第1日", "10.00", "+10.00%",
+		"最高涨幅", "最大回撤", "有后续行情 1 只 · 上涨 1",
+		"选股质量", "优 · 92.5 分（胜率 100.00% · 平均涨跌 +40.00% · 平均最大回撤 -5.00%）",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("the review page does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+}

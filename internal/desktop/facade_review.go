@@ -1,0 +1,320 @@
+package desktop
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/sjzsdu/tongstock/internal/dailyreview"
+	"github.com/sjzsdu/tongstock/internal/selection"
+)
+
+// ReviewView is what the 每日复盘 page shows for one trading day.
+type ReviewView struct {
+	Date     string
+	Today    string
+	Horizons []int
+	Dates    []dailyreview.Record
+	Rows     []dailyreview.Row
+	Summary  dailyreview.Summary
+	DataDate string
+	Note     string
+}
+
+// ReviewImportResult says what one import of the day's selection candidates did.
+type ReviewImportResult struct {
+	Date     string
+	Imported int
+	Skipped  int
+	Missing  int
+	Message  string
+}
+
+// reviewDate resolves the record date: empty means the newest trading day of
+// the local daily K-lines, falling back to today when there is no bar.
+func (f *Facade) reviewDefaultDate(ctx context.Context) string {
+	var raw sql.NullString
+	if err := f.engine.Storage.DB().QueryRowContext(ctx, `SELECT MAX(date) FROM kline WHERE ktype = 9`).Scan(&raw); err == nil && raw.Valid {
+		day := strings.ReplaceAll(strings.TrimSpace(raw.String), "-", "")
+		if len(day) == 8 {
+			return day[:4] + "-" + day[4:6] + "-" + day[6:]
+		}
+	}
+	return time.Now().Format(dateLayout)
+}
+
+func (f *Facade) reviewResolveDate(ctx context.Context, raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return f.reviewDefaultDate(ctx), nil
+	}
+	return dailyreview.NormalizeDate(raw)
+}
+
+// reviewBarDate turns a stored kline date into YYYY-MM-DD, "" when unusable.
+func reviewBarDate(raw string) string {
+	day := strings.ReplaceAll(strings.TrimSpace(raw), "-", "")
+	if len(day) != 8 {
+		return ""
+	}
+	return day[:4] + "-" + day[4:6] + "-" + day[6:]
+}
+
+// reviewCloseOnOrBefore is the latest daily close at or before the date.
+func (f *Facade) reviewCloseOnOrBefore(ctx context.Context, code, date string) (float64, error) {
+	key := strings.ReplaceAll(date, "-", "")
+	var close float64
+	err := f.engine.Storage.DB().QueryRowContext(ctx, `
+		SELECT close FROM kline_latest
+		WHERE code = ? AND ktype = 9 AND REPLACE(date,'-','') <= ? AND close > 0
+		ORDER BY REPLACE(date,'-','') DESC LIMIT 1`, code, key).Scan(&close)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return close, err
+}
+
+// reviewBarsAfter reads the daily bars strictly after the record date.
+func (f *Facade) reviewBarsAfter(ctx context.Context, code, date string) ([]dailyreview.Bar, error) {
+	key := strings.ReplaceAll(date, "-", "")
+	rows, err := f.engine.Storage.DB().QueryContext(ctx, `
+		SELECT date, open, high, low, close FROM kline_latest
+		WHERE code = ? AND ktype = 9 AND REPLACE(date,'-','') > ?
+		ORDER BY REPLACE(date,'-','')`, code, key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []dailyreview.Bar
+	for rows.Next() {
+		var rawDate string
+		var bar dailyreview.Bar
+		if err := rows.Scan(&rawDate, &bar.Open, &bar.High, &bar.Low, &bar.Close); err != nil {
+			return nil, err
+		}
+		d := reviewBarDate(rawDate)
+		if d == "" || bar.Close <= 0 || bar.High <= 0 || bar.Low <= 0 {
+			continue
+		}
+		bar.Date = d
+		out = append(out, bar)
+	}
+	return out, rows.Err()
+}
+
+// ReviewRecord reads one trading day's record and computes its forward
+// figures and summary from the local daily K-lines. An empty date means the
+// newest trading day.
+func (f *Facade) ReviewRecord(ctx context.Context, date string) (ReviewView, error) {
+	defaultDate := f.reviewDefaultDate(ctx)
+	resolved, err := f.reviewResolveDate(ctx, date)
+	if err != nil {
+		return ReviewView{}, err
+	}
+	horizons, err := f.reviews.Horizons(ctx)
+	if err != nil {
+		return ReviewView{}, fmt.Errorf("读取统计天数失败: %w", err)
+	}
+	dates, err := f.reviews.List(ctx)
+	if err != nil {
+		return ReviewView{}, fmt.Errorf("读取复盘记录失败: %w", err)
+	}
+	stocks, err := f.reviews.Get(ctx, resolved)
+	if err != nil {
+		return ReviewView{}, fmt.Errorf("读取复盘记录失败: %w", err)
+	}
+	barsByCode := make(map[string][]dailyreview.Bar, len(stocks))
+	for _, stock := range stocks {
+		bars, err := f.reviewBarsAfter(ctx, stock.Code, resolved)
+		if err != nil {
+			return ReviewView{}, fmt.Errorf("读取 %s 的日K线失败: %w", stock.Code, err)
+		}
+		barsByCode[stock.Code] = bars
+	}
+	eval := dailyreview.Evaluate(stocks, barsByCode, horizons)
+	view := ReviewView{
+		Date: resolved, Today: defaultDate, Horizons: eval.Horizons, Dates: dates,
+		Rows: eval.Rows, Summary: eval.Summary, DataDate: resolved,
+	}
+	switch {
+	case len(stocks) == 0:
+		view.Note = "该交易日还没有股票。点「添加股票」手动加入，或点「导入当天选股候选」从当天的选股结果导入。"
+	case eval.Summary.WithData < eval.Summary.Count:
+		view.Note = fmt.Sprintf("有 %d 只还没有后续行情（等待新的日K线）。", eval.Summary.Count-eval.Summary.WithData)
+	}
+	return view, nil
+}
+
+// AddReviewStock adds a stock to a trading day's record with the price it
+// was added at. A price of 0 takes the close of the record day (or the last
+// close before it) from the local daily K-lines; the current price of the
+// securities master is only used when the record is the newest trading day.
+func (f *Facade) AddReviewStock(ctx context.Context, date, code string, price float64) (dailyreview.Stock, error) {
+	resolved, err := f.reviewResolveDate(ctx, date)
+	if err != nil {
+		return dailyreview.Stock{}, err
+	}
+	normalized, err := f.resolveWatchlistCode(code)
+	if err != nil {
+		return dailyreview.Stock{}, err
+	}
+	addedPrice := price
+	if addedPrice <= 0 {
+		if p, err := f.reviewCloseOnOrBefore(ctx, normalized, resolved); err == nil {
+			addedPrice = p
+		}
+	}
+	if addedPrice <= 0 && resolved == f.reviewDefaultDate(ctx) {
+		if f.stockinfo != nil {
+			if info, err := f.stockinfo.GetByCode(normalized); err == nil && info != nil && info.Price > 0 {
+				addedPrice = info.Price
+			}
+		}
+	}
+	if addedPrice <= 0 {
+		return dailyreview.Stock{}, fmt.Errorf("无法确定 %s 在 %s 的加入价：本地日K线里没有收盘价，请手动填写加入价", normalized, resolved)
+	}
+	stock := dailyreview.Stock{
+		Date: resolved, Code: normalized, Name: f.nameOf(normalized),
+		AddedPrice: addedPrice, Source: dailyreview.SourceManual,
+	}
+	var out dailyreview.Stock
+	var added bool
+	err = f.withWriteLock(ctx, func() error {
+		var addErr error
+		out, added, addErr = f.reviews.AddStock(ctx, resolved, stock)
+		return addErr
+	})
+	if err != nil {
+		return dailyreview.Stock{}, fmt.Errorf("写入复盘记录失败: %w", err)
+	}
+	if !added {
+		return out, fmt.Errorf("%s 已在 %s 的复盘记录中（加入价 %.2f）", normalized, resolved, out.AddedPrice)
+	}
+	return out, nil
+}
+
+// RemoveReviewStock removes a stock from a trading day's record.
+func (f *Facade) RemoveReviewStock(ctx context.Context, date, code string) error {
+	resolved, err := f.reviewResolveDate(ctx, date)
+	if err != nil {
+		return err
+	}
+	normalized, err := normalizeStockCode(code)
+	if err != nil {
+		return err
+	}
+	err = f.withWriteLock(ctx, func() error {
+		return f.reviews.RemoveStock(ctx, resolved, normalized)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%s 不在 %s 的复盘记录中", normalized, resolved)
+	}
+	if err != nil {
+		return fmt.Errorf("移除复盘股票失败: %w", err)
+	}
+	return nil
+}
+
+// ImportReviewCandidates imports the candidates of the day's selection runs
+// into the trading day's record. A stock already in the record is skipped, a
+// stock without any price to use is counted as missing.
+func (f *Facade) ImportReviewCandidates(ctx context.Context, date string) (ReviewImportResult, error) {
+	resolved, err := f.reviewResolveDate(ctx, date)
+	if err != nil {
+		return ReviewImportResult{}, err
+	}
+	runs, err := f.selectionRepo.List(ctx, resolved, "", 100)
+	if err != nil {
+		return ReviewImportResult{}, fmt.Errorf("读取选股结果失败: %w", err)
+	}
+	if len(runs) == 0 {
+		return ReviewImportResult{Date: resolved, Message: fmt.Sprintf("%s 还没有选股运行，先到「信号筛选」运行选股", resolved)}, nil
+	}
+	candidates := make([]selection.Candidate, 0)
+	seen := map[string]bool{}
+	for _, run := range runs {
+		if run == nil {
+			continue
+		}
+		for _, c := range run.Candidates {
+			if strings.TrimSpace(c.Code) == "" || seen[c.Code] {
+				continue
+			}
+			seen[c.Code] = true
+			candidates = append(candidates, c)
+		}
+	}
+	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].Rank < candidates[j].Rank })
+	result := ReviewImportResult{Date: resolved}
+	defaultDate := f.reviewDefaultDate(ctx)
+	err = f.withWriteLock(ctx, func() error {
+		for _, c := range candidates {
+			code, normErr := normalizeStockCode(c.Code)
+			if normErr != nil {
+				continue
+			}
+			price, _ := f.reviewCloseOnOrBefore(ctx, code, resolved)
+			if price <= 0 && c.ReferencePrice != nil && c.ReferencePrice.Close > 0 {
+				price = c.ReferencePrice.Close
+			}
+			if price <= 0 && resolved == defaultDate && f.stockinfo != nil {
+				if info, err := f.stockinfo.GetByCode(code); err == nil && info != nil && info.Price > 0 {
+					price = info.Price
+				}
+			}
+			if price <= 0 {
+				result.Missing++
+				continue
+			}
+			_, added, addErr := f.reviews.AddStock(ctx, resolved, dailyreview.Stock{
+				Date: resolved, Code: code, Name: f.nameOf(code),
+				AddedPrice: price, Source: dailyreview.SourceSelection,
+			})
+			if addErr != nil {
+				return addErr
+			}
+			if added {
+				result.Imported++
+			} else {
+				result.Skipped++
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return ReviewImportResult{}, fmt.Errorf("导入选股候选失败: %w", err)
+	}
+	switch {
+	case len(candidates) == 0:
+		result.Message = fmt.Sprintf("%s 的选股运行没有候选", resolved)
+	case result.Imported == 0 && result.Skipped == 0 && result.Missing > 0:
+		result.Message = fmt.Sprintf("没有导入：%d 只候选缺少加入价（本地日K线没有 %s 及之前的收盘价）", result.Missing, resolved)
+	default:
+		result.Message = fmt.Sprintf("已导入 %d 只", result.Imported)
+		if result.Skipped > 0 {
+			result.Message += fmt.Sprintf("，%d 只已在记录中", result.Skipped)
+		}
+		if result.Missing > 0 {
+			result.Message += fmt.Sprintf("，%d 只缺少加入价", result.Missing)
+		}
+	}
+	return result, nil
+}
+
+// SetReviewHorizons changes the forward days the records are computed with.
+func (f *Facade) SetReviewHorizons(ctx context.Context, spec string) error {
+	horizons, err := dailyreview.ParseHorizons(spec)
+	if err != nil {
+		return err
+	}
+	if err := f.withWriteLock(ctx, func() error {
+		return f.reviews.SetHorizons(ctx, horizons)
+	}); err != nil {
+		return fmt.Errorf("保存统计天数失败: %w", err)
+	}
+	return nil
+}

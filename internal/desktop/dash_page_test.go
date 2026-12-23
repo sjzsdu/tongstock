@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/internal/dailyreview"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
@@ -66,6 +67,7 @@ func fullyMountedShell(t *testing.T) (*shell.Shell, *ui.Tester) {
 	MountDashboardPages(sh, svc, &fakeSync{})
 	MountResearchPages(sh, svc)
 	MountHoldingsPages(sh, svc)
+	MountReviewPages(sh, svc)
 	// The configuration page is editable, as cmd/tongstock-desktop
 	// registers it after the dashboard pages.
 	sh.Register(shell.RouteSettings, SettingsPage(&fakeSettings{view: sampleSettingsView()}))
@@ -138,6 +140,19 @@ func (f *fakeExtra) SeedMethods() (<-chan SyncProgress, error) {
 	close(ch)
 	return ch, nil
 }
+
+// 每日复盘页面的替身：空记录，写入一律成功。
+func (f *fakeExtra) ReviewRecord(context.Context, string) (ReviewView, error) {
+	return ReviewView{Date: "2026-12-16", Horizons: []int{1, 3, 5, 10, 20}}, nil
+}
+func (f *fakeExtra) AddReviewStock(_ context.Context, date, code string, price float64) (dailyreview.Stock, error) {
+	return dailyreview.Stock{Date: date, Code: code, AddedPrice: price}, nil
+}
+func (f *fakeExtra) RemoveReviewStock(context.Context, string, string) error { return nil }
+func (f *fakeExtra) ImportReviewCandidates(_ context.Context, date string) (ReviewImportResult, error) {
+	return ReviewImportResult{Date: date, Message: "已导入 0 只"}, nil
+}
+func (f *fakeExtra) SetReviewHorizons(context.Context, string) error { return nil }
 
 // TestEverySidebarRouteShowsARealPage walks the sidebar's nine entries and
 // the routes the tray and the 前往 menu point at: none may land on the

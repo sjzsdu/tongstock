@@ -158,6 +158,12 @@ var listColumnSpecs = map[string]listColumnSpec{
 	"value":     {width: 240, long: true},
 	"check":     {width: 180},
 	"message":   {width: 240, long: true},
+	// 每日复盘的数字列：加入价与最新价、后续各日涨跌与最大涨跌。
+	"added_price": {width: 96},
+	"latest":      {width: 96},
+	"latest_pct":  {width: 96},
+	"maxgain":     {width: 96},
+	"maxdd":       {width: 96},
 }
 
 // listDefaultColumnWidth is the width of a column the read model adds that
@@ -175,51 +181,56 @@ func listColumnSpecOf(key string) listColumnSpec {
 // sorts by it: the columns of numbers and of dates compare as such, the
 // others as text.
 var columnSortKinds = map[string]SortKind{
-	"rank":      SortNumber,
-	"trades":    SortNumber,
-	"winrate":   SortNumber,
-	"return":    SortNumber,
-	"drawdown":  SortNumber,
-	"sharpe":    SortNumber,
-	"score":     SortNumber,
-	"health":    SortNumber,
-	"filters":   SortNumber,
-	"version":   SortNumber,
-	"count":     SortNumber,
-	"liu":       SortNumber,
-	"total":     SortNumber,
-	"avg":       SortNumber,
-	"price":     SortNumber,
-	"change":    SortNumber,
-	"amount":    SortNumber,
-	"cap":       SortNumber,
-	"qty":       SortNumber,
-	"cost":      SortNumber,
-	"pnl":       SortNumber,
-	"pct":       SortNumber,
-	"turnover":  SortNumber,
-	"mentions":  SortNumber,
-	"hot":       SortNumber,
-	"coverage":  SortNumber,
-	"match":     SortNumber,
-	"unmatched": SortNumber,
-	"ma5":       SortNumber,
-	"ma10":      SortNumber,
-	"ma20":      SortNumber,
-	"ma60":      SortNumber,
-	"dif":       SortNumber,
-	"dea":       SortNumber,
-	"macd":      SortNumber,
-	"k":         SortNumber,
-	"d":         SortNumber,
-	"j":         SortNumber,
-	"rsi6":      SortNumber,
-	"fenhong":   SortNumber,
-	"song":      SortNumber,
-	"peigu":     SortNumber,
-	"date":      SortDate,
-	"updated":   SortDate,
-	"added":     SortDate,
+	"rank":        SortNumber,
+	"trades":      SortNumber,
+	"winrate":     SortNumber,
+	"return":      SortNumber,
+	"drawdown":    SortNumber,
+	"sharpe":      SortNumber,
+	"score":       SortNumber,
+	"health":      SortNumber,
+	"filters":     SortNumber,
+	"version":     SortNumber,
+	"count":       SortNumber,
+	"liu":         SortNumber,
+	"total":       SortNumber,
+	"avg":         SortNumber,
+	"price":       SortNumber,
+	"change":      SortNumber,
+	"amount":      SortNumber,
+	"cap":         SortNumber,
+	"qty":         SortNumber,
+	"cost":        SortNumber,
+	"pnl":         SortNumber,
+	"pct":         SortNumber,
+	"turnover":    SortNumber,
+	"mentions":    SortNumber,
+	"hot":         SortNumber,
+	"coverage":    SortNumber,
+	"match":       SortNumber,
+	"unmatched":   SortNumber,
+	"ma5":         SortNumber,
+	"ma10":        SortNumber,
+	"ma20":        SortNumber,
+	"ma60":        SortNumber,
+	"dif":         SortNumber,
+	"dea":         SortNumber,
+	"macd":        SortNumber,
+	"k":           SortNumber,
+	"d":           SortNumber,
+	"j":           SortNumber,
+	"rsi6":        SortNumber,
+	"fenhong":     SortNumber,
+	"song":        SortNumber,
+	"peigu":       SortNumber,
+	"date":        SortDate,
+	"updated":     SortDate,
+	"added":       SortDate,
+	"added_price": SortNumber,
+	"latest":      SortNumber,
+	"latest_pct":  SortNumber,
+	"maxgain":     SortNumber,
+	"maxdd":       SortNumber,
 }
 
 // columnSortKind is how the values of the column of the given key compare
@@ -227,6 +238,12 @@ var columnSortKinds = map[string]SortKind{
 func columnSortKind(key string) SortKind {
 	if kind, ok := columnSortKinds[key]; ok {
 		return kind
+	}
+	// 每日复盘的第 N 日列（d1、d3、d20…）都是百分比数字。
+	if len(key) > 1 && key[0] == 'd' {
+		if _, err := strconv.Atoi(key[1:]); err == nil {
+			return SortNumber
+		}
 	}
 	return SortText
 }

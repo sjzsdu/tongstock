@@ -18,6 +18,7 @@ const (
 	// route page of its own, so it can be reloaded and shared.
 	RouteMethodDetail   = "/methods/{id}"
 	RouteSelection      = "/selection"
+	RouteReview         = "/review"
 	RouteWatchlist      = "/watchlist"
 	RoutePools          = "/pools"
 	RouteChart          = "/chart"
@@ -64,6 +65,7 @@ var navGroups = []NavGroup{
 	{Title: "研究", Items: []NavItem{
 		{Path: RouteMethods, Title: "我的选股方法", Icon: iconMethods},
 		{Path: RouteSelection, Title: "信号筛选", Icon: iconSelection},
+		{Path: RouteReview, Title: "每日复盘", Icon: iconReview},
 		{Path: RouteTopics, Title: "新闻热点", Icon: iconTopics},
 		{Path: RouteResearch, Title: "AI 研究工作台", Icon: iconResearch},
 	}},
@@ -105,6 +107,7 @@ var routeTitles = map[string]string{
 	RouteMethods:      "我的选股方法",
 	RouteMethodDetail: "方法详情",
 	RouteSelection:    "信号筛选",
+	RouteReview:       "每日复盘",
 	RouteWatchlist:    "自选股",
 	RoutePools:        "股票池",
 	RouteChart:        "K 线与指标",

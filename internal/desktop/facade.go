@@ -22,6 +22,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
 	"github.com/sjzsdu/tongstock/internal/background"
 	"github.com/sjzsdu/tongstock/internal/core"
+	"github.com/sjzsdu/tongstock/internal/dailyreview"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/dblock"
 	"github.com/sjzsdu/tongstock/internal/llm"
@@ -106,6 +107,8 @@ type Facade struct {
 	holdings  *trading.Store
 	stockinfo *stockinfo.Store
 	watchlist *watchlist.Store
+	// reviews keeps the daily review records: one per trading day.
+	reviews *dailyreview.Store
 	// f10beauty keeps the beautification of the F10 columns, so that the
 	// reader finds it again after the app is closed.
 	f10beauty  *f10beautify.Store
@@ -189,6 +192,11 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		_ = engine.Close()
 		return nil, fmt.Errorf("初始化自选股读取器失败: %w", err)
 	}
+	reviewStore, err := dailyreview.NewStore(store)
+	if err != nil {
+		_ = engine.Close()
+		return nil, fmt.Errorf("初始化每日复盘存储失败: %w", err)
+	}
 	poolStore, err := stockpool.New(store)
 	if err != nil {
 		_ = engine.Close()
@@ -221,7 +229,7 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		methodRepo: methods, selectionRepo: selections, snapshots: snapshots,
 		universes: universes,
 		holdings:  holdings, stockinfo: infoStore,
-		watchlist: wl, pools: poolStore,
+		watchlist: wl, pools: poolStore, reviews: reviewStore,
 		f10beauty: beautyStore,
 		mode:      mode, offline: offline,
 	}, nil

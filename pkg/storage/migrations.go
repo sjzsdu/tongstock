@@ -1190,6 +1190,31 @@ CREATE TABLE IF NOT EXISTS f10_beautify (
 	PRIMARY KEY (code, block)
 );
 `},
+	{version: 33, name: "daily_review", sql: `
+-- 每日复盘记录：每个交易日一条，手动加入或从当天选股候选导入的股票带上
+-- 加入价，打开记录时用日 K 线计算后续表现。统计天数可配置，默认 1/3/5/10/20。
+CREATE TABLE IF NOT EXISTS daily_review (
+	trade_date TEXT PRIMARY KEY,
+	created_at INTEGER NOT NULL DEFAULT 0,
+	updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS daily_review_stock (
+	trade_date TEXT NOT NULL,
+	code TEXT NOT NULL,
+	name TEXT NOT NULL DEFAULT '',
+	added_price REAL NOT NULL DEFAULT 0,
+	source TEXT NOT NULL DEFAULT 'manual',
+	added_at INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (trade_date, code),
+	FOREIGN KEY (trade_date) REFERENCES daily_review(trade_date) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS daily_review_config (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	horizons TEXT NOT NULL DEFAULT '1,3,5,10,20',
+	updated_at INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO daily_review_config (id, horizons, updated_at) VALUES (1, '1,3,5,10,20', 0);
+`},
 }
 
 // Migrate upgrades the SQLite database transactionally. Store constructors
