@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/internal/dailyreview"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
@@ -26,6 +27,24 @@ type stockQuoteService interface {
 
 type stockWatchlistAdder interface {
 	AddWatchlist(code, name, group, note string) (watchlist.WatchlistStock, error)
+}
+
+// stockReviewAdder is the write the detail page uses to add the stock to
+// today's review record. A Facade implements it through AddReviewStock;
+// the stock's current price is taken on the spot, so no price is typed.
+type stockReviewAdder interface {
+	AddReviewStock(ctx context.Context, date, code string, price float64) (dailyreview.Stock, error)
+}
+
+// stockReviewAdderCtx is a variant without the record date: the default
+// trading day is used.
+type stockReviewAdderCtx interface {
+	AddReviewStock(ctx context.Context, code string, price float64) (dailyreview.Stock, error)
+}
+
+// stockReviewAdderPlain is a variant without context or date.
+type stockReviewAdderPlain interface {
+	AddReviewStock(code string, price float64) (dailyreview.Stock, error)
 }
 
 // StockDetailPage mounts the detail page of one stock in the shell. Every
@@ -88,6 +107,7 @@ type stockHeaderActions struct {
 	detail    *ui.Async[StockDetail]
 	opener    ChartWindowOpener
 	watchlist stockWatchlistAdder
+	review    func(string, float64) (dailyreview.Stock, error)
 	added     *ui.Signal[string]
 	adding    *ui.Signal[bool]
 }
@@ -98,9 +118,23 @@ func newStockHeaderActions(svc StockDetailService, code string, navigate func(st
 		opener = openers[0]
 	}
 	adder, _ := svc.(stockWatchlistAdder)
+	var review func(string, float64) (dailyreview.Stock, error)
+	if r, ok := svc.(stockReviewAdder); ok {
+		review = func(code string, price float64) (dailyreview.Stock, error) {
+			return r.AddReviewStock(context.Background(), "", code, price)
+		}
+	} else if r, ok := svc.(stockReviewAdderCtx); ok {
+		review = func(code string, price float64) (dailyreview.Stock, error) {
+			return r.AddReviewStock(context.Background(), code, price)
+		}
+	} else if r, ok := svc.(stockReviewAdderPlain); ok {
+		review = func(code string, price float64) (dailyreview.Stock, error) {
+			return r.AddReviewStock(code, price)
+		}
+	}
 	return stockHeaderActions{
 		svc: svc, code: code, navigate: navigate, detail: detail,
-		opener: opener, watchlist: adder, added: ui.NewSignal(""),
+		opener: opener, watchlist: adder, review: review, added: ui.NewSignal(""),
 		adding: ui.NewSignal(false),
 	}
 }
@@ -137,6 +171,30 @@ func (a stockHeaderActions) render() {
 							return
 						}
 						a.added.Set("已加入自选")
+					})
+				}()
+			})
+		}
+		if a.review != nil {
+			ui.Button("加复盘").Disabled(func() bool { return a.adding.Get() }).OnClick(func() {
+				if a.adding.Peek() {
+					return
+				}
+				code := a.code
+				price := a.detail.Peek().Price
+				adder := a.review
+				a.adding.Set(true)
+				a.added.Set("正在加入复盘…")
+				c := ui.Current()
+				go func() {
+					_, err := adder(code, price)
+					c.Post(func() {
+						a.adding.Set(false)
+						if err != nil {
+							a.added.Set("加复盘失败：" + err.Error())
+							return
+						}
+						a.added.Set("已加入复盘")
 					})
 				}()
 			})

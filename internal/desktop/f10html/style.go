@@ -204,6 +204,7 @@ body {
   font-size: 13px;
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 8px;
 }
 

@@ -25,6 +25,9 @@ type tableInfo struct {
 	labelCol int
 	// periodCols are the columns that hold report periods.
 	periodCols []int
+	// periodRows holds the report periods of a table that keeps them in
+	// its first column, row by row.
+	periodRows []string
 	// series are the rows that hold figures over the periods.
 	series []seriesRow
 	// valueCol is the one column that holds figures worth ranking.
@@ -77,6 +80,18 @@ func analyzeTable(section Section) tableInfo {
 	}
 	if len(info.periodCols) >= 2 {
 		info.series = tableSeries(section, info)
+		mergeUnits(info.series)
+		info.valueCol = -1
+		return info
+	}
+	// A table may keep its report periods in its first column instead of
+	// in its header row: the shareholder numbers over the days, the
+	// margin balances over the dates. Such a table is read the other way
+	// round and is drawn as a trend, not as a ranking.
+	if tablePeriodColumn(section, info) {
+		info.periodRows = tablePeriods(section)
+		info.series = columnSeries(section, info)
+		mergeUnits(info.series)
 		info.valueCol = -1
 		return info
 	}
@@ -122,6 +137,130 @@ func tableSeries(section Section, info tableInfo) []seriesRow {
 			continue
 		}
 		out = append(out, row)
+	}
+	return out
+}
+
+// tablePeriodColumn tells that the first column of a table holds the
+// report periods and the columns beside it the indicators: a table of the
+// shareholder numbers over the days, of the margin balances over the
+// dates. Such a table is drawn as a trend, not as a ranking.
+func tablePeriodColumn(section Section, info tableInfo) bool {
+	if info.width < 2 || len(section.Rows) < 2 {
+		return false
+	}
+	periods, rows := 0, 0
+	for _, cells := range section.Rows {
+		if len(cells) == 0 {
+			continue
+		}
+		rows++
+		if isPeriod(cellText(cells[0])) {
+			periods++
+		}
+	}
+	// Most of the rows have to be periods: a column that only looks like
+	// one is not a timeline.
+	if periods < 2 || periods*2 < rows {
+		return false
+	}
+	// The columns beside it have to hold figures, or there is nothing to
+	// draw.
+	figures := 0
+	for col := 1; col < info.width; col++ {
+		for _, cells := range section.Rows {
+			if col >= len(cells) {
+				continue
+			}
+			if _, ok := parseFigure(cellText(cells[col])); ok {
+				figures++
+				break
+			}
+		}
+	}
+	return figures >= 2
+}
+
+// tablePeriods are the report periods a table keeps in its first column.
+func tablePeriods(section Section) []string {
+	out := make([]string, 0, len(section.Rows))
+	for _, cells := range section.Rows {
+		if len(cells) == 0 {
+			continue
+		}
+		out = append(out, periodLabel(cellText(cells[0])))
+	}
+	return out
+}
+
+// columnSeries are the indicators of a table whose first column holds the
+// report periods: one series for every column beside it.
+//
+// The row of the series is -1: a series that runs down a column belongs
+// to no row of the grid, and the grid does not draw a trend for it.
+func columnSeries(section Section, info tableInfo) []seriesRow {
+	out := make([]seriesRow, 0, info.width-1)
+	for col := 1; col < info.width; col++ {
+		label := cellText(columnName(info.header, col))
+		row := seriesRow{row: -1, label: label, unit: unitOf(label)}
+		figures := 0
+		for _, cells := range section.Rows {
+			text := ""
+			if col < len(cells) {
+				text = cellText(cells[col])
+			}
+			fig, ok := figureOf(text, label)
+			if !ok {
+				row.values = append(row.values, 0)
+				row.text = append(row.text, "")
+				continue
+			}
+			figures++
+			row.values = append(row.values, fig.value)
+			row.text = append(row.text, text)
+		}
+		if figures == 0 {
+			continue
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+// mergeUnits folds the unit 万 into 万元 when a table holds both: the
+// column writes one of them with one character and the other with two.
+// A row that counts shares is left alone — 万股 is not 万元.
+func mergeUnits(series []seriesRow) {
+	hasYuan := false
+	for _, row := range series {
+		if row.unit == "万元" {
+			hasYuan = true
+			break
+		}
+	}
+	if !hasYuan {
+		return
+	}
+	for i := range series {
+		if series[i].unit != "万" {
+			continue
+		}
+		if strings.Contains(series[i].label, "股") {
+			continue
+		}
+		series[i].unit = "万元"
+	}
+}
+
+// periodLabels are the report periods of a table, in the order the table
+// holds them.
+func (info tableInfo) periodLabels() []string {
+	if len(info.periodRows) > 0 {
+		return info.periodRows
+	}
+	out := make([]string, 0, len(info.periodCols))
+	for _, col := range info.periodCols {
+		out = append(out, periodLabel(columnName(info.header, col)))
 	}
 	return out
 }
@@ -304,7 +443,7 @@ func renderGrid(section Section, index int, plan Plan, heading string) string {
 	info := analyzeTable(section)
 	picked := pickedLabels(index, plan)
 	var b strings.Builder
-	if len(info.periodCols) >= 2 {
+	if len(info.series) > 0 {
 		b.WriteString(renderSeriesCharts(info, heading, picked))
 	} else if info.valueCol >= 0 {
 		b.WriteString(renderValueChart(section, info, heading))
@@ -317,10 +456,7 @@ func renderGrid(section Section, index int, plan Plan, heading string) string {
 // periods: one chart for the indicators that share a unit, so that no
 // chart ever puts yuan on the same axis as percent.
 func renderSeriesCharts(info tableInfo, heading string, picked map[string]bool) string {
-	periods := make([]string, 0, len(info.periodCols))
-	for _, col := range info.periodCols {
-		periods = append(periods, periodLabel(columnName(info.header, col)))
-	}
+	periods := info.periodLabels()
 	// The columns run from the newest to the oldest; a chart reads from
 	// the oldest to the newest.
 	periods = reversed(periods)
@@ -353,31 +489,87 @@ func renderSeriesCharts(info tableInfo, heading string, picked map[string]bool) 
 			continue
 		}
 		series := pickSeries(all, picked, 6)
-		svg := lineChart(periods, series, unit)
-		if svg == "" {
-			continue
-		}
-		b.WriteString("<div class=\"chart-card\">")
-		b.WriteString("<div class=\"chart-title\">")
-		b.WriteString(escape(chartTitle(heading, series, unit)))
-		b.WriteString("</div>")
-		note := "按报告期排列，数据取自原文表格"
+		// Indicators whose figures are of another size get a chart of
+		// their own: on one scale they would lie flat on the bottom.
+		clusters := magnitudeClusters(series)
+		note := ""
 		if len(all) > len(series) {
-			note = fmt.Sprintf("按报告期排列；另有 %d 项在下面的表里", len(all)-len(series))
+			// The chart does not hold every indicator of the table: the
+			// reader is told where the rest of them are.
+			note = fmt.Sprintf("另有 %d 项见下表", len(all)-len(series))
 		}
-		b.WriteString("<div class=\"chart-note\">")
-		b.WriteString(escape(note))
-		b.WriteString("</div>")
-		b.WriteString(svg)
-		b.WriteString(legend(series))
-		b.WriteString("</div>")
-		drawn++
-		if drawn >= 4 {
-			break
+		for i, cluster := range clusters {
+			if drawn >= 6 {
+				break
+			}
+			svg := lineChart(periods, cluster, unit)
+			if svg == "" {
+				continue
+			}
+			b.WriteString("<div class=\"chart-card\">")
+			b.WriteString("<div class=\"chart-title\">")
+			b.WriteString(escape(chartTitle(cluster, unit, heading)))
+			b.WriteString("</div>")
+			if i == 0 && note != "" {
+				b.WriteString("<div class=\"chart-note\">")
+				b.WriteString(escape(note))
+				b.WriteString("</div>")
+			}
+			b.WriteString(svg)
+			b.WriteString(legend(cluster))
+			b.WriteString("</div>")
+			drawn++
 		}
 	}
 	b.WriteString("</div>")
 	return b.String()
+}
+
+// magnitudeClusters are the groups of indicators that may share one
+// scale. An indicator whose figures are far smaller than another's would
+// lie flat on the bottom of the chart, so it is drawn on its own.
+func magnitudeClusters(series []chartSeries) [][]chartSeries {
+	if len(series) < 2 {
+		return [][]chartSeries{series}
+	}
+	// The figures of the whole group set the scale of the chart: an
+	// indicator that is far below them is drawn on a scale of its own.
+	peak := 0.0
+	for _, one := range series {
+		if size := seriesPeak(one); size > peak {
+			peak = size
+		}
+	}
+	big, small := make([]chartSeries, 0, len(series)), make([]chartSeries, 0, len(series))
+	for _, one := range series {
+		if seriesPeak(one) < peak/6 {
+			small = append(small, one)
+			continue
+		}
+		big = append(big, one)
+	}
+	out := make([][]chartSeries, 0, 2)
+	if len(big) > 0 {
+		out = append(out, big)
+	}
+	if len(small) > 0 {
+		out = append(out, magnitudeClusters(small)...)
+	}
+	return out
+}
+
+// seriesPeak is how far the figures of a series reach.
+func seriesPeak(one chartSeries) float64 {
+	peak := 0.0
+	for i, value := range one.values {
+		if i < len(one.text) && one.text[i] == "" {
+			continue
+		}
+		if math.Abs(value) > peak {
+			peak = math.Abs(value)
+		}
+	}
+	return peak
 }
 
 // pickSeries are the indicators a chart draws: the ones the model pointed
@@ -437,20 +629,86 @@ func sortSeries(items []chartSeries, score func(chartSeries) int) {
 	}
 }
 
-// chartTitle is the name of a chart: the heading the table stands under
-// names it, and the unit it is counted in says which figures it holds.
-func chartTitle(heading string, series []chartSeries, unit string) string {
-	title := heading
-	if title == "" && len(series) > 0 {
-		title = series[0].label
+// chartTitle is the name of a chart: the names of the indicators it
+// draws, and the unit they are counted in.
+//
+// Every word of it comes from the column. A chart is named after what it
+// holds, never after the section it stands under — the section is named
+// on the page already, and a chart that repeats it says nothing of its
+// own.
+func chartTitle(series []chartSeries, unit string, heading string) string {
+	if len(series) == 0 {
+		return heading
 	}
-	if unit != "" {
-		if title == "" {
-			return unit
+	names := make([]string, 0, len(series))
+	for _, one := range series {
+		names = append(names, trimUnitSuffix(one.label, unit))
+	}
+	title := strings.Join(names, "、")
+	if unit == "" {
+		// The names of the indicators say nothing of what they measure:
+		// the section they stand under names it.
+		if heading != "" {
+			return heading + " · " + title
 		}
-		return title + "（" + unit + "）"
+		return title
+	}
+	if len(names) > 3 {
+		title = strings.Join(names[:3], "、") + fmt.Sprintf(" 等 %d 项", len(names))
+	}
+	if !namesShowUnit(names, unit) {
+		title += "（" + unit + "）"
 	}
 	return title
+}
+
+// namesShowUnit tells that the names still name the unit themselves: a
+// label like "归母净利(未调整:万)" says 万 in the middle of itself, and
+// the unit need not be said twice.
+func namesShowUnit(names []string, unit string) bool {
+	for _, name := range names {
+		for _, open := range []string{"(", "（", ":", "："} {
+			if strings.Contains(name, open+unit+")") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// trimUnitSuffix takes the unit off the end of a name: "每股收益(元)"
+// becomes "每股收益", so that a chart can say the unit once for all the
+// indicators it draws.
+func trimUnitSuffix(label, unit string) string {
+	if unit == "" {
+		return label
+	}
+	for _, suffix := range []string{"(" + unit + ")", "（" + unit + "）"} {
+		if strings.HasSuffix(label, suffix) {
+			return strings.TrimSpace(strings.TrimSuffix(label, suffix))
+		}
+	}
+	// A column that writes one unit with one character and another with
+	// two means the same unit twice.
+	if unit == "万元" && strings.HasSuffix(label, "(万)") {
+		return strings.TrimSpace(strings.TrimSuffix(label, "(万)"))
+	}
+	if unit == "万" && strings.HasSuffix(label, "(万元)") {
+		return strings.TrimSpace(strings.TrimSuffix(label, "(万元)"))
+	}
+	return label
+}
+
+// valueChartTitle is the name of a bar chart: the column of the table it
+// draws. The section it stands under is named on the page already.
+func valueChartTitle(heading string, info tableInfo) string {
+	name := cellText(columnName(info.header, info.valueCol))
+	// A column without a name of its own, or one that names a period
+	// only, is named by the section instead.
+	if name == "" || len([]rune(name)) < 3 {
+		return heading
+	}
+	return name
 }
 
 // renderValueChart draws the figures of the one column of a table that
@@ -491,23 +749,17 @@ func renderValueChart(section Section, info tableInfo, heading string) string {
 	}
 	var b strings.Builder
 	b.WriteString("<div class=\"chart-grid\" style=\"margin-bottom:12px\">")
+	title := valueChartTitle(heading, info)
 	b.WriteString("<div class=\"chart-card\">")
 	b.WriteString("<div class=\"chart-title\">")
-	if heading != "" {
-		b.WriteString(escape(heading))
-	} else {
-		b.WriteString(escape(columnName(info.header, info.valueCol)))
-	}
-	if unit != "" {
+	b.WriteString(escape(title))
+	if unit != "" && !strings.Contains(title, unit) {
 		b.WriteString("<span class=\"chart-unit\">单位：")
 		b.WriteString(escape(unit))
 		b.WriteString("</span>")
 	}
 	b.WriteString("</div>")
 	if info.composition {
-		b.WriteString("<div class=\"chart-note\">")
-		b.WriteString(escape(columnName(info.header, info.valueCol)))
-		b.WriteString(" · 各部分占整体的比例</div>")
 		parts := items
 		if len(parts) > 10 {
 			parts = parts[:10]
@@ -515,7 +767,6 @@ func renderValueChart(section Section, info tableInfo, heading string) string {
 		b.WriteString(stackBar(parts))
 		b.WriteString(stackLegend(parts))
 	} else {
-		b.WriteString("<div class=\"chart-note\">按数值从大到小排列</div>")
 		shown := items
 		if len(shown) > 12 {
 			shown = shown[:12]
@@ -778,7 +1029,6 @@ func planChart(chart Chart) string {
 	b.WriteString("<div class=\"chart-title\">")
 	b.WriteString(escape(chart.Title))
 	b.WriteString("</div>")
-	b.WriteString("<div class=\"chart-note\">AI 挑选，数据取自原文</div>")
 	b.WriteString(barChart(items, ""))
 	b.WriteString("</div>")
 	return b.String()

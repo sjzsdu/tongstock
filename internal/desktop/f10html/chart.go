@@ -94,9 +94,15 @@ func lineChart(periods []string, series []chartSeries, unit string) string {
 	}
 
 	// The periods along the bottom. The first and the last sit at the
-	// edge of the chart, so they are held by their own side.
+	// edge of the chart, so they are held by their own side. A chart with
+	// many periods keeps a few of them, so that the labels do not
+	// collide.
+	labelStep := 1
+	if len(periods) > 8 {
+		labelStep = (len(periods) + 9) / 10
+	}
 	for i, period := range periods {
-		if len(periods) > 8 && i%2 == 1 && i != len(periods)-1 {
+		if i != 0 && i != len(periods)-1 && i%labelStep != 0 {
 			continue
 		}
 		anchor := "middle"
@@ -110,27 +116,35 @@ func lineChart(periods []string, series []chartSeries, unit string) string {
 			x(i), chartHeight-8, anchor, escape(period)))
 	}
 
-	// The lines themselves.
+	// The lines themselves. A period the column did not fill breaks
+	// the line, so that a missing period is never drawn as a fall to
+	// zero.
 	for s, one := range series {
 		color := seriesColors[s%len(seriesColors)]
-		var points []string
-		var area strings.Builder
-		area.WriteString(fmt.Sprintf("M %g %g ", x(0), chartPadTop+innerHeight))
-		for i, value := range one.values {
-			points = append(points, fmt.Sprintf("%g,%g", x(i), y(value)))
+		for _, run := range figureRuns(one) {
+			var points []string
+			for _, i := range run {
+				points = append(points, fmt.Sprintf("%g,%g", x(i), y(one.values[i])))
+			}
+			if len(run) > 1 && len(series) == 1 {
+				var area strings.Builder
+				area.WriteString(fmt.Sprintf("M %g %g ", x(run[0]), chartPadTop+innerHeight))
+				for _, i := range run {
+					area.WriteString(fmt.Sprintf("L %g %g ", x(i), y(one.values[i])))
+				}
+				area.WriteString(fmt.Sprintf("L %g %g Z", x(run[len(run)-1]), chartPadTop+innerHeight))
+				b.WriteString(fmt.Sprintf("<path d=\"%s\" fill=\"%s\" fill-opacity=\"0.12\"/>\n", area.String(), color))
+			}
+			if len(run) > 1 {
+				b.WriteString(fmt.Sprintf("<polyline points=\"%s\" fill=\"none\" stroke=\"%s\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n",
+					strings.Join(points, " "), color))
+			}
 		}
-		area.WriteString("L ")
-		for i, value := range one.values {
-			area.WriteString(fmt.Sprintf("%g %g ", x(i), y(value)))
-		}
-		area.WriteString(fmt.Sprintf("L %g %g Z", x(len(one.values)-1), chartPadTop+innerHeight))
-		if len(series) == 1 {
-			b.WriteString(fmt.Sprintf("<path d=\"%s\" fill=\"%s\" fill-opacity=\"0.12\"/>\n", area.String(), color))
-		}
-		b.WriteString(fmt.Sprintf("<polyline points=\"%s\" fill=\"none\" stroke=\"%s\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n",
-			strings.Join(points, " "), color))
 		// The figures themselves, each with the cell it stands for.
 		for i, value := range one.values {
+			if i >= len(one.text) || one.text[i] == "" {
+				continue
+			}
 			b.WriteString(fmt.Sprintf("<circle cx=\"%g\" cy=\"%g\" r=\"3\" fill=\"%s\"><title>%s %s</title></circle>\n",
 				x(i), y(value), color, escape(one.label+" "+one.text[i]), escape(one.text[i])))
 		}
@@ -141,10 +155,16 @@ func lineChart(periods []string, series []chartSeries, unit string) string {
 
 // chartRange is the scale of a chart: from the smallest figure to the
 // largest one, and through zero when the figures have both signs.
+//
+// A period without a figure does not stretch the scale: it is not a
+// figure, and the chart must not be drawn as if it were one.
 func chartRange(series []chartSeries, unit string) (float64, float64) {
 	low, high := math.Inf(1), math.Inf(-1)
 	for _, one := range series {
-		for _, value := range one.values {
+		for i, value := range one.values {
+			if i < len(one.text) && one.text[i] == "" {
+				continue
+			}
 			if value < low {
 				low = value
 			}
@@ -167,6 +187,27 @@ func chartRange(series []chartSeries, unit string) (float64, float64) {
 		high = 0
 	}
 	return low, high
+}
+
+// figureRuns are the runs of a series that hold a figure: a period the
+// column did not fill breaks the run.
+func figureRuns(one chartSeries) [][]int {
+	var out [][]int
+	var run []int
+	for i := range one.values {
+		if i < len(one.text) && one.text[i] != "" {
+			run = append(run, i)
+			continue
+		}
+		if len(run) > 0 {
+			out = append(out, run)
+			run = nil
+		}
+	}
+	if len(run) > 0 {
+		out = append(out, run)
+	}
+	return out
 }
 
 // barChart draws the figures of one column as bars, the largest first.
