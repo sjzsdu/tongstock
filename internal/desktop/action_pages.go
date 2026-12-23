@@ -503,6 +503,7 @@ func (s *signalScreenState) formCard(svc ScreenService) {
 			ui.Checkbox(s.oversold, deskSignalLabel(signalOversold))
 			ui.Text("多选表示同时满足").Style(shellMutedText)
 		})
+		ui.Text("金叉：MACD 的 DIF 上穿 DEA、KDJ 的 K 上穿 D，或短期均线上穿长期均线；死叉：反过来，短期线下穿长期线。超买：RSI 高于 80 或 KDJ 的 J 高于 100，短期涨得过热；超卖：RSI 低于 20 或 KDJ 的 J 低于 0，短期跌得过冷。信号都按最新一根 K 线判断。").Style(shellMutedText)
 		ui.Show(func() bool { return s.message.Get() != "" }, func() {
 			ui.Text(func() string { return s.message.Get() }).Style(style.Of(
 				style.FontSize(shell.FontBody),
@@ -540,7 +541,9 @@ func (s *signalScreenState) poolPicker(svc ScreenPoolService) {
 					return "手动输入代码"
 				}
 				if p, ok := byID[id]; ok {
-					return methodPoolOptionLabel(p) + " · " + methodPoolSizeText(p)
+					// 按代码筛选用的是池当前的全部成分股，所以只写当前规模；
+					// 回测池的口径只在方法向导里解释。
+					return methodPoolOptionLabel(p) + " · " + methodPoolCurrentSizeText(p)
 				}
 				return id
 			}).Label("股票池")

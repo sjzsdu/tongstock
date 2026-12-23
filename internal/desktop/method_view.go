@@ -248,14 +248,32 @@ type MethodPoolOption struct {
 	// 读不到时页面上写「规模未知」，不写 0。
 	Size      int
 	SizeKnown bool
+	// Preview 是当前名单的前几只，写成「代码 名称」；空 = 没有读到。
+	Preview []string
+	// BacktestSize 是历史回测实际使用的股票数。自建池里市值、价格等
+	// 当日条件不参与历史验证，所以它可能大于当前池规模。
+	BacktestSize      int
+	BacktestSizeKnown bool
 	// Custom 是用户自建的池。
 	Custom bool
 	// Default 是默认池：不指定股票池时用它。
 	Default bool
 }
 
-// methodPoolSizeText 是池的规模那一行。
+// methodPoolSizeText 是池的规模那一行。当前规模和回测规模不同时两个都写，
+// 因为回测只保留时点安全的条件，池看起来会更宽。
 func methodPoolSizeText(p MethodPoolOption) string {
+	if !p.SizeKnown {
+		return "规模未知"
+	}
+	if p.BacktestSizeKnown && p.BacktestSize != p.Size {
+		return fmt.Sprintf("当前 %d 只 / 回测 %d 只", p.Size, p.BacktestSize)
+	}
+	return fmt.Sprintf("%d 只", p.Size)
+}
+
+// methodPoolCurrentSizeText 是池当前有多少只成分股，不写回测规模。
+func methodPoolCurrentSizeText(p MethodPoolOption) string {
 	if !p.SizeKnown {
 		return "规模未知"
 	}
@@ -308,25 +326,37 @@ func methodPoolPicker(pools *ui.Async[[]MethodPoolOption], selected *ui.Signal[s
 // methodPoolRow 是池列表里的一行。
 func methodPoolRow(p MethodPoolOption, selected *ui.Signal[string]) {
 	id := p.ID
-	ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Align(style.Center))).Children(func() {
-		ui.Text(func() string {
-			mark := "  "
-			if selected.Get() == id {
-				mark = "✓ "
-			}
-			return mark + methodPoolOptionLabel(p) + " · " + methodPoolSizeText(p)
-		}).Style(style.Of(
-			style.FontSize(shell.FontBody),
-			style.TextColor(func() style.Color {
+	ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space4))).Children(func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Align(style.Center))).Children(func() {
+			ui.Text(func() string {
+				mark := "  "
 				if selected.Get() == id {
-					return shell.StatusOK
+					mark = "✓ "
 				}
-				return shell.Text
-			}),
-		)).OnClick(func() { selected.Set(id) })
-		if p.Description != "" {
-			ui.Text(p.Description).Style(shellMutedText)
-		}
+				return mark + methodPoolOptionLabel(p) + " · " + methodPoolSizeText(p)
+			}).Style(style.Of(
+				style.FontSize(shell.FontBody),
+				style.TextColor(func() style.Color {
+					if selected.Get() == id {
+						return shell.StatusOK
+					}
+					return shell.Text
+				}),
+			)).OnClick(func() { selected.Set(id) })
+			if p.Description != "" {
+				ui.Text(p.Description).Style(shellMutedText)
+			}
+		})
+		// 选中的池把当前名单的前几只摊开：只写「有多少只」看不出池里装的是
+		// 什么，用户还得跳到股票池页去确认。
+		ui.Show(func() bool { return selected.Get() == id && len(p.Preview) > 0 }, func() {
+			ui.Text(fmt.Sprintf("名单前 %d 只：%s", len(p.Preview), strings.Join(p.Preview, "、"))).Style(shellMutedText)
+		})
+		ui.Show(func() bool {
+			return selected.Get() == id && p.BacktestSizeKnown && p.BacktestSize != p.Size
+		}, func() {
+			ui.Text("回测只保留交易所、板块、ST 这类时点安全条件；市值、价格等当日条件不参与历史验证，所以回测池更大。").Style(shellMutedText)
+		})
 	})
 }
 

@@ -25,6 +25,7 @@ var (
 	seedSplit         string
 	seedTrials        int
 	seedCandidateFile string
+	seedForce         bool
 )
 
 var methodLibrarySeedCmd = &cobra.Command{
@@ -106,6 +107,7 @@ var methodLibrarySeedCmd = &cobra.Command{
 			SplitType:       seedSplit,
 			DiscoveryTrials: seedTrials,
 			Candidates:      extraCandidates,
+			ForceRevalidate: seedForce,
 		})
 		if err != nil {
 			return fmt.Errorf("seed methods failed (fail closed): %w", err)
@@ -138,5 +140,6 @@ func init() {
 	methodLibrarySeedCmd.Flags().StringVar(&seedSplit, "split", "", "切分类型: fixed / walk_forward（空=walk_forward）")
 	methodLibrarySeedCmd.Flags().IntVar(&seedTrials, "trials", 1, "发现阶段尝试次数（多重检验惩罚）")
 	methodLibrarySeedCmd.Flags().StringVar(&seedCandidateFile, "candidate", "", "自定义候选方法 JSON 文件（与内置种子同管线验证并注册）")
+	methodLibrarySeedCmd.Flags().BoolVar(&seedForce, "force", false, "忽略「同内容方法已登记且证据仍可用」的幂等跳过，强制用当前数据重跑验证")
 	methodLibraryCmd.AddCommand(methodLibrarySeedCmd)
 }

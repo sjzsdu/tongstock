@@ -51,7 +51,16 @@ type BacktestConfig struct {
 	PositionPct float64 // 仓位占比 (0,1]，0=满仓
 	CostModel   trading.CostModel
 	Constraints trading.TradingConstraints
+	// WarmupBars 是序列开头仅用于指标预热的 K 线根数：这些 bar 进入 history
+	// 参与指标计算，但不产生信号、不交易、不记净值。没有预热，60 日均线类
+	// 方法在 63 个交易日的验证窗口里几乎没有可交易日，会被误判成「没信号」。
+	WarmupBars int
 }
+
+// maxHistoryBars 是交给执行器的指标窗口上限。MA/RSI/布林等滚动指标只看最近
+// N 根，EMA/MACD 在 260 根后对最新值的影响已衰减到 1e-9 量级；用定长窗口
+// 既保持语义一致，又避免逐 bar 复制全历史带来的 O(n²) 开销。
+const maxHistoryBars = 260
 
 // DefaultBacktestConfig 默认严格回测配置。
 func DefaultBacktestConfig() BacktestConfig {
@@ -92,6 +101,9 @@ func RunBacktest(ctx context.Context, m *methods.CompiledMethod, bars []Backtest
 	if cfg.PositionPct <= 0 || cfg.PositionPct > 1 {
 		return nil, fmt.Errorf("position pct must be in (0, 1]")
 	}
+	if cfg.WarmupBars < 0 || cfg.WarmupBars > len(bars)-2 {
+		return nil, fmt.Errorf("warmup bars %d leaves no tradable bars in %d", cfg.WarmupBars, len(bars))
+	}
 
 	cash := cfg.InitialCash
 	var (
@@ -107,6 +119,11 @@ func RunBacktest(ctx context.Context, m *methods.CompiledMethod, bars []Backtest
 			return nil, err
 		}
 		bar := bars[i]
+
+		// 预热段只喂指标，不产生任何订单与净值点。
+		if i < cfg.WarmupBars {
+			continue
+		}
 
 		// 1. 在当日开盘执行上一交易日收盘后产生的信号。
 		// 订单只在下一根真实 K 线尝试一次；停牌/涨跌停时不伪造成交。
@@ -141,9 +158,13 @@ func RunBacktest(ctx context.Context, m *methods.CompiledMethod, bars []Backtest
 			continue
 		}
 		mBar := bar.ToMethodsBar()
-		history := make([]methods.Bar, i+1)
-		for j := 0; j <= i; j++ {
-			history[j] = bars[j].ToMethodsBar()
+		historyStart := 0
+		if i+1 > maxHistoryBars {
+			historyStart = i + 1 - maxHistoryBars
+		}
+		history := make([]methods.Bar, i+1-historyStart)
+		for j := historyStart; j <= i; j++ {
+			history[j-historyStart] = bars[j].ToMethodsBar()
 		}
 
 		// 2. 收盘后评估信号，仅生成待执行订单，不提前改变持仓。
@@ -175,6 +196,30 @@ func RunBacktest(ctx context.Context, m *methods.CompiledMethod, bars []Backtest
 		equity = append(equity, EquityPoint{Date: bar.Date, Equity: cash + positionValue(position, bar.Close)})
 	}
 
+	// 段末仍持仓的在最后收盘价上强制平仓：不这样做，长持有期的方法在每个
+	// 验证窗口里都没有一笔「已完成交易」，会被当成没交易而直接丢掉。
+	if position != nil && len(bars) > 0 {
+		last := bars[len(bars)-1]
+		if last.Close > 0 {
+			price := last.Close * (1 - cfg.CostModel.SlippageBps/10_000)
+			cost := cfg.CostModel.CalculateCost(trading.OrderSell, price, position.quantity)
+			fill := &trading.Fill{
+				StockCode: position.code, Side: trading.OrderSell, Quantity: position.quantity,
+				Price: price, SignalPrice: price, ExecutionDate: mustParseDate(last.Date),
+				Cost: cost, Status: trading.FillFilled,
+			}
+			gross := (price - position.entryPrice) * float64(position.quantity)
+			netPnL := gross - position.buyCost - cost.Total
+			trades = append(trades, makeTrade(position, fill, last, last.Date, netPnL))
+			cash += price*float64(position.quantity) - cost.Total
+			totalCost += cost.Total
+			position = nil
+			if len(equity) > 0 {
+				equity[len(equity)-1].Equity = cash
+			}
+		}
+	}
+
 	stats := computeStats(trades, equity, cfg.InitialCash, totalCost)
 	return &BacktestResult{
 		Trades: trades, EquityCurve: equity, Stats: stats,
@@ -204,7 +249,13 @@ func positionValue(p *positionState, currentPrice float64) float64 {
 }
 
 func tryBuy(cfg BacktestConfig, cash float64, bar BacktestBar, signalDate string) *positionState {
-	if cash <= 0 || bar.Open <= 0 {
+	return tryBuyWithBudget(cfg, cash*cfg.PositionPct, bar, signalDate)
+}
+
+// tryBuyWithBudget 在给定预算内买入。组合回测用它把「净值 × 仓位比例」
+// 作为单笔预算，而不是把整笔现金当上限。
+func tryBuyWithBudget(cfg BacktestConfig, budget float64, bar BacktestBar, signalDate string) *positionState {
+	if budget <= 0 || bar.Open <= 0 {
 		return nil
 	}
 	// 涨跌停检查
@@ -214,7 +265,6 @@ func tryBuy(cfg BacktestConfig, cash float64, bar BacktestBar, signalDate string
 			return nil // 涨停无法买入
 		}
 	}
-	budget := cash * cfg.PositionPct
 	price := bar.Open * (1 + cfg.CostModel.SlippageBps/10_000)
 	adjusted := cfg.Constraints.MaxQuantityAtPriceLimit(price, budget)
 	for adjusted > 0 {

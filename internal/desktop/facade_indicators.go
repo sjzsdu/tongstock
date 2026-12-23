@@ -144,7 +144,7 @@ func SignalKinds() []string {
 }
 
 // Screen computes the indicators of the given codes and keeps those whose
-// bars carry the requested signal (all when signal is empty).
+// latest bar carries the requested signal (all when signal is empty).
 func (f *Facade) Screen(ctx context.Context, codes []string, period, kind string) ([]ScreenRow, error) {
 	period = strings.ToLower(strings.TrimSpace(period))
 	if period == "" {
@@ -180,18 +180,10 @@ func (f *Facade) Screen(ctx context.Context, codes []string, period, kind string
 		last := view.Rows[len(view.Rows)-1]
 		row.Date, row.Close, row.MA5, row.MA10, row.MA20 = last.Date, last.Close, last.MA5, last.MA10, last.MA20
 		row.DIF, row.K, row.J, row.Signals = last.DIF, last.K, last.J, last.Signals
-		if want != "" {
-			found := false
-			for _, r := range view.Rows {
-				if strings.Contains(r.Signals, string(want)) {
-					found = true
-					row.Signals = r.Signals
-					break
-				}
-			}
-			if !found {
-				continue
-			}
+		// 信号只看最新一根 K 线：日期与收盘价都是这一根的，信号也必须
+		// 出现在同一根上，否则「金叉」会放进三个月前金叉过的股票。
+		if want != "" && !strings.Contains(last.Signals, string(want)) {
+			continue
 		}
 		out = append(out, row)
 	}
@@ -199,9 +191,9 @@ func (f *Facade) Screen(ctx context.Context, codes []string, period, kind string
 }
 
 // ScreenMulti computes the indicators of the given codes for several
-// signals at once and keeps the stocks that satisfy every one of them: the
-// intersection of the hits of each signal. No signal keeps every stock, one
-// signal keeps the hits of that signal.
+// signals at once and keeps the stocks whose latest bar satisfies every one
+// of them. No signal keeps every stock, one signal keeps the hits of that
+// signal.
 //
 // The rows come in the order of the codes, and the signals a row carries
 // are the ones that matched it. A signal that cannot be read fails the

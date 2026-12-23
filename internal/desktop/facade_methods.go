@@ -43,16 +43,20 @@ type MethodPoolService interface {
 }
 
 // MethodPools 读出方法能选的股票池：内置池 + 用户自建池，每个池带上它
-// 当前有多少只成分股（读不到就写「规模未知」，不写 0）。
+// 当前有多少只成分股（读不到就写「规模未知」，不写 0），以及当前名单的
+// 前几只，让用户在向导里就能确认池里装的是什么。
+//
+// 自建池还要单独报一个「回测规模」：市值、价格、换手率这些条件只有当天
+// 的值，拿它们筛历史日期等于未来函数，所以历史回测只保留交易所、板块、
+// ST 这类时点安全条件。两个数字不同时，页面必须同时写出来。
 func (f *Facade) MethodPools(ctx context.Context) ([]MethodPoolOption, error) {
 	out := []MethodPoolOption{}
 	defaultID := f.DefaultMethodPool()
 	date := f.latestTradeDate(ctx)
+	names := f.stockNames()
 	for _, p := range universe.Catalog() {
 		opt := MethodPoolOption{ID: p.ID, Name: p.Name, Description: p.Description, Default: p.ID == defaultID}
-		if size, ok := f.poolSize(ctx, p.ID, date); ok {
-			opt.Size, opt.SizeKnown = size, true
-		}
+		f.fillPoolOption(ctx, &opt, date, names, false)
 		out = append(out, opt)
 	}
 	if f.pools != nil {
@@ -62,13 +66,63 @@ func (f *Facade) MethodPools(ctx context.Context) ([]MethodPoolOption, error) {
 		}
 		for _, p := range userPools {
 			opt := MethodPoolOption{ID: universe.CustomPrefix + p.ID, Name: p.Name, Description: p.Description, Custom: true}
-			if size, ok := f.poolSize(ctx, opt.ID, date); ok {
-				opt.Size, opt.SizeKnown = size, true
-			}
+			f.fillPoolOption(ctx, &opt, date, names, true)
 			out = append(out, opt)
 		}
 	}
 	return out, nil
+}
+
+// fillPoolOption 给一个池填上规模、名单预览和回测规模。读不出来的字段
+// 保持未知，页面写「规模未知」，不写 0。
+func (f *Facade) fillPoolOption(ctx context.Context, opt *MethodPoolOption, date string, names map[string]string, custom bool) {
+	codes, ok := f.poolCodes(ctx, opt.ID, date, false)
+	if ok {
+		opt.Size, opt.SizeKnown = len(codes), true
+		opt.Preview = poolPreview(codes, names, 8)
+	}
+	if !custom {
+		return
+	}
+	if backtest, ok := f.poolCodes(ctx, opt.ID, date, true); ok {
+		opt.BacktestSize, opt.BacktestSizeKnown = len(backtest), true
+	}
+}
+
+// poolPreview 是池名单的前几只，写成「代码 名称」，让用户不用离开向导
+// 就能看见池里装的是什么股票。
+func poolPreview(codes []string, names map[string]string, limit int) []string {
+	if limit <= 0 {
+		return nil
+	}
+	out := make([]string, 0, limit)
+	for _, code := range codes {
+		if len(out) >= limit {
+			break
+		}
+		if name := names[code]; name != "" {
+			out = append(out, code+" "+name)
+			continue
+		}
+		out = append(out, code)
+	}
+	return out
+}
+
+// stockNames 是代码到股票名称的映射；读不到就返回空表，页面只写代码。
+func (f *Facade) stockNames() map[string]string {
+	names := map[string]string{}
+	if f.stockinfo == nil {
+		return names
+	}
+	infos, err := f.stockinfo.GetAll()
+	if err != nil {
+		return names
+	}
+	for _, info := range infos {
+		names[info.Code] = info.Name
+	}
+	return names
 }
 
 // ScreenPoolCodes 把一个股票池解析成最新交易日的成分股代码，供「按代码
@@ -103,17 +157,18 @@ func (f *Facade) DefaultMethodPool() string {
 	return universe.DefaultPoolID
 }
 
-// poolSize 是这个池现在有多少只成分股；读不出来时第二个返回值是 false，
-// 页面上写「规模未知」而不是 0。
-func (f *Facade) poolSize(ctx context.Context, poolID, date string) (int, bool) {
+// poolCodes 解析池的成分股；读不出来时第二个返回值是 false，页面上写
+// 「规模未知」而不是 0。pitSafe 为 true 时只保留时点安全的条件，那是
+// 历史回测真正能用的池。
+func (f *Facade) poolCodes(ctx context.Context, poolID, date string, pitSafe bool) ([]string, bool) {
 	if f.universes == nil || date == "" {
-		return 0, false
+		return nil, false
 	}
-	codes, err := f.universes.Resolve(ctx, poolID, date, true)
+	codes, err := f.universes.Resolve(ctx, poolID, date, pitSafe)
 	if err != nil {
-		return 0, false
+		return nil, false
 	}
-	return len(codes), true
+	return codes, true
 }
 
 // latestTradeDate 是本地最新的交易日：股票池的成分按这一天的状态重建。

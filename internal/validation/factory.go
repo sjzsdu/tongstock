@@ -3,6 +3,7 @@ package validation
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -63,7 +64,7 @@ func (f *Factory) Run(ctx context.Context, job ValidationJob) (*EvidenceBundle, 
 
 // runSingle 单标的验证。
 func (f *Factory) runSingle(ctx context.Context, job ValidationJob, code string) (*EvidenceBundle, error) {
-	dateStart, dateEnd, dates, err := f.resolveDateRange(ctx, job, code)
+	dateStart, dateEnd, dates, bars, err := f.resolveDateRange(ctx, job, code)
 	if err != nil {
 		return nil, err
 	}
@@ -83,17 +84,15 @@ func (f *Factory) runSingle(ctx context.Context, job ValidationJob, code string)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		segBars, err := f.deps.Bars.LoadBars(ctx, job.SnapshotID, code, spec.DateStart, spec.DateEnd)
+		segBars, warmup, err := segmentBarsWithWarmup(bars, spec.DateStart, spec.DateEnd)
 		if err != nil {
-			return nil, fmt.Errorf("load bars for %s %s: %w", spec.Name, code, err)
-		}
-		if len(segBars) == 0 {
-			return nil, fmt.Errorf("segment %s has no real bars for %s: fail closed", spec.Name, code)
+			return nil, fmt.Errorf("segment %s for %s: %w", spec.Name, code, err)
 		}
 		cfg, err := f.backtestConfig(job)
 		if err != nil {
 			return nil, err
 		}
+		cfg.WarmupBars = warmup
 		result, err := RunBacktest(ctx, f.deps.Method, segBars, cfg)
 		if err != nil {
 			return nil, fmt.Errorf("backtest segment %s: %w", spec.Name, err)
@@ -106,8 +105,8 @@ func (f *Factory) runSingle(ctx context.Context, job ValidationJob, code string)
 			Stats:   result.Stats,
 			Trades:  result.Trades,
 		})
-		if spec.Name != "train" && spec.Name != "valid" {
-			oosObservationCount += len(segBars)
+		if isOosSegment(spec.Name) {
+			oosObservationCount += len(segBars) - warmup
 		}
 	}
 
@@ -131,6 +130,7 @@ func (f *Factory) runSingle(ctx context.Context, job ValidationJob, code string)
 		return nil, fmt.Errorf("benchmark %s has no returns: fail closed", benchmarkCode)
 	}
 	oosStats.BenchmarkReturn = computeBenchmarkReturn(rets)
+	oosStats.BenchmarkSharpe = computeBenchmarkSharpe(rets)
 	oosStats.ExcessReturn = oosStats.TotalReturn - oosStats.BenchmarkReturn
 
 	return f.assemble(job, segResults, oosStats, oosObservationCount, 0, 0, nil, plan.Split)
@@ -215,61 +215,81 @@ func (f *Factory) runUniverse(ctx context.Context, job ValidationJob) (*Evidence
 	if err != nil {
 		return nil, err
 	}
+	portfolioCfg := PortfolioConfig{
+		InitialCash:  cfg.InitialCash,
+		PositionPct:  cfg.PositionPct,
+		MaxPositions: f.deps.Method.Scope.MaxPositions,
+		CostModel:    cfg.CostModel,
+		Constraints:  cfg.Constraints,
+	}
 
 	// 等权全池基准：按窗口累计每日横截面平均收益，避免用单标的冒充市场。
-	windowReturns := make([]map[string]float64, len(plan.Segments))
 	windowSums := make([]map[string]float64, len(plan.Segments))
 	windowCounts := make([]map[string]int, len(plan.Segments))
+	windowBenchSharpe := make([]float64, len(plan.Segments))
 	for i := range plan.Segments {
-		windowReturns[i] = map[string]float64{}
 		windowSums[i] = map[string]float64{}
 		windowCounts[i] = map[string]int{}
 	}
 
-	segResults := make([]SegmentResult, 0, len(loaded)*len(plan.Segments))
-	validCodes := 0
+	segResults := make([]SegmentResult, 0, len(plan.Segments))
+	seenCodes := map[string]bool{}
 	oosObservationCount := 0
-	for _, cb := range loaded {
+	for i, spec := range plan.Segments {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		codeHasData := false
-		for i, spec := range plan.Segments {
-			segBars := barsInRange(cb.bars, spec.DateStart, spec.DateEnd)
-			if len(segBars) < 2 {
+		series := make([]PortfolioSeries, 0, len(loaded))
+		for _, cb := range loaded {
+			i0 := sort.Search(len(cb.bars), func(j int) bool { return cb.bars[j].Date >= spec.DateStart })
+			hi := sort.Search(len(cb.bars), func(j int) bool { return cb.bars[j].Date > spec.DateEnd })
+			if hi-i0 < 2 {
 				continue
 			}
-			result, err := RunBacktest(ctx, f.deps.Method, segBars, cfg)
-			if err != nil {
-				return nil, fmt.Errorf("backtest %s segment %s: %w", cb.code, spec.Name, err)
+			lo := i0 - maxWarmupBars
+			if lo < 0 {
+				lo = 0
 			}
-			codeHasData = true
-			segResults = append(segResults, SegmentResult{
-				Segment: spec.Name,
-				Code:    cb.code,
-				Start:   spec.DateStart,
-				End:     spec.DateEnd,
-				Stats:   result.Stats,
-				Trades:  result.Trades,
-			})
+			series = append(series, PortfolioSeries{Code: cb.code, Bars: cb.bars[lo:hi]})
+			seenCodes[cb.code] = true
 			if isOosSegment(spec.Name) {
-				oosObservationCount += len(segBars)
-				accumulateDailyReturns(windowSums[i], windowCounts[i], segBars)
+				accumulateDailyReturns(windowSums[i], windowCounts[i], cb.bars[i0:hi])
+				oosObservationCount += hi - i0
 			}
 		}
-		if codeHasData {
-			validCodes++
-		} else {
-			skipped = append(skipped, SkippedCode{Code: cb.code, Reason: "no bars in any validation segment"})
+		if len(series) < minUniverseValidCodes {
+			return nil, fmt.Errorf("segment %s has only %d codes with real bars (< %d): fail closed",
+				spec.Name, len(series), minUniverseValidCodes)
 		}
+		segCfg := portfolioCfg
+		segCfg.TradeStart = spec.DateStart
+		result, err := RunPortfolioBacktest(ctx, f.deps.Method, series, segCfg)
+		if err != nil {
+			return nil, fmt.Errorf("portfolio backtest segment %s: %w", spec.Name, err)
+		}
+		windowBenchSharpe[i] = benchmarkSharpeFromCrossSection(windowSums[i], windowCounts[i])
+		segResults = append(segResults, SegmentResult{
+			Segment: spec.Name,
+			Start:   spec.DateStart,
+			End:     spec.DateEnd,
+			Stats:   result.Stats,
+			Trades:  result.Trades,
+		})
 	}
+	validCodes := len(seenCodes)
 	if validCodes < minUniverseValidCodes {
 		return nil, fmt.Errorf("universe valid codes %d < %d after segmentation: fail closed",
 			validCodes, minUniverseValidCodes)
 	}
+	for _, cb := range loaded {
+		if !seenCodes[cb.code] {
+			skipped = append(skipped, SkippedCode{Code: cb.code, Reason: "no bars in any validation segment"})
+		}
+	}
 
 	oosStats := AggregateOosStats(segResults)
 	oosStats.BenchmarkReturn = meanWindowReturn(windowSums, windowCounts, plan.Segments)
+	oosStats.BenchmarkSharpe = meanWindowSharpe(windowBenchSharpe, plan.Segments)
 	oosStats.ExcessReturn = oosStats.TotalReturn - oosStats.BenchmarkReturn
 
 	return f.assemble(job, segResults, oosStats, oosObservationCount, len(codes), validCodes, skipped, plan.Split)
@@ -327,8 +347,8 @@ func (f *Factory) assemble(job ValidationJob, segResults []SegmentResult, oosSta
 	return bundle, nil
 }
 
-// resolveDateRange 确定回测日期范围并返回升序交易日列表。
-func (f *Factory) resolveDateRange(ctx context.Context, job ValidationJob, code string) (string, string, []string, error) {
+// resolveDateRange 确定回测日期范围并返回升序交易日列表与对应 K 线。
+func (f *Factory) resolveDateRange(ctx context.Context, job ValidationJob, code string) (string, string, []string, []BacktestBar, error) {
 	// 快照创建阶段已根据真实数据选择范围；这里只读冻结数据。
 	start := job.DateStart
 	end := job.DateEnd
@@ -341,16 +361,16 @@ func (f *Factory) resolveDateRange(ctx context.Context, job ValidationJob, code 
 
 	bars, err := f.deps.Bars.LoadBars(ctx, job.SnapshotID, code, start, end)
 	if err != nil {
-		return "", "", nil, fmt.Errorf("load bars for %s: %w", code, err)
+		return "", "", nil, nil, fmt.Errorf("load bars for %s: %w", code, err)
 	}
 	if len(bars) == 0 {
-		return "", "", nil, fmt.Errorf("no real bars for %s in [%s,%s]: fail closed", code, start, end)
+		return "", "", nil, nil, fmt.Errorf("no real bars for %s in [%s,%s]: fail closed", code, start, end)
 	}
 	dates := make([]string, len(bars))
 	for i, b := range bars {
 		dates[i] = b.Date
 	}
-	return dates[0], dates[len(dates)-1], dates, nil
+	return dates[0], dates[len(dates)-1], dates, bars, nil
 }
 
 func (f *Factory) backtestConfig(job ValidationJob) (BacktestConfig, error) {
@@ -416,14 +436,25 @@ func dedupeSortedCodes(codes []string) []string {
 	return out
 }
 
-// barsInRange 返回 [start,end] 闭区间内的 K 线（bars 已按日期升序）。
-func barsInRange(bars []BacktestBar, start, end string) []BacktestBar {
-	lo := sort.Search(len(bars), func(i int) bool { return bars[i].Date >= start })
-	hi := sort.Search(len(bars), func(i int) bool { return bars[i].Date > end })
-	if lo >= hi {
-		return nil
+// maxWarmupBars 是每个验证窗口最多回看的预热 K 线根数（约一年）。
+// 63 个交易日的样本外窗口里，MA60/KDJ 等指标若不预热，窗口前 60 天都不可用，
+// 方法会被误判成「没信号」。预热 bar 只参与指标计算，不交易、不记净值，
+// 用的是窗口之前的历史数据，不会引入未来信息。
+const maxWarmupBars = 250
+
+// segmentBarsWithWarmup 取出 [start,end] 的 K 线，并前置最多 maxWarmupBars
+// 根窗口之前的真实 K 线用于预热；返回预热根数。
+func segmentBarsWithWarmup(all []BacktestBar, start, end string) ([]BacktestBar, int, error) {
+	i0 := sort.Search(len(all), func(i int) bool { return all[i].Date >= start })
+	hi := sort.Search(len(all), func(i int) bool { return all[i].Date > end })
+	if hi-i0 < 2 {
+		return nil, 0, fmt.Errorf("segment [%s,%s] has %d real bars (need >= 2): fail closed", start, end, hi-i0)
 	}
-	return bars[lo:hi]
+	lo := i0 - maxWarmupBars
+	if lo < 0 {
+		lo = 0
+	}
+	return all[lo:hi], i0 - lo, nil
 }
 
 // accumulateDailyReturns 把一批 K 线的日收益累加到横截面聚合器（等权口径）。
@@ -456,6 +487,22 @@ func meanWindowReturn(sums []map[string]float64, counts []map[string]int, specs 
 			continue
 		}
 		total += computeBenchmarkReturn(avg)
+		windows++
+	}
+	if windows == 0 {
+		return 0
+	}
+	return total / float64(windows)
+}
+
+// meanWindowSharpe 对每个样本外窗口的等权基准夏普取均值。
+func meanWindowSharpe(sharpes []float64, specs []SegmentSpec) float64 {
+	total, windows := 0.0, 0
+	for i, spec := range specs {
+		if !isOosSegment(spec.Name) || i >= len(sharpes) {
+			continue
+		}
+		total += sharpes[i]
 		windows++
 	}
 	if windows == 0 {
@@ -526,4 +573,21 @@ func computeBenchmarkReturn(rets map[string]float64) float64 {
 		cum *= (1 + rets[d])
 	}
 	return cum - 1
+}
+
+// computeBenchmarkSharpe 计算基准日收益序列的年化夏普。
+// 没有它，「超额夏普 = 策略夏普 - 0」会把基准自身承担风险换来的收益算成策略的 alpha。
+func computeBenchmarkSharpe(rets map[string]float64) float64 {
+	if len(rets) < 2 {
+		return 0
+	}
+	series := make([]float64, 0, len(rets))
+	for _, r := range rets {
+		series = append(series, r)
+	}
+	mean, std := meanStd(series)
+	if std == 0 {
+		return 0
+	}
+	return mean / std * math.Sqrt(252)
 }

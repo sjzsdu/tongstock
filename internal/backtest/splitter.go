@@ -254,7 +254,7 @@ type WalkForwardConfig struct {
 // DefaultWalkForwardConfig 默认 Walk-Forward 配置。
 func DefaultWalkForwardConfig() WalkForwardConfig {
 	return WalkForwardConfig{
-		Windows:         3,
+		Windows:         10,
 		TrainWindowDays: 252, // 约 1 年交易日
 		ValidWindowDays: 63,  // 约 1 个季度
 		TestWindowDays:  63,  // 约 1 个季度
@@ -393,9 +393,17 @@ func (s *TimeSeriesSplitter) SplitWalkForward(dates []time.Time) (*WalkForwardRe
 		DataRange: TimeSegment{Start: dates[0], End: dates[len(dates)-1]},
 	}
 
+	// 窗口贴住数据末尾向前排：验证要回答的是「这个方法现在还行不行」，
+	// 不是「它两年前行不行」。从起点往后排会把最近一到两年的数据留在
+	// 窗口之外，证据永远停在旧行情上。
+	windowLen := cfg.TrainWindowDays + cfg.ValidWindowDays + cfg.TestWindowDays
+	firstStart := len(dates) - windowLen - (cfg.Windows-1)*cfg.StepDays
+	if firstStart < 0 {
+		firstStart = 0
+	}
 	for i := 0; i < cfg.Windows; i++ {
-		start := i * cfg.StepDays
-		end := start + cfg.TrainWindowDays + cfg.ValidWindowDays + cfg.TestWindowDays
+		start := firstStart + i*cfg.StepDays
+		end := start + windowLen
 		if end > len(dates) {
 			break
 		}

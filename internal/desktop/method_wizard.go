@@ -45,6 +45,15 @@ var wizardStepTitles = map[int]string{
 	wizardStepVerify:  "编译检查与验证",
 }
 
+// methodWizardField 是一个带可见标签的字段。控件的 Label 只给无障碍和
+// 测试用，页面上看不见，所以标签要单独写一行。
+func methodWizardField(label string, body func()) {
+	ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space4))).Children(func() {
+		ui.Text(label).Style(shellMutedText)
+		body()
+	})
+}
+
 // methodConditionRow 是一条条件：左边一个指标，中间一个比较符，右边一个
 // 数字或另一个指标。
 type methodConditionRow struct {
@@ -247,17 +256,31 @@ func MethodWizardDialog(svc any, open *ui.Signal[bool], onDone func()) {
 			// 每一步是 Show 的一支：条件读的是步数，步数一变，这一支重做，
 			// 下一步的字段才换得过来。
 			ui.Show(func() bool { return step.Get() == wizardStepName }, func() {
-				ui.TextInput(name).Placeholder("例如：放量突破 20 日新高").Label("方法名称")
-				ui.TextArea(description).Placeholder("用一句话说清这个方法在找什么样的股票…").Lines(3, 6).Label("方法说明")
+				methodWizardField("方法名称", func() {
+					// 无障碍名与可见标签错开一个字：可见标签本身也是文本，
+					// 同名会让按名字找控件先找到那行标签。
+					ui.TextInput(name).Placeholder("例如：放量突破 20 日新高").Label("方法名称输入")
+				})
+				methodWizardField("方法说明", func() {
+					ui.TextArea(description).Placeholder("用一句话说清这个方法在找什么样的股票…").Lines(3, 6).Label("方法说明")
+				})
 			})
 			ui.Show(func() bool { return step.Get() == wizardStepScope }, func() {
 				ui.Text("这个方法在哪个股票池里选股，就在哪个池上验证；不选就用默认池。").Style(shellMutedText)
 				methodPoolPicker(pools, universeID)
 				ui.Checkbox(excludeST, "排除 ST 股").Label("风险偏好")
-				ui.SelectNamed(marketState, methodMarketStateOptions, methodMarketStateLabel).Label("市场状态")
-				ui.TextInput(marketCapMin).Placeholder("例如 50").Label("市值下限（亿）")
-				ui.TextInput(marketCapMax).Placeholder("例如 500").Label("市值上限（亿）")
-				ui.TextInput(maxPositions).Placeholder("例如 8").Label("最多同时持有几只")
+				methodWizardField("市场状态", func() {
+					ui.SelectNamed(marketState, methodMarketStateOptions, methodMarketStateLabel).Label("市场状态")
+				})
+				methodWizardField("市值下限（亿元）", func() {
+					ui.TextInput(marketCapMin).Placeholder("例如 50").Label("市值下限（亿）")
+				})
+				methodWizardField("市值上限（亿元）", func() {
+					ui.TextInput(marketCapMax).Placeholder("例如 500").Label("市值上限（亿）")
+				})
+				methodWizardField("最多同时持有几只", func() {
+					ui.TextInput(maxPositions).Placeholder("例如 8").Label("最多同时持有几只")
+				})
 			})
 			ui.Show(func() bool { return step.Get() == wizardStepEntry }, func() {
 				methodConditionEditor("入场条件", &entryRows, entryJoin, rowsRev, bumpRows)
@@ -267,16 +290,32 @@ func MethodWizardDialog(svc any, open *ui.Signal[bool], onDone func()) {
 				ui.Text("出场条件可以留空：不填时由持有期和止损决定什么时候离场。").Style(shellMutedText)
 			})
 			ui.Show(func() bool { return step.Get() == wizardStepRisk }, func() {
-				ui.SelectNamed(positionMode, methodPositionModeOptions, methodPositionModeLabel).Label("仓位方式")
-				ui.TextInput(positionPct).Placeholder("例如 10").Label("每只仓位（%）")
-				ui.TextInput(holdingMin).Placeholder("例如 3").Label("最短持有（交易日）")
-				ui.TextInput(holdingMax).Placeholder("例如 20").Label("最长持有（交易日）")
-				ui.TextInput(stopLoss).Placeholder("例如 -7").Label("止损（%，负数）")
-				ui.TextInput(takeProfit).Placeholder("例如 20").Label("止盈（%，可空）")
+				methodWizardField("仓位方式", func() {
+					ui.SelectNamed(positionMode, methodPositionModeOptions, methodPositionModeLabel).Label("仓位方式")
+				})
+				methodWizardField("每只仓位（%）", func() {
+					ui.TextInput(positionPct).Placeholder("例如 10").Label("每只仓位（%）")
+				})
+				methodWizardField("最短持有（交易日）", func() {
+					ui.TextInput(holdingMin).Placeholder("例如 3").Label("最短持有（交易日）")
+				})
+				methodWizardField("最长持有（交易日）", func() {
+					ui.TextInput(holdingMax).Placeholder("例如 20").Label("最长持有（交易日）")
+				})
+				methodWizardField("止损（%，负数）", func() {
+					ui.TextInput(stopLoss).Placeholder("例如 -7").Label("止损（%，负数）")
+				})
+				methodWizardField("止盈（%，可空）", func() {
+					ui.TextInput(takeProfit).Placeholder("例如 20").Label("止盈（%，可空）")
+				})
 			})
 			ui.Show(func() bool { return step.Get() == wizardStepOutcome }, func() {
-				ui.TextInput(horizonDays).Placeholder("例如 10").Label("按多少天判定成功")
-				ui.TextInput(targetReturn).Placeholder("例如 5").Label("目标收益（%，可空）")
+				methodWizardField("按多少天判定成功", func() {
+					ui.TextInput(horizonDays).Placeholder("例如 10").Label("按多少天判定成功")
+				})
+				methodWizardField("目标收益（%，可空）", func() {
+					ui.TextInput(targetReturn).Placeholder("例如 5").Label("目标收益（%，可空）")
+				})
 				ui.Text("这两个数字只是这次验证的判定口径，不改变方法本身的规则。").Style(shellMutedText)
 			})
 			ui.Show(func() bool { return step.Get() == wizardStepVerify }, func() {

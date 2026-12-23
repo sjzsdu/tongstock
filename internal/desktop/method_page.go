@@ -183,7 +183,7 @@ func methodExperimentsHint(view MethodLibraryView) string {
 		return "这些方法没有通过验证门槛，不参与今天的选股。"
 	}
 	sortStrings(parts)
-	return "未通过原因：" + strings.Join(parts, "；") + "。点一行打开它自己的页面，看差在哪条门槛。「夏普」是风险调整后的收益：超额收益 ÷ 波动率，越高越稳，样本外夏普 ≥ 0.50 才过门槛。"
+	return "未通过原因：" + strings.Join(parts, "；") + "。点一行打开它自己的页面，看差在哪条门槛。「夏普」是风险调整后的收益：收益 ÷ 波动率，越高越稳；样本外夏普按组合账户口径计算，≥ 0.50 才过门槛。"
 }
 
 // methodExperimentColumns 是实验表格的列：名字、状态、原因和几个关键数字。

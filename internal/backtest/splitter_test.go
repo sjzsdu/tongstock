@@ -479,6 +479,36 @@ func TestTimeSeriesSplitter_WalkForward(t *testing.T) {
 	}
 }
 
+// 验证窗口必须贴住数据末尾：从起点往后排会把最近一两年排除在证据之外。
+func TestTimeSeriesSplitter_WalkForwardAnchorsAtTheEnd(t *testing.T) {
+	dates := generateDailyDates(500)
+
+	cfg := DefaultWalkForwardConfig()
+	cfg.Windows = 3
+	cfg.TrainWindowDays = 100
+	cfg.ValidWindowDays = 30
+	cfg.TestWindowDays = 30
+	cfg.StepDays = 30
+
+	splitter, err := NewWalkForwardSplitter(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := splitter.SplitWalkForward(dates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Windows) != 3 {
+		t.Fatalf("got %d windows, want 3", len(result.Windows))
+	}
+
+	last := result.Windows[len(result.Windows)-1]
+	if !last.Split.Test.End.Equal(dates[len(dates)-1]) {
+		t.Fatalf("the last test window ends at %s, want %s",
+			last.Split.Test.End.Format("2006-01-02"), dates[len(dates)-1].Format("2006-01-02"))
+	}
+}
+
 func TestTimeSeriesSplitter_WalkForward_ChronologicalOrder(t *testing.T) {
 	dates := generateDailyDates(300)
 

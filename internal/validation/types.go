@@ -145,6 +145,9 @@ type PerformanceStats struct {
 
 	// 基准超额
 	BenchmarkReturn float64 `json:"benchmark_return"`
+	// BenchmarkSharpe 是基准自身在样本外的年化夏普。超额夏普必须减掉它，
+	// 否则「夏普 0.6 减 0」会把基准自带的风险调整后收益算成策略的超额。
+	BenchmarkSharpe float64 `json:"benchmark_sharpe"`
 	ExcessReturn    float64 `json:"excess_return"`
 	Alpha           float64 `json:"alpha"`
 	Beta            float64 `json:"beta"`

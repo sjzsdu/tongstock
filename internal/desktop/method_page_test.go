@@ -212,6 +212,29 @@ func TestTheMethodsPageOpensTheDetailPageOfAMethod(t *testing.T) {
 	}
 }
 
+// 向导第 2 步的每个控件都要有看得见的标签：只写占位符，用户不知道
+// 「例如 50」是市值下限还是别的。
+func TestTheWizardScopeStepShowsVisibleLabels(t *testing.T) {
+	svc := &fakeMethodLibraryService{fakeActionService: fakeActionService{library: sampleMethodLibrary()}}
+	tt := ui.NewTester(func() { MethodsPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("新增方法"); err != nil {
+		t.Fatalf("the page has no add button: %v", err)
+	}
+	settle(tt)
+	if err := tt.Click("下一步"); err != nil {
+		t.Fatalf("the wizard has no next button: %v", err)
+	}
+	settle(tt)
+
+	for _, want := range []string{"市场状态", "市值下限（亿元）", "市值上限（亿元）", "最多同时持有几只"} {
+		if !tt.HasText(want) {
+			t.Errorf("the scope step does not show the label %q; texts %q", want, tt.Texts())
+		}
+	}
+}
+
 // 方法详情的路由真的挂上了：从方法库点「查看详情 →」会离开方法库，落到
 // 这个方法自己的页面，而不是占位页。
 func TestTheMountedMethodsRouteOpensTheDetailPage(t *testing.T) {
@@ -272,7 +295,7 @@ func TestTheMethodsPageAddsAMethodThroughTheWizard(t *testing.T) {
 	if !tt.HasText("第 1 步 · 起名与说明") {
 		t.Fatalf("the wizard did not open; texts %q", tt.Texts())
 	}
-	if err := tt.Focus("方法名称"); err != nil {
+	if err := tt.Focus("方法名称输入"); err != nil {
 		t.Fatalf("the wizard has no name field: %v", err)
 	}
 	tt.Type("测试方法")

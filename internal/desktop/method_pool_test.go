@@ -57,6 +57,34 @@ func TestThePoolPickerListsThePoolsAndPicksOne(t *testing.T) {
 	}
 }
 
+// 选中的池要摊开当前名单的前几只，并写清「当前规模」和「回测规模」：
+// 自建池的市值条件不参与历史验证，两个数字本来就可能不一样。
+func TestThePoolPickerShowsTheStockListAndTheBacktestSize(t *testing.T) {
+	selected := ui.NewSignal("pool:abc")
+	tt := ui.NewTester(func() {
+		pools := ui.NewAsync(func() int { return 0 }, func(ctx context.Context, _ int) ([]MethodPoolOption, error) {
+			return []MethodPoolOption{{
+				ID: "pool:abc", Name: "成长潜力50-200", Custom: true,
+				Size: 320, SizeKnown: true,
+				Preview:      []string{"600519 贵州茅台", "000001 平安银行"},
+				BacktestSize: 5221, BacktestSizeKnown: true,
+			}}, nil
+		})
+		methodPoolPicker(pools, selected)
+	}, 1280, 800)
+	settle(tt)
+
+	for _, want := range []string{
+		"成长潜力50-200 · 当前 320 只 / 回测 5221 只",
+		"名单前 2 只：600519 贵州茅台、000001 平安银行",
+		"市值、价格等当日条件不参与历史验证",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("the picker does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+}
+
 // 池的规模读不出来时写「规模未知」，不写 0：0 会被当成「这个池是空的」。
 func TestThePoolSizeIsNeverFakedAsZero(t *testing.T) {
 	if got := methodPoolSizeText(MethodPoolOption{ID: "universe_gem"}); got != "规模未知" {

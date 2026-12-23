@@ -100,7 +100,7 @@ func buildReviewInput(in CriticInput) ai_critic.ReviewInput {
 			NetReturn:         in.Stats.TotalReturn,
 			CostRatio:         in.Stats.CostRatio,
 			BaselineReturn:    in.Stats.BenchmarkReturn,
-			BaselineSharpe:    0, // 基准夏普由外部填充时再补
+			BaselineSharpe:    in.Stats.BenchmarkSharpe,
 			MaxPositionWeight: in.MaxPositionWeight,
 			Concentration:     in.Concentration,
 		},

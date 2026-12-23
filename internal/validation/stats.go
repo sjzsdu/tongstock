@@ -138,20 +138,20 @@ func AggregateOosStats(segResults []SegmentResult) PerformanceStats {
 	if len(allTrades) > 0 {
 		stats = computeStats(allTrades, nil, 0, 0)
 	}
-	// 资金曲线级指标取各 test 段均值
+	// 资金曲线级指标取各 test 段均值。
+	// 没交易的窗口也要计入：一个窗口完全没触发信号，它的收益就是现金的
+	// 0%，把它排除掉等于只统计「有交易的窗口」，会系统性高估方法。
 	var sumReturn, sumSharpe, sumSortino, sumCalmar, sumMaxDD, sumAnnual float64
 	var totalCost, totalTradeValue float64
 	count := 0
 	for _, s := range oosSegments {
-		if s.Stats.TotalTrades > 0 {
-			sumReturn += s.Stats.TotalReturn
-			sumSharpe += s.Stats.SharpeRatio
-			sumSortino += s.Stats.SortinoRatio
-			sumCalmar += s.Stats.CalmarRatio
-			sumMaxDD += s.Stats.MaxDrawdown
-			sumAnnual += s.Stats.AnnualReturn
-			count++
-		}
+		sumReturn += s.Stats.TotalReturn
+		sumSharpe += s.Stats.SharpeRatio
+		sumSortino += s.Stats.SortinoRatio
+		sumCalmar += s.Stats.CalmarRatio
+		sumMaxDD += s.Stats.MaxDrawdown
+		sumAnnual += s.Stats.AnnualReturn
+		count++
 		totalCost += s.Stats.TotalCost
 		for _, trade := range s.Trades {
 			totalTradeValue += trade.BuyPrice * float64(trade.Quantity)
