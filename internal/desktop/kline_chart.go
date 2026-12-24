@@ -665,6 +665,18 @@ func chartValue(values []float64, i int) string {
 	return chartPrice(values[i])
 }
 
+// barUp says whether bar i of points is a rising bar (涨红跌绿): a close
+// over the open, and a bar that closed level with its open — a doji, as
+// the 一字涨跌停 bars are — follows the close of the bar before it, so a
+// bar stuck at the limit down is green and one at the limit up is red.
+func barUp(points []KlinePoint, i int) bool {
+	p := points[i]
+	if p.Close != p.Open {
+		return p.Close > p.Open
+	}
+	return i == 0 || p.Close >= points[i-1].Close
+}
+
 // drawCandles draws the bars the window shows: the candles in the
 // colors of the market (涨红跌绿), the grid under them, their moving
 // averages over them, and a frame around the newest bar.
@@ -689,7 +701,7 @@ func drawCandles(p *ui.Painter, r ui.Rect, s KlineSeries, z *chartZoom, scale *[
 		pt := s.Points[i]
 		cx := klineX(r, start, n, i)
 		color := shell.PriceDown
-		if pt.Close >= pt.Open {
+		if barUp(s.Points, i) {
 			color = shell.PriceUp
 		}
 		p.Line(cx, chart.Y(r, y.At(pt.High)), cx, chart.Y(r, y.At(pt.Low)), 1, color)
@@ -839,7 +851,7 @@ func drawSubChart(p *ui.Painter, r ui.Rect, s KlineSeries, z *chartZoom, kind st
 			cx := klineX(r, start, n, i)
 			top := chart.Y(r, y.At(pt.Volume))
 			color := shell.PriceDown
-			if pt.Close >= pt.Open {
+			if barUp(s.Points, i) {
 				color = shell.PriceUp
 			}
 			p.Fill(ui.Rect{X: cx - bodyW/2, Y: top, W: bodyW, H: max(base-top, 1)}, color, 1)

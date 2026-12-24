@@ -203,7 +203,7 @@ func (c *Client) send(frame *protocol.Frame) ([]byte, error) {
 	}
 	if c.broken {
 		if c.redial && c.hosts != nil {
-			return nil, c.reconnectAndRetry(frame)
+			return c.reconnectAndRetry(frame)
 		}
 		return nil, errors.New("连接已失效，且未启用重连")
 	}
@@ -221,7 +221,7 @@ func (c *Client) send(frame *protocol.Frame) ([]byte, error) {
 	_, err := c.conn.Write(frame.Bytes())
 	if err != nil {
 		if c.redial && c.hosts != nil {
-			return nil, c.reconnectAndRetry(frame)
+			return c.reconnectAndRetry(frame)
 		}
 		return nil, err
 	}
@@ -229,7 +229,7 @@ func (c *Client) send(frame *protocol.Frame) ([]byte, error) {
 	resp, err := c.readResponse()
 	if err != nil {
 		if c.redial && c.hosts != nil {
-			return nil, c.reconnectAndRetry(frame)
+			return c.reconnectAndRetry(frame)
 		}
 		return nil, err
 	}
@@ -241,34 +241,39 @@ func (c *Client) send(frame *protocol.Frame) ([]byte, error) {
 	return resp.Data, nil
 }
 
-func (c *Client) reconnectAndRetry(frame *protocol.Frame) error {
+// reconnectAndRetry 重连后重发请求，并把重试响应的数据原样返回。
+// 之前这里只读响应、不返回 resp.Data，send 便返回 (nil, nil)，
+// 上层解码空数据会报「数据长度不足」。
+func (c *Client) reconnectAndRetry(frame *protocol.Frame) ([]byte, error) {
 	log.Printf("连接断开，尝试重连...")
 
 	if err := c.reconnectLocked(); err != nil {
-		return err
+		return nil, err
 	}
 
 	c.msgID++
 	frame.MsgID = c.msgID
 
 	if err := c.conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
-		return err
+		return nil, err
 	}
-	_, err := c.conn.Write(frame.Bytes())
-	if err != nil {
-		return err
+	defer func() {
+		_ = c.conn.SetDeadline(time.Time{})
+	}()
+	if _, err := c.conn.Write(frame.Bytes()); err != nil {
+		return nil, err
 	}
 
 	resp, err := c.readResponse()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if resp.Type != frame.Type {
-		return fmt.Errorf("响应类型不匹配: 请求 %x, 响应 %x", frame.Type, resp.Type)
+		return nil, fmt.Errorf("响应类型不匹配: 请求 %x, 响应 %x", frame.Type, resp.Type)
 	}
 
-	return nil
+	return resp.Data, nil
 }
 
 // reconnectLocked 依次尝试 hosts 建立新连接，成功后清除失效标记。

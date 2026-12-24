@@ -12,6 +12,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/dailyreview"
 	"github.com/sjzsdu/tongstock/internal/selection"
 	"github.com/sjzsdu/tongstock/pkg/tdx"
+	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
 // ReviewView is what the 每日复盘 page shows for one trading day.
@@ -347,6 +348,99 @@ func (f *Facade) ImportReviewCandidates(ctx context.Context, date string) (Revie
 			result.Message += fmt.Sprintf("，%d 只缺少加入价", result.Missing)
 		}
 	}
+	return result, nil
+}
+
+// ScreenAddResult says what one one-click add from 信号筛选 did.
+type ScreenAddResult struct {
+	Date             string
+	ReviewAdded      int
+	ReviewSkipped    int
+	ReviewMissing    int
+	WatchlistAdded   int
+	WatchlistSkipped int
+	Message          string
+}
+
+// AddHitsToReviewAndWatchlist adds the codes returned by a signal screen to
+// the newest trading day's 每日复盘 record and to 自选股 in one write. A code
+// already in either place is skipped without changing its group, note or
+// added price; a code without a usable price is still added to 自选股 but
+// counted as missing in the review record. Nothing is fabricated.
+func (f *Facade) AddHitsToReviewAndWatchlist(ctx context.Context, codes []string) (ScreenAddResult, error) {
+	resolved := f.reviewDefaultDate(ctx)
+	result := ScreenAddResult{Date: resolved}
+	seen := make(map[string]bool, len(codes))
+	unique := make([]string, 0, len(codes))
+	for _, raw := range codes {
+		code, err := normalizeStockCode(raw)
+		if err != nil || seen[code] {
+			continue
+		}
+		seen[code] = true
+		unique = append(unique, code)
+	}
+	if len(unique) == 0 {
+		result.Message = "没有可添加的命中代码"
+		return result, nil
+	}
+	err := f.withWriteLock(ctx, func() error {
+		for _, code := range unique {
+			price, _ := f.reviewCloseOnOrBefore(ctx, code, resolved)
+			if price <= 0 && f.stockinfo != nil {
+				if info, err := f.stockinfo.GetByCode(code); err == nil && info != nil && info.Price > 0 {
+					price = info.Price
+				}
+			}
+			if price <= 0 {
+				result.ReviewMissing++
+			} else {
+				_, added, addErr := f.reviews.AddStock(ctx, resolved, dailyreview.Stock{
+					Date: resolved, Code: code, Name: f.nameOf(code),
+					AddedPrice: price, Source: dailyreview.SourceSelection,
+				})
+				if addErr != nil {
+					return addErr
+				}
+				if added {
+					result.ReviewAdded++
+				} else {
+					result.ReviewSkipped++
+				}
+			}
+			exists, err := f.watchlist.Exists(code)
+			if err != nil {
+				return err
+			}
+			if exists {
+				result.WatchlistSkipped++
+				continue
+			}
+			if err := f.watchlist.Upsert(watchlist.WatchlistStock{
+				Code: code, Name: f.nameOf(code), Group: "default",
+			}); err != nil {
+				return err
+			}
+			result.WatchlistAdded++
+		}
+		return nil
+	})
+	if err != nil {
+		return ScreenAddResult{}, fmt.Errorf("一键添加到复盘和自选失败: %w", err)
+	}
+	parts := []string{
+		fmt.Sprintf("已加入 %s 复盘 %d 只、自选 %d 只", resolved, result.ReviewAdded, result.WatchlistAdded),
+	}
+	if result.ReviewSkipped > 0 {
+		parts = append(parts, fmt.Sprintf("复盘已有 %d 只", result.ReviewSkipped))
+	}
+	if result.WatchlistSkipped > 0 {
+		parts = append(parts, fmt.Sprintf("自选已有 %d 只", result.WatchlistSkipped))
+	}
+	if result.ReviewMissing > 0 {
+		parts = append(parts, fmt.Sprintf("%d 只缺少加入价，未加入复盘", result.ReviewMissing))
+	}
+	result.Message = strings.Join(parts, "，")
 	return result, nil
 }
 

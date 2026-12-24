@@ -224,6 +224,60 @@ func TestReviewRecordTakesTodaysLiveQuote(t *testing.T) {
 	}
 }
 
+func TestAddHitsToReviewAndWatchlist(t *testing.T) {
+	facade := newCacheOnlyFacade(t, seedReviewKlines)
+	ctx := context.Background()
+	// An existing watchlist entry keeps its group and note.
+	if _, err := facade.AddWatchlist("000001", "", "核心", "老备注"); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := facade.AddHitsToReviewAndWatchlist(ctx, []string{"000001", "600519", "bad", "sh000001"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Date != "2026-12-19" || result.ReviewAdded != 1 || result.ReviewMissing != 1 ||
+		result.WatchlistAdded != 1 || result.WatchlistSkipped != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	if !strings.Contains(result.Message, "复盘 1 只") || !strings.Contains(result.Message, "自选 1 只") ||
+		!strings.Contains(result.Message, "缺少加入价") {
+		t.Fatalf("message = %q", result.Message)
+	}
+	view, err := facade.ReviewRecord(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Rows) != 1 || view.Rows[0].Code != "000001" ||
+		view.Rows[0].Source != "selection" || math.Abs(view.Rows[0].AddedPrice-14) > 0.001 {
+		t.Fatalf("review rows = %+v", view.Rows)
+	}
+	all, err := facade.watchlist.GetAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("watchlist = %+v, want 000001 and 600519", all)
+	}
+	for _, item := range all {
+		if item.Code == "000001" && (item.Group != "核心" || item.Note != "老备注") {
+			t.Fatalf("existing watchlist entry was overwritten: %+v", item)
+		}
+		if item.Code == "600519" && item.Group != "default" {
+			t.Fatalf("new watchlist entry group = %q, want default", item.Group)
+		}
+	}
+
+	again, err := facade.AddHitsToReviewAndWatchlist(ctx, []string{"000001", "600519"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ReviewAdded != 0 || again.ReviewSkipped != 1 || again.ReviewMissing != 1 ||
+		again.WatchlistAdded != 0 || again.WatchlistSkipped != 2 {
+		t.Fatalf("second add = %+v", again)
+	}
+}
+
 func TestTheReviewPageShowsTheRecordAndItsStatistics(t *testing.T) {
 	facade := newCacheOnlyFacade(t, seedReviewKlines)
 	ctx := context.Background()

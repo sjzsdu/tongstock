@@ -514,7 +514,14 @@ func (c *SyncController) StartAll() (<-chan SyncProgress, error) {
 		defer lock.Release()
 
 		send(SyncProgress{Message: "同步证券主数据…"})
-		if err := c.syncStockInfo(taskCtx, send); err != nil {
+		// 证券主数据的进度是它自己的总量（多少条证券），和下面全市场日线的
+		// 几千只不是一个量级：把它报成比例，进度条会先冲到 100% 再从 0 开始
+		// 走一遍。这一阶段只说在做什么，比例留给全市场日线。
+		master := func(p SyncProgress) {
+			p.Done, p.Total = 0, 0
+			send(p)
+		}
+		if err := c.syncStockInfo(taskCtx, master); err != nil {
 			send(SyncProgress{Message: "同步证券主数据失败：" + err.Error(), Err: err.Error(), Ended: true})
 			return
 		}

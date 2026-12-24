@@ -75,12 +75,64 @@ func selectionCell(navigate func(string)) func(PageRow, PageColumn) {
 	}
 }
 
+// ScreenAddService is the write path of the 信号筛选 results: add the
+// codes of one screen to the newest trading day's 每日复盘 record and to
+// 自选股. *Facade implements it.
+type ScreenAddService interface {
+	AddHitsToReviewAndWatchlist(ctx context.Context, codes []string) (ScreenAddResult, error)
+}
+
+// screenAddMessageColor is the colour of the line under the results of a
+// screen: a failure is red, a result or a progress line is muted.
+func screenAddMessageColor(message string) style.Color {
+	if strings.HasPrefix(message, "添加失败") {
+		return shell.StatusBlocked
+	}
+	return shell.TextMuted
+}
+
 // selectionResultsCard is the card of 选股结果: the candidates of the
 // newest run, with the day they come from, a button that copies their
-// codes and a click on a row that opens the stock. The card reads its
-// data inside its own error and loading boundaries, so a failed read
-// shows the retry instead of an empty table.
-func selectionResultsCard(data *ui.Async[PageData], navigate func(string)) {
+// codes, a button that adds them to 每日复盘 and 自选股, and a click on a
+// row that opens the stock. The card reads its data inside its own error
+// and loading boundaries, so a failed read shows the retry instead of an
+// empty table.
+func selectionResultsCard(data *ui.Async[PageData], navigate func(string), addSvc ScreenAddService) {
+	adding := ui.NewSignal(false)
+	addResult := ui.NewSignal("")
+	addCandidates := func() {
+		if adding.Peek() || addSvc == nil {
+			return
+		}
+		codes := make([]string, 0, len(data.Get().Rows))
+		for _, r := range data.Get().Rows {
+			if code := r.Cells["code"]; code != "" {
+				codes = append(codes, code)
+			}
+		}
+		if len(codes) == 0 {
+			return
+		}
+		adding.Set(true)
+		addResult.Set("正在添加到复盘和自选…")
+		c := currentContext()
+		go func() {
+			out, err := addSvc.AddHitsToReviewAndWatchlist(context.Background(), codes)
+			post := func() {
+				adding.Set(false)
+				if err != nil {
+					addResult.Set("添加失败：" + err.Error())
+					return
+				}
+				addResult.Set(out.Message)
+			}
+			if c != nil {
+				c.Post(post)
+			} else {
+				post()
+			}
+		}()
+	}
 	ui.Column().Style(shellCardStyle).Children(func() {
 		ui.Errored(func(err error, reset func()) {
 			ErrorState(err, reset)
@@ -103,6 +155,17 @@ func selectionResultsCard(data *ui.Async[PageData], navigate func(string)) {
 						}
 						ui.Current().Clipboard().SetText(strings.Join(codes, ","))
 					})
+					if addSvc != nil {
+						ui.PrimaryButton("一键添加到复盘和自选").
+							Disabled(func() bool { return adding.Get() || len(data.Get().Rows) == 0 }).
+							OnClick(addCandidates)
+					}
+				})
+				ui.Show(func() bool { return addResult.Get() != "" }, func() {
+					ui.Text(func() string { return addResult.Get() }).Style(style.Of(
+						style.FontSize(shell.FontBody),
+						style.TextColor(func() style.Color { return screenAddMessageColor(addResult.Get()) }),
+					))
 				})
 				deskTableArea(func() {
 					deskTableOf(data, DeskTableOptions{
@@ -185,15 +248,16 @@ func SelectionPageWithNavigate(svc ActionService, navigate func(string)) shell.P
 		}
 
 		screener, hasScreen := svc.(ScreenService)
+		addSvc, _ := svc.(ScreenAddService)
 		methodSvc, hasMethods := svc.(SelectionMethodsService)
 		// The code screen keeps its state out here: switching tabs makes
 		// the panel again, and what the user typed must stay as it was.
-		screen := newSignalScreenState()
+		screen := newSignalScreenState(addSvc)
 
 		selectPanel := func() {
 			ui.ScrollView().Style(signalScrollStyle).Children(func() {
 				actionCard("运行选股", "运行前自动准备最新行情；然后用「我的选股方法」里通过验证的方法，在各自选定的股票池里选股（没指定池的方法用默认池「全市场可交易」）。方法库里没有通过验证的方法时，不会选出股票。", "运行选股", running, result, run)
-				selectionResultsCard(data, navigate)
+				selectionResultsCard(data, navigate, addSvc)
 				if hasMethods {
 					selectionMethodsCard(methodSvc, revision, navigate)
 				}
@@ -302,7 +366,8 @@ func screenCard(svc ScreenService) {
 // screenCardWithNavigate is screenCard with the way to open the detail
 // page of a hit: its row opens the stock.
 func screenCardWithNavigate(svc ScreenService, navigate func(string)) {
-	screen := newSignalScreenState()
+	addSvc, _ := svc.(ScreenAddService)
+	screen := newSignalScreenState(addSvc)
 	screen.formCard(svc)
 	screen.resultsCard(navigate)
 }
@@ -323,10 +388,13 @@ type signalScreenState struct {
 	running    *ui.Signal[bool]
 	ran        *ui.Signal[bool]
 	message    *ui.Signal[string]
+	adding     *ui.Signal[bool]
+	addResult  *ui.Signal[string]
+	addSvc     ScreenAddService
 	rows       []ScreenRow
 }
 
-func newSignalScreenState() *signalScreenState {
+func newSignalScreenState(addSvc ScreenAddService) *signalScreenState {
 	return &signalScreenState{
 		codes:      ui.NewSignal(""),
 		pool:       ui.NewSignal(screenPoolManual),
@@ -339,6 +407,9 @@ func newSignalScreenState() *signalScreenState {
 		running:    ui.NewSignal(false),
 		ran:        ui.NewSignal(false),
 		message:    ui.NewSignal(""),
+		adding:     ui.NewSignal(false),
+		addResult:  ui.NewSignal(""),
+		addSvc:     addSvc,
 	}
 }
 
@@ -453,14 +524,7 @@ func (s *signalScreenState) hitCount() int {
 // carry no error, so that a code that could not be read is not passed on
 // as a hit.
 func (s *signalScreenState) copyHits() {
-	_ = s.revision.Get()
-	hits := make([]string, 0, len(s.rows))
-	for _, r := range s.rows {
-		if r.Err == "" {
-			hits = append(hits, r.Code)
-		}
-	}
-	ui.Current().Clipboard().SetText(strings.Join(hits, ","))
+	ui.Current().Clipboard().SetText(strings.Join(s.hitCodes(), ","))
 }
 
 // clear empties the form and the table, so the next screen starts clean.
@@ -583,10 +647,55 @@ func (s *signalScreenState) tableRows() []PageRow {
 	return out
 }
 
+// hitCodes are the codes of the rows that carry no error: a code that
+// could not be read must never be passed on to the review or watchlist.
+func (s *signalScreenState) hitCodes() []string {
+	_ = s.revision.Get()
+	out := make([]string, 0, len(s.rows))
+	for _, r := range s.rows {
+		if r.Err == "" {
+			out = append(out, r.Code)
+		}
+	}
+	return out
+}
+
+// addHits adds the codes of the screen to the newest trading day's 每日复盘
+// record and to 自选股, and shows what the write did under the table.
+func (s *signalScreenState) addHits() {
+	if s.adding.Peek() || s.addSvc == nil {
+		return
+	}
+	codes := s.hitCodes()
+	if len(codes) == 0 {
+		return
+	}
+	s.adding.Set(true)
+	s.addResult.Set("正在添加到复盘和自选…")
+	c := currentContext()
+	go func() {
+		out, err := s.addSvc.AddHitsToReviewAndWatchlist(context.Background(), codes)
+		post := func() {
+			s.adding.Set(false)
+			if err != nil {
+				s.addResult.Set("添加失败：" + err.Error())
+				return
+			}
+			s.addResult.Set(out.Message)
+		}
+		if c != nil {
+			c.Post(post)
+		} else {
+			post()
+		}
+	}()
+}
+
 // resultsCard is the table of the code screen: the hits, a button that
-// copies their codes and a click on a row that opens the stock. Before
-// the first run the empty state says what to do; after it, the empty state
-// says that no hit is a conclusion.
+// copies their codes, a button that adds them to 每日复盘 and 自选股, and
+// a click on a row that opens the stock. Before the first run the empty
+// state says what to do; after it, the empty state says that no hit is a
+// conclusion.
 func (s *signalScreenState) resultsCard(navigate func(string)) {
 	ui.Column().Style(shellCardStyle).Children(func() {
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center), style.Wrap(true))).Children(func() {
@@ -596,6 +705,17 @@ func (s *signalScreenState) resultsCard(navigate func(string)) {
 			})
 			ui.Spacer()
 			ui.Button("复制命中代码").Disabled(func() bool { return s.hitCount() == 0 }).OnClick(s.copyHits)
+			if s.addSvc != nil {
+				ui.PrimaryButton("一键添加到复盘和自选").
+					Disabled(func() bool { return s.adding.Get() || s.hitCount() == 0 }).
+					OnClick(s.addHits)
+			}
+		})
+		ui.Show(func() bool { return s.addResult.Get() != "" }, func() {
+			ui.Text(func() string { return s.addResult.Get() }).Style(style.Of(
+				style.FontSize(shell.FontBody),
+				style.TextColor(func() style.Color { return screenAddMessageColor(s.addResult.Get()) }),
+			))
 		})
 		deskTableArea(func() {
 			DeskTable(DeskTableOptions{

@@ -830,12 +830,25 @@ func TestQuoteHeaderActions(t *testing.T) {
 			t.Errorf("header does not show action %q; texts %q", want, tt.Texts())
 		}
 	}
-	for _, action := range []string{"查看 K 线", "独立窗口", "加自选", "复制代码"} {
+	for _, action := range []string{"查看 K 线", "独立窗口", "加自选"} {
 		if err := tt.Click(action); err != nil {
 			t.Fatalf("click %q: %v", action, err)
 		}
 		settle(tt)
 	}
+	// 加自选 opens the dialog that picks the group: the add lands when the
+	// dialog confirms it.
+	if !tt.HasText("添加自选股") {
+		t.Fatalf("the add dialog does not show; texts %q", tt.Texts())
+	}
+	if err := tt.Click("添加"); err != nil {
+		t.Fatalf("confirm the add: %v", err)
+	}
+	settle(tt)
+	if err := tt.Click("复制代码"); err != nil {
+		t.Fatalf("click %q: %v", "复制代码", err)
+	}
+	settle(tt)
 	if len(routes) != 1 || routes[0] != "/chart/600519" {
 		t.Fatalf("navigate routes = %v, want [/chart/600519]", routes)
 	}

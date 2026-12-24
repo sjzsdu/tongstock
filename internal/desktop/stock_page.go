@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -28,6 +29,17 @@ type stockQuoteService interface {
 type stockWatchlistAdder interface {
 	AddWatchlist(code, name, group, note string) (watchlist.WatchlistStock, error)
 }
+
+// stockWatchlistGroups is the group list the add dialog offers, the same
+// groups the 自选股 page manages.
+type stockWatchlistGroups interface {
+	WatchlistGroups(context.Context) ([]string, error)
+}
+
+// stockWatchlistAddHint says what the add dialog of the detail page takes:
+// the code is the one of the page, so only the group and the note are
+// chosen.
+const stockWatchlistAddHint = "选择分组后加入自选股；分组与备注也可以在自选股页面修改。"
 
 // stockReviewAdder is the write the detail page uses to add the stock to
 // today's review record. A Facade implements it through AddReviewStock;
@@ -94,6 +106,7 @@ func StockDetailPage(svc StockDetailService, navigate func(string), openers ...C
 				})
 			})
 		})
+		actions.dialogs()
 	}
 }
 
@@ -107,9 +120,14 @@ type stockHeaderActions struct {
 	detail    *ui.Async[StockDetail]
 	opener    ChartWindowOpener
 	watchlist stockWatchlistAdder
+	groups    func(context.Context) ([]string, error)
 	review    func(string, float64) (dailyreview.Stock, error)
 	added     *ui.Signal[string]
 	adding    *ui.Signal[bool]
+	watchOpen *ui.Signal[bool]
+	group     *ui.Signal[string]
+	note      *ui.Signal[string]
+	groupList *ui.Signal[[]string]
 }
 
 func newStockHeaderActions(svc StockDetailService, code string, navigate func(string), detail *ui.Async[StockDetail], openers ...ChartWindowOpener) stockHeaderActions {
@@ -118,6 +136,10 @@ func newStockHeaderActions(svc StockDetailService, code string, navigate func(st
 		opener = openers[0]
 	}
 	adder, _ := svc.(stockWatchlistAdder)
+	var groups func(context.Context) ([]string, error)
+	if lister, ok := svc.(stockWatchlistGroups); ok {
+		groups = lister.WatchlistGroups
+	}
 	var review func(string, float64) (dailyreview.Stock, error)
 	if r, ok := svc.(stockReviewAdder); ok {
 		review = func(code string, price float64) (dailyreview.Stock, error) {
@@ -134,8 +156,12 @@ func newStockHeaderActions(svc StockDetailService, code string, navigate func(st
 	}
 	return stockHeaderActions{
 		svc: svc, code: code, navigate: navigate, detail: detail,
-		opener: opener, watchlist: adder, review: review, added: ui.NewSignal(""),
-		adding: ui.NewSignal(false),
+		opener: opener, watchlist: adder, groups: groups, review: review,
+		added: ui.NewSignal(""), adding: ui.NewSignal(false),
+		watchOpen: ui.NewSignal(false),
+		group:     ui.NewSignal("default"),
+		note:      ui.NewSignal(""),
+		groupList: ui.NewSignalFunc([]string(nil), slices.Equal),
 	}
 }
 
@@ -156,23 +182,14 @@ func (a stockHeaderActions) render() {
 				if a.adding.Peek() {
 					return
 				}
-				code := a.code
-				name := a.detail.Peek().Name
-				adder := a.watchlist
-				a.adding.Set(true)
-				a.added.Set("正在加入自选…")
-				c := ui.Current()
-				go func() {
-					_, err := adder.AddWatchlist(code, name, "default", "")
-					c.Post(func() {
-						a.adding.Set(false)
-						if err != nil {
-							a.added.Set("加自选失败：" + err.Error())
-							return
-						}
-						a.added.Set("已加入自选")
-					})
-				}()
+				// The add chooses its group here rather than writing
+				// default at once: the dialog is where the group and the
+				// note are picked.
+				a.added.Set("")
+				a.group.Set("default")
+				a.note.Set("")
+				a.watchOpen.Set(true)
+				a.loadGroups()
 			})
 		}
 		if a.review != nil {
@@ -203,6 +220,117 @@ func (a stockHeaderActions) render() {
 	})
 	ui.Show(func() bool { return a.added.Get() != "" }, func() {
 		ui.Text(func() string { return a.added.Get() }).Style(shellMutedText)
+	})
+}
+
+// loadGroups reads the groups of the watchlist for the add dialog. The read
+// goes to the window thread with the write below: the dialog opens with
+// default alone and the groups join it as the read lands.
+func (a stockHeaderActions) loadGroups() {
+	if a.groups == nil {
+		return
+	}
+	lister := a.groups
+	c := ui.Current()
+	go func() {
+		list, err := lister(context.Background())
+		if err != nil || len(list) == 0 {
+			return
+		}
+		c.Post(func() { a.groupList.Set(list) })
+	}()
+}
+
+// groupChoices are the options of the dialog's group select: the groups the
+// watchlist lists, with default first and the chosen value kept even when
+// the list does not carry it yet.
+func (a stockHeaderActions) groupChoices() func() []string {
+	return func() []string {
+		list := append([]string{"default"}, a.groupList.Peek()...)
+		out := make([]string, 0, len(list))
+		for _, g := range list {
+			g = strings.TrimSpace(g)
+			if g != "" && !slices.Contains(out, g) {
+				out = append(out, g)
+			}
+		}
+		if value := strings.TrimSpace(a.group.Get()); value != "" && !slices.Contains(out, value) {
+			out = append(out, value)
+		}
+		return out
+	}
+}
+
+// addWatchlist writes the stock into the watchlist in the group the dialog
+// chose. The write holds a file lock, so it runs on a worker and closes the
+// dialog only when it landed.
+func (a stockHeaderActions) addWatchlist() {
+	if a.adding.Peek() || a.watchlist == nil {
+		return
+	}
+	code := a.code
+	name := a.detail.Peek().Name
+	group := strings.TrimSpace(a.group.Peek())
+	if group == "" {
+		group = "default"
+	}
+	note := strings.TrimSpace(a.note.Peek())
+	adder := a.watchlist
+	a.adding.Set(true)
+	a.added.Set("正在加入自选…")
+	c := ui.Current()
+	go func() {
+		_, err := adder.AddWatchlist(code, name, group, note)
+		c.Post(func() {
+			a.adding.Set(false)
+			if err != nil {
+				a.added.Set("加自选失败：" + err.Error())
+				return
+			}
+			a.watchOpen.Set(false)
+			a.added.Set("已加入自选")
+		})
+	}()
+}
+
+// dialogs are the dialogs the header owns: the add of the stock to the
+// watchlist, where its group and note are chosen, is the one.
+func (a stockHeaderActions) dialogs() {
+	if a.watchlist == nil {
+		return
+	}
+	FormDialog(a.watchOpen, "添加自选股", stockWatchlistAddHint, func() {
+		ui.Text(func() string {
+			name := strings.TrimSpace(a.detail.Peek().Name)
+			if name == "" {
+				return a.code
+			}
+			return a.code + " " + name
+		}).Style(style.Of(style.FontWeight(style.Bold), style.TextColor(shell.Text)))
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12))).Children(func() {
+			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space4))).Children(func() {
+				ui.Text("分组").Style(shellMutedText)
+				ui.Select(a.group, a.groupChoices()).Label("分组选择").Style(style.Width(style.Fill))
+			})
+			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space4))).Children(func() {
+				ui.Text("备注").Style(shellMutedText)
+				ui.TextInput(a.note).Placeholder("长线观察（可空）").
+					OnSubmit(func() { a.addWatchlist() }).
+					Style(style.Width(style.Fill)).Label("备注输入")
+			})
+		})
+		ui.Show(func() bool { return a.added.Get() != "" }, func() {
+			ui.Text(func() string { return a.added.Get() }).Style(shellMutedText)
+		})
+	}, func() {
+		FormDialogFoot(func() {
+			ui.Button("取消").Disabled(func() bool { return a.adding.Get() }).OnClick(func() {
+				a.watchOpen.Set(false)
+			})
+			ui.PrimaryButton("添加").
+				Disabled(func() bool { return a.adding.Get() }).
+				OnClick(func() { a.addWatchlist() })
+		})
 	})
 }
 

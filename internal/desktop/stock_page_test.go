@@ -241,7 +241,7 @@ func (f *asyncWatchlistStock) AddWatchlist(code, name, group, note string) (watc
 	return watchlist.WatchlistStock{Code: code, Name: name, Group: group, Note: note}, nil
 }
 
-func TestTheAddToWatchlistButtonRunsInTheBackground(t *testing.T) {
+func TestTheAddToWatchlistButtonOpensTheGroupDialog(t *testing.T) {
 	stock := &asyncWatchlistStock{
 		fakeStock: sampleStock(),
 		entered:   make(chan struct{}),
@@ -253,11 +253,22 @@ func TestTheAddToWatchlistButtonRunsInTheBackground(t *testing.T) {
 	if err := tt.Click("加自选"); err != nil {
 		t.Fatal(err)
 	}
+	settle(tt)
+	if !tt.HasText("添加自选股") || !tt.HasText("600519 贵州茅台") {
+		t.Fatalf("加自选没有打开选择分组的弹框；texts %q", tt.Texts())
+	}
+	if len(stock.added) != 0 {
+		t.Fatalf("弹框还没确认就写入了 %v", stock.added)
+	}
+
+	if err := tt.Click("添加"); err != nil {
+		t.Fatal(err)
+	}
 	<-stock.entered
 	tt.Frame()
-	info, ok := tt.AccessNamed("加自选")
+	info, ok := tt.AccessNamed("添加")
 	if !ok || !info.Disabled {
-		t.Fatalf("加自选在加入期间没有禁用（found=%v disabled=%v）", ok, info.Disabled)
+		t.Fatalf("添加在加入期间没有禁用（found=%v disabled=%v）", ok, info.Disabled)
 	}
 	if !tt.HasText("正在加入自选…") {
 		t.Fatalf("页面没有显示进行中的提示；texts %q", tt.Texts())
@@ -275,6 +286,9 @@ func TestTheAddToWatchlistButtonRunsInTheBackground(t *testing.T) {
 	if !ok || info.Disabled {
 		t.Fatalf("加自选在完成后没有恢复（found=%v disabled=%v）", ok, info.Disabled)
 	}
+	if tt.HasText("添加自选股") {
+		t.Fatalf("成功后弹框没有关闭；texts %q", tt.Texts())
+	}
 }
 
 func TestTheAddToWatchlistFailureShowsAChineseError(t *testing.T) {
@@ -289,15 +303,19 @@ func TestTheAddToWatchlistFailureShowsAChineseError(t *testing.T) {
 	if err := tt.Click("加自选"); err != nil {
 		t.Fatal(err)
 	}
+	settle(tt)
+	if err := tt.Click("添加"); err != nil {
+		t.Fatal(err)
+	}
 	<-stock.entered
 	close(stock.release)
 	settle(tt)
 	if !tt.HasText("加自选失败：数据文件被占用") {
 		t.Fatalf("页面没有显示失败提示；texts %q", tt.Texts())
 	}
-	info, ok := tt.AccessNamed("加自选")
+	info, ok := tt.AccessNamed("添加")
 	if !ok || info.Disabled {
-		t.Fatalf("失败后加自选没有恢复（found=%v disabled=%v）", ok, info.Disabled)
+		t.Fatalf("失败后添加没有恢复（found=%v disabled=%v）", ok, info.Disabled)
 	}
 }
 
