@@ -319,7 +319,7 @@ func ReviewPage(svc ReviewService, navigate func(string)) shell.Page {
 							SectionCard("记录内统计", "", func() {
 								ui.Text(func() string {
 									s := view.Get().Summary
-									return fmt.Sprintf("股票 %d 只 · 有后续行情 %d 只 · 上涨 %d · 下跌 %d · 平盘 %d",
+									return fmt.Sprintf("股票 %d 只 · 有行情 %d 只 · 上涨 %d · 下跌 %d · 平盘 %d",
 										s.Count, s.WithData, s.Up, s.Down, s.Flat)
 								}).Style(shellBodyText)
 								ui.Text(func() string {

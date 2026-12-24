@@ -314,7 +314,8 @@ func klinePriceChart(read func() KlineSeries, zoom func() *chartZoom, cross *cha
 			}
 			switch side {
 			case chart.Right:
-				return klineScale(s, &scale, start, end).Ticks(chartTickCount)
+				y := klineScale(s, &scale, start, end)
+				return chartTagTicks(y.Ticks(chartTickCount), y, s.Points[len(s.Points)-1].Close)
 			case chart.Bottom:
 				if sub {
 					return nil // the time axis goes under the sub chart
@@ -716,7 +717,9 @@ func drawCandles(p *ui.Painter, r ui.Rect, s KlineSeries, z *chartZoom, scale *[
 
 // drawLastClose draws where the price ended up: the close of the newest
 // bar dashed across the chart, with its price in a tag at the right end
-// of it, in the color it moved in (涨红跌绿). It is drawn only where the
+// of it, in the color it moved in (涨红跌绿). The tag stands in the room
+// the right axis keeps beside the plot, as the price labels do, so that
+// it hides none of the bars the chart shows. It is drawn only where the
 // price is in the range the chart shows, as a line off the chart would
 // be, and its tag inside it.
 func drawLastClose(p *ui.Painter, r ui.Rect, s KlineSeries, y chart.Linear) {
@@ -738,12 +741,33 @@ func drawLastClose(p *ui.Painter, r ui.Rect, s KlineSeries, y chart.Linear) {
 	}
 	label := chartPrice(last.Close)
 	l := p.ShapeText(label, style.Of(style.FontSize(shell.FontMuted), style.Font(monoFont)), 0)
-	w := min(l.Width+8, r.W)
+	w := min(l.Width+8, chartAxisWidth)
 	h := l.Height + 4
-	x := r.X + r.W - w
+	x := r.X + r.W + chartAxisWidth - w
 	topy := max(r.Y, min(py-h/2, r.Y+r.H-h))
 	p.Fill(ui.Rect{X: x, Y: topy, W: w, H: h}, color, 2)
 	p.Text(l, x+4, topy+2, shell.Text)
+}
+
+// chartTagTicks leaves out the price label the tag of the last close
+// covers: the tag stands in the label's place, showing the price the
+// chart ended at in the color it moved in, so that the two do not print
+// one over the other.
+func chartTagTicks(ticks []chart.Tick, y chart.Linear, close float64) []chart.Tick {
+	at := y.At(close)
+	if len(ticks) < 2 || at < 0 || at > 1 {
+		// No tag beside the plot: every label stays.
+		return ticks
+	}
+	nearest := 0
+	for i, t := range ticks {
+		if math.Abs(float64(t.At-at)) < math.Abs(float64(ticks[nearest].At-at)) {
+			nearest = i
+		}
+	}
+	out := make([]chart.Tick, 0, len(ticks)-1)
+	out = append(out, ticks[:nearest]...)
+	return append(out, ticks[nearest+1:]...)
 }
 
 // drawValueLine draws one series of values over the chart: the bars

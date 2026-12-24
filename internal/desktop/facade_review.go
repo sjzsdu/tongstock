@@ -77,12 +77,14 @@ func (f *Facade) reviewCloseOnOrBefore(ctx context.Context, code, date string) (
 	return close, err
 }
 
-// reviewBarsAfter reads the daily bars strictly after the record date.
-func (f *Facade) reviewBarsAfter(ctx context.Context, code, date string) ([]dailyreview.Bar, error) {
+// reviewBarsFrom reads the daily bars from the record date on: the record
+// day's own bar gives the latest price and the day's extremes, the bars after
+// it give the forward returns.
+func (f *Facade) reviewBarsFrom(ctx context.Context, code, date string) ([]dailyreview.Bar, error) {
 	key := strings.ReplaceAll(date, "-", "")
 	rows, err := f.engine.Storage.DB().QueryContext(ctx, `
 		SELECT date, open, high, low, close FROM kline_latest
-		WHERE code = ? AND ktype = 9 AND REPLACE(date,'-','') > ?
+		WHERE code = ? AND ktype = 9 AND REPLACE(date,'-','') >= ?
 		ORDER BY REPLACE(date,'-','')`, code, key)
 	if err != nil {
 		return nil, err
@@ -128,7 +130,7 @@ func (f *Facade) ReviewRecord(ctx context.Context, date string) (ReviewView, err
 	}
 	barsByCode := make(map[string][]dailyreview.Bar, len(stocks))
 	for _, stock := range stocks {
-		bars, err := f.reviewBarsAfter(ctx, stock.Code, resolved)
+		bars, err := f.reviewBarsFrom(ctx, stock.Code, resolved)
 		if err != nil {
 			return ReviewView{}, fmt.Errorf("读取 %s 的日K线失败: %w", stock.Code, err)
 		}
@@ -139,11 +141,19 @@ func (f *Facade) ReviewRecord(ctx context.Context, date string) (ReviewView, err
 		Date: resolved, Today: defaultDate, Horizons: eval.Horizons, Dates: dates,
 		Rows: eval.Rows, Summary: eval.Summary, DataDate: resolved,
 	}
+	forwarded := 0
+	for _, row := range eval.Rows {
+		if row.ForwardDays > 0 {
+			forwarded++
+		}
+	}
 	switch {
 	case len(stocks) == 0:
 		view.Note = "该交易日还没有股票。点「添加股票」手动加入，或点「导入当天选股候选」从当天的选股结果导入。"
-	case eval.Summary.WithData < eval.Summary.Count:
-		view.Note = fmt.Sprintf("有 %d 只还没有后续行情（等待新的日K线）。", eval.Summary.Count-eval.Summary.WithData)
+	case forwarded == 0:
+		view.Note = "还没有后续行情：最新价、最新涨跌和最高涨幅先取记录当天的日K线，第 1 日等后续统计要等下一个交易日的日K线。"
+	case forwarded < len(eval.Rows):
+		view.Note = fmt.Sprintf("有 %d 只还没有后续行情（等待新的日K线）。", len(eval.Rows)-forwarded)
 	}
 	return view, nil
 }

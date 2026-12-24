@@ -85,6 +85,35 @@ func TestEvaluateHasNoQualityWithoutForwardData(t *testing.T) {
 	}
 }
 
+// A record added on the newest trading day has no forward bar yet; the record
+// day's own bar still gives the latest price, return and the extremes.
+func TestEvaluateShowsTheRecordDayBarWithoutForwardBars(t *testing.T) {
+	stocks := []Stock{{Date: "2026-12-23", Code: "000155", AddedPrice: 8.61}}
+	bars := map[string][]Bar{
+		"000155": {{Date: "2026-12-23", Open: 8.6, High: 8.8, Low: 8.5, Close: 8.61}},
+	}
+	eval := Evaluate(stocks, bars, []int{1, 3})
+	row := eval.Rows[0]
+	if row.ForwardDays != 0 {
+		t.Fatalf("forward days = %d, want 0", row.ForwardDays)
+	}
+	approx(t, "latest price", row.LatestPrice, 8.61)
+	approx(t, "latest return", row.LatestReturn, 0)
+	approx(t, "max gain", row.MaxGain, (8.8-8.61)/8.61*100)
+	approx(t, "max drawdown", row.MaxDrawdown, (8.5-8.61)/8.61*100)
+	if row.Returns[1] != nil || row.Returns[3] != nil {
+		t.Fatalf("horizons without forward bars must stay nil: %+v", row.Returns)
+	}
+	sum := eval.Summary
+	if sum.WithData != 1 || sum.Flat != 1 || sum.Up != 0 {
+		t.Fatalf("summary = %+v", sum)
+	}
+	approx(t, "avg latest", sum.AvgLatest, 0)
+	if sum.Quality != nil {
+		t.Fatalf("quality = %+v, want nil on the record day", sum.Quality)
+	}
+}
+
 func TestParseHorizonsReadsAndValidates(t *testing.T) {
 	hs, err := ParseHorizons("5，1 3,1,20日")
 	if err != nil {

@@ -49,8 +49,8 @@ type Bar struct {
 }
 
 // Row is one stock of a record with its forward figures. A figure is nil
-// when the data does not exist yet (no later bar, or not enough bars for
-// that horizon).
+// when the data does not exist yet (no bar from the record day on, or not
+// enough later bars for that horizon).
 type Row struct {
 	Stock
 	LatestPrice  *float64
@@ -92,7 +92,8 @@ type Quality struct {
 
 // Summary is the statistics of one record.
 type Summary struct {
-	Count          int
+	Count int
+	// WithData counts the stocks that have a daily bar from the record day on.
 	WithData       int
 	Up             int
 	Down           int
@@ -178,8 +179,11 @@ func NormalizeDate(raw string) (string, error) {
 }
 
 // Evaluate computes the forward figures of every stock and the summary of
-// the record. barsByCode holds daily bars sorted by date; only bars after
-// the record date count as forward days. The added price is the base.
+// the record. barsByCode holds daily bars sorted by date from the record day
+// on; the added price is the base. The horizon returns only use bars strictly
+// after the record day, while the latest price and the extremes use every bar
+// from the record day on, so a record added on the newest trading day already
+// shows its close and the day's high and low.
 func Evaluate(stocks []Stock, barsByCode map[string][]Bar, horizons []int) Evaluation {
 	hs := append([]int(nil), horizons...)
 	sort.Ints(hs)
@@ -190,17 +194,21 @@ func Evaluate(stocks []Stock, barsByCode map[string][]Bar, horizons []int) Evalu
 	}
 	var latestSum, gainSum, ddSum float64
 	var latestN, gainN, ddN int
+	// quality only counts the stocks that already have a forward bar.
+	var qLatestSum, qDDSum float64
+	var qUp, qN int
 	for _, stock := range stocks {
 		row := Row{Stock: stock, Returns: mapping(hs)}
-		forward := make([]Bar, 0, len(barsByCode[stock.Code]))
-		for _, bar := range barsByCode[stock.Code] {
+		bars := barsByCode[stock.Code]
+		forward := make([]Bar, 0, len(bars))
+		for _, bar := range bars {
 			if bar.Date > stock.Date {
 				forward = append(forward, bar)
 			}
 		}
 		row.ForwardDays = len(forward)
 		base := stock.AddedPrice
-		if base > 0 && len(forward) > 0 {
+		if base > 0 && len(bars) > 0 {
 			for _, h := range hs {
 				if h <= len(forward) {
 					v := pct(forward[h-1].Close, base)
@@ -212,11 +220,11 @@ func Evaluate(stocks []Stock, barsByCode map[string][]Bar, horizons []int) Evalu
 					}
 				}
 			}
-			last := pct(forward[len(forward)-1].Close, base)
-			row.LatestPrice = ptr(forward[len(forward)-1].Close)
+			last := pct(bars[len(bars)-1].Close, base)
+			row.LatestPrice = ptr(bars[len(bars)-1].Close)
 			row.LatestReturn = &last
-			high, low := forward[0].High, forward[0].Low
-			for _, bar := range forward[1:] {
+			high, low := bars[0].High, bars[0].Low
+			for _, bar := range bars[1:] {
 				if bar.High > high {
 					high = bar.High
 				}
@@ -243,6 +251,14 @@ func Evaluate(stocks []Stock, barsByCode map[string][]Bar, horizons []int) Evalu
 			gainN++
 			ddSum += dd
 			ddN++
+			if row.ForwardDays > 0 {
+				if last > 0 {
+					qUp++
+				}
+				qLatestSum += last
+				qDDSum += dd
+				qN++
+			}
 		}
 		out.Rows = append(out.Rows, row)
 	}
@@ -270,10 +286,12 @@ func Evaluate(stocks []Stock, barsByCode map[string][]Bar, horizons []int) Evalu
 		stat.AvgReturn = ptr(total / float64(stat.Samples))
 		stat.WinRate = ptr(float64(stat.Up) / float64(stat.Samples) * 100)
 	}
-	if latestN > 0 {
-		winRate := float64(sum.Up) / float64(latestN) * 100
-		avgReturn := latestSum / float64(latestN)
-		avgDD := ddSum / float64(ddN)
+	// The quality grades the move after the record day, so a record added on
+	// the newest trading day is only graded once its first forward bar exists.
+	if qN > 0 {
+		winRate := float64(qUp) / float64(qN) * 100
+		avgReturn := qLatestSum / float64(qN)
+		avgDD := qDDSum / float64(qN)
 		clampedReturn := math.Max(-10, math.Min(10, avgReturn))
 		ddAbs := math.Max(0, math.Min(20, -avgDD))
 		score := winRate*0.4 + (clampedReturn+10)/20*30 + 30*(1-ddAbs/20)

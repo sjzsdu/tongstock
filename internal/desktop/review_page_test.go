@@ -161,6 +161,36 @@ func TestReviewImportsTheDaySelectionCandidates(t *testing.T) {
 	}
 }
 
+func TestReviewRecordOfTheNewestTradingDayShowsTheLatestBar(t *testing.T) {
+	facade := newCacheOnlyFacade(t, seedReviewKlines)
+	ctx := context.Background()
+	if _, err := facade.AddReviewStock(ctx, "2026-12-19", "000001", 0); err != nil {
+		t.Fatal(err)
+	}
+	view, err := facade.ReviewRecord(ctx, "2026-12-19")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := view.Rows[0]
+	reviewApprox(t, "latest price", row.LatestPrice, 14)
+	reviewApprox(t, "latest return", row.LatestReturn, 0)
+	reviewApprox(t, "max gain", row.MaxGain, 0)
+	reviewApprox(t, "max drawdown", row.MaxDrawdown, (12.5-14.0)/14.0*100)
+	if row.Returns[1] != nil {
+		t.Fatalf("d1 = %+v, want nil without a forward bar", row.Returns[1])
+	}
+	approxSummary := view.Summary
+	if approxSummary.WithData != 1 || approxSummary.Flat != 1 {
+		t.Fatalf("summary = %+v", approxSummary)
+	}
+	if approxSummary.Quality != nil {
+		t.Fatalf("quality = %+v, want nil without forward data", approxSummary.Quality)
+	}
+	if !strings.Contains(view.Note, "还没有后续行情") {
+		t.Fatalf("note = %q", view.Note)
+	}
+}
+
 func TestTheReviewPageShowsTheRecordAndItsStatistics(t *testing.T) {
 	facade := newCacheOnlyFacade(t, seedReviewKlines)
 	ctx := context.Background()
@@ -183,7 +213,7 @@ func TestTheReviewPageShowsTheRecordAndItsStatistics(t *testing.T) {
 	for _, want := range []string{
 		"每日复盘", "添加股票", "导入当天选股候选", "统计天数",
 		"记录内统计", "000001", "加入价", "第1日", "10.00", "+10.00%",
-		"最高涨幅", "最大回撤", "有后续行情 1 只 · 上涨 1",
+		"最高涨幅", "最大回撤", "有行情 1 只 · 上涨 1",
 		"选股质量", "优 · 92.5 分（胜率 100.00% · 平均涨跌 +40.00% · 平均最大回撤 -5.00%）",
 	} {
 		if !tt.HasText(want) {
