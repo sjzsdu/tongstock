@@ -240,10 +240,8 @@ func columnSortKind(key string) SortKind {
 		return kind
 	}
 	// 每日复盘的第 N 日列（d1、d3、d20…）都是百分比数字。
-	if len(key) > 1 && key[0] == 'd' {
-		if _, err := strconv.Atoi(key[1:]); err == nil {
-			return SortNumber
-		}
+	if isForwardDayColumn(key) {
+		return SortNumber
 	}
 	return SortText
 }
@@ -735,9 +733,29 @@ func deskCell(r deskRow, col PageColumn, drill string, onActivate func(PageRow))
 // directionColumnKeys are the columns whose value says in which direction
 // the market moved: they are written in the colour of the movement.
 var directionColumnKeys = map[string]bool{
-	"change": true,
-	"pnl":    true,
-	"pct":    true,
+	"change":     true,
+	"pnl":        true,
+	"pct":        true,
+	"latest_pct": true,
+	"maxgain":    true,
+	"maxdd":      true,
+}
+
+// isForwardDayColumn reports whether the key names one of the daily review's
+// forward-day columns (d1, d3, d20 …).
+func isForwardDayColumn(key string) bool {
+	if len(key) <= 1 || key[0] != 'd' {
+		return false
+	}
+	_, err := strconv.Atoi(key[1:])
+	return err == nil
+}
+
+// isDirectionColumn reports whether the column is a move against the added
+// price, written in the colour of its direction: the latest change, the
+// highest gain, the largest drawdown and the forward-day columns.
+func isDirectionColumn(key string) bool {
+	return directionColumnKeys[key] || isForwardDayColumn(key)
 }
 
 // deskCellStyle is the style of one cell: the face of the code and the ID
@@ -756,7 +774,7 @@ func deskCellStyle(key, value string) style.Attr {
 			style.TextColor(shell.Text),
 			style.Font(monoFont),
 		)
-	case directionColumnKeys[key]:
+	case isDirectionColumn(key):
 		s = style.Of(
 			style.FontSize(shell.FontBody),
 			style.TextColor(deskChangeColor(value)),

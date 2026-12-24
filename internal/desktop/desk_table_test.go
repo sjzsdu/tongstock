@@ -83,6 +83,23 @@ func TestTheTableSortsTheDatesAsDays(t *testing.T) {
 	}
 }
 
+// TestTheReviewColumnsTakeTheColourOfTheirDirection checks that every move
+// against the added price — the latest change, the highest gain, the largest
+// drawdown and the forward-day columns — is written in 涨红跌绿, while the
+// prices and the code keep the neutral face.
+func TestTheReviewColumnsTakeTheColourOfTheirDirection(t *testing.T) {
+	for _, key := range []string{"latest_pct", "maxgain", "maxdd", "d1", "d3", "d20"} {
+		if !isDirectionColumn(key) {
+			t.Errorf("isDirectionColumn(%q) = false, want the column coloured by its direction", key)
+		}
+	}
+	for _, key := range []string{"code", "name", "added_price", "latest", "op"} {
+		if isDirectionColumn(key) {
+			t.Errorf("isDirectionColumn(%q) = true, want a neutral column", key)
+		}
+	}
+}
+
 // TestTheFlatChangeIsNeutral checks that a value that did not move is not
 // painted as a rise: the number decides the direction, not the sign in
 // front of it.
