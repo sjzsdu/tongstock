@@ -200,12 +200,22 @@ func feedRowCard(r FeedRow, navigate func(string)) {
 				for _, code := range r.Stocks {
 					c := code
 					if c != "" {
-						ui.Button("个股 " + c).OnClick(func() { openStock(navigate, c) })
+						ui.Button(stockChipLabel(c, r.StockNames)).OnClick(func() { openStock(navigate, c) })
 					}
 				}
 			})
 		}
 	})
+}
+
+// stockChipLabel is the text of a related-stock chip: the code and its short
+// name, or only the code when the name is unknown.
+func stockChipLabel(code string, names map[string]string) string {
+	code = strings.TrimSpace(code)
+	if name := strings.TrimSpace(names[code]); name != "" {
+		return code + " " + name
+	}
+	return code
 }
 
 // hotStockCard is the supporting content: the day's hot stocks aggregated

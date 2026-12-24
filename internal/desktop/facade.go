@@ -674,6 +674,12 @@ func (c *SyncController) ensureSnapshot() (string, error) {
 	if date == "" {
 		return "", fmt.Errorf("库内还没有可用日线")
 	}
+	// 盘中：今天这根日线还没收盘，用它冻结当天的行情基准会把这半天的价格
+	// 固定下来，收盘之后也不会重建。收盘后的下一次同步才构建今天的快照，
+	// 在那之前决策链继续用上一个完整交易日。
+	if now := time.Now(); tdx.IsDuringTradingWindow(now) && tdx.MarketDate(now) == date {
+		return fmt.Sprintf("今日日线仍在盘中（%s 尚未收盘），收盘后的同步再构建行情基准", date), nil
+	}
 	repo, err := marketsnapshotrepo.New(c.store)
 	if err != nil {
 		return "", err

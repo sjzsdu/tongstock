@@ -93,3 +93,26 @@ func (r *KlineDateReader) latestFromView() (string, error) {
 	}
 	return d[:4] + "-" + d[4:6] + "-" + d[6:], nil
 }
+
+// PreviousKlineDate 返回比 before 更早的最近一个交易日（YYYY-MM-DD）。
+// 盘中最新一根日线还没收盘时，决策链能用的完整交易日就是它；没有更早的
+// 日线时返回空字符串。
+func (r *KlineDateReader) PreviousKlineDate(before string) (string, error) {
+	digits := strings.ReplaceAll(strings.TrimSpace(before), "-", "")
+	if len(digits) != 8 {
+		return "", nil
+	}
+	var newest sql.NullString
+	if err := r.db.DB().QueryRow(`SELECT MAX(date) FROM kline WHERE ktype = ? AND date < ?`,
+		klineTypeDaily, digits).Scan(&newest); err != nil {
+		return "", err
+	}
+	if !newest.Valid {
+		return "", nil
+	}
+	d := strings.TrimSpace(newest.String)
+	if len(d) != 8 {
+		return "", nil
+	}
+	return d[:4] + "-" + d[4:6] + "-" + d[6:], nil
+}

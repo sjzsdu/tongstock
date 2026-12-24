@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -48,23 +50,20 @@ func (s *Shell) topBar(c *ui.Context) {
 					ui.Text("正在读取数据状态…").Style(mutedStyle)
 				}, func() {
 					ui.Row().Style(style.Of(style.Gap(8), style.Align(style.Center))).Children(func() {
-						ui.Text(func() string {
-							st := s.statusValue()
-							return dataDateText(st.DataDate, st.DataTime, compact())
-						}).Style(mutedStyle)
-						freshnessBadge(func() string { return s.statusValue().Freshness })
-						// When the data was last refreshed, beside the
-						// date it belongs to: recorded by the last
-						// sync, kept across restarts. It is not said
-						// when the date already carries the same
-						// clock, so the bar never shows one time twice.
-						ui.Show(func() bool {
-							st := s.statusValue()
-							return st.RefreshedAt != "" && st.RefreshedAt != st.DataTime
-						}, func() {
+						// A running refresh says where it is and how much is
+						// left; a settled one gives the line back to the data
+						// date and the time it was last refreshed. The two
+						// states never share the bar, so no clock is said
+						// twice.
+						ui.Show(func() bool { return s.refreshValue().Active() }, func() {
+							s.refreshProgress(compact)
+						})
+						ui.Show(func() bool { return !s.refreshValue().Active() }, func() {
 							ui.Text(func() string {
-								return "上次刷新 " + s.statusValue().RefreshedAt
+								st := s.statusValue()
+								return dataDateText(st.DataDate, st.Intraday, st.RefreshedAt, compact())
 							}).Style(mutedStyle)
+							freshnessBadge(func() string { return s.statusValue().Freshness })
 						})
 					})
 				})
@@ -89,6 +88,17 @@ func (s *Shell) topBar(c *ui.Context) {
 				style.FontSize(fontSizeBody),
 				style.TextColor(colorStatusAttention),
 				style.Background(style.Hex("#1c1917")),
+			))
+		})
+		// The same line carries the running refresh and what it ended with, so
+		// the answer to 「什么时候同步完」 is on screen and not only in a log.
+		ui.Show(func() bool { return s.refreshLine() != "" }, func() {
+			ui.Text(func() string { return s.refreshLine() }).Style(style.Of(
+				style.Width(style.Fill),
+				style.Padding(6, 20),
+				style.FontSize(fontSizeBody),
+				style.TextColor(colorTextMuted),
+				style.Background(style.Hex("#141414")),
 			))
 		})
 	})
@@ -128,22 +138,85 @@ func freshnessColor(freshness func() string) style.Color {
 	}
 }
 
-// dataDateText is the data date the top bar shows, with the time its bars
-// were last written when the store knows it — on a trading day the clock
-// beside the date is what says how fresh the data is. A narrow window
-// drops the label and the time and keeps the date alone, so the bar stays
-// on one line.
-func dataDateText(date, at string, compact bool) string {
+// refreshValue is the newest step of the refresh, read from the bar.
+func (s *Shell) refreshValue() Progress {
+	if s.refresh == nil {
+		return Progress{}
+	}
+	return s.refresh.Get()
+}
+
+// refreshProgress is the bar's own line while a refresh runs: how much of the
+// work is done, in a bar and in numbers. A narrow window keeps the numbers and
+// drops the bar, so the line does not push the buttons off it.
+func (s *Shell) refreshProgress(compact func() bool) {
+	ui.Text(func() string {
+		p := s.refreshValue()
+		if p.Total <= 0 {
+			return "正在同步数据…"
+		}
+		return dataProgressText(p.Done, p.Total)
+	}).Style(mutedStyle)
+	ui.Show(func() bool { return s.refreshValue().Total > 0 && !compact() }, func() {
+		ui.ProgressBar(func() float64 {
+			p := s.refreshValue()
+			if p.Total <= 0 {
+				return 0
+			}
+			return float64(p.Done) / float64(p.Total)
+		}).Style(style.Of(style.Width(140), style.Height(6)))
+	})
+}
+
+// dataProgressText is the number form of the running refresh: what is done of
+// what, and the share of it.
+func dataProgressText(done, total int) string {
+	if total <= 0 {
+		return "正在同步数据…"
+	}
+	pct := done * 100 / total
+	return fmt.Sprintf("同步中 %d/%d（%d%%）", done, total, pct)
+}
+
+// refreshLine is what the line under the bar says about the refresh: the step
+// it is on while it runs, and how it ended when it is over. "" keeps the line
+// out of the way.
+func (s *Shell) refreshLine() string {
+	if s.refreshError != nil && s.refreshError.Get() != "" {
+		return ""
+	}
+	if p := s.refreshValue(); p.Active() {
+		if p.Message == "" {
+			return "正在刷新数据…"
+		}
+		return "正在刷新数据：" + p.Message
+	}
+	if s.refreshDone != nil {
+		return s.refreshDone.Get()
+	}
+	return ""
+}
+
+// dataDateText is the one line the top bar says about the data: the date of
+// the latest trading day, whether that day is still being traded, and when the
+// data was last refreshed. An intraday print is marked as such, so the bar
+// never passes the half-day off as a close. A narrow window drops the label
+// and the refresh and keeps the date alone, so the bar stays on one line.
+func dataDateText(date string, intraday bool, refreshedAt string, compact bool) string {
 	if date == "" {
 		return "暂无数据日期"
 	}
 	if compact {
 		return date
 	}
-	if at == "" {
-		return "数据日期 " + date
+	text := "数据日期 " + date
+	if intraday {
+		text += "（盘中）"
 	}
-	return "数据日期 " + date + " " + at
+	if refreshedAt == "" {
+		return text
+	}
+	return text + " · 刷新 " + refreshedAt
 }
 
 // mutedStyle is the style of the top bar's secondary text. It never wraps:

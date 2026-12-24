@@ -17,9 +17,11 @@ type fakeBackend struct {
 	err     error
 	syncing *ui.Signal[bool]
 	// refreshErr is what Refresh answers with; refreshCalls counts how
-	// often the top bar's button asked for one.
+	// often the top bar's button asked for one, and refreshSteps is what the
+	// sync it started reports before it ends.
 	refreshErr   error
 	refreshCalls int
+	refreshSteps []Progress
 }
 
 func newFakeBackend() *fakeBackend {
@@ -29,9 +31,17 @@ func newFakeBackend() *fakeBackend {
 func (b *fakeBackend) IsOffline() bool                        { return b.offline }
 func (b *fakeBackend) Status(context.Context) (Status, error) { return b.status, b.err }
 func (b *fakeBackend) Syncing() ui.Reader[bool]               { return b.syncing }
-func (b *fakeBackend) Refresh() error {
+func (b *fakeBackend) Refresh() (<-chan Progress, error) {
 	b.refreshCalls++
-	return b.refreshErr
+	if b.refreshErr != nil {
+		return nil, b.refreshErr
+	}
+	ch := make(chan Progress, len(b.refreshSteps))
+	for _, p := range b.refreshSteps {
+		ch <- p
+	}
+	close(ch)
+	return ch, nil
 }
 
 // settle gives a NewAsync fetch, which runs on its own goroutine, a few
@@ -47,6 +57,7 @@ func TestSidebarHasFourGroupsAndFourteenEntries(t *testing.T) {
 	want := []struct {
 		group, path, title string
 	}{
+		{"决策", RouteHome, "首页"},
 		{"决策", RouteToday, "今日决策"},
 		{"决策", RoutePositions, "持仓卖出"},
 		{"决策", RouteHoldings, "持仓与交易"},
@@ -90,7 +101,9 @@ func TestSidebarHasFourGroupsAndFourteenEntries(t *testing.T) {
 
 func TestRouteTitleShowsTheCodeOfARoute(t *testing.T) {
 	cases := map[string]string{
+		RouteHome:       "首页",
 		RouteToday:      "今日决策",
+		"/index/000001": "指数详情 · 000001",
 		RoutePositions:  "持仓卖出",
 		RouteSettings:   "配置",
 		"/stock/600519": "个股详情 · 600519",
@@ -259,8 +272,8 @@ func TestSearchWithoutACodeShowsAnErrorBesideTheBox(t *testing.T) {
 	if !tt.HasText("请输入股票代码或名称") {
 		t.Fatalf("the search box shows no error; texts %q", tt.Texts())
 	}
-	if got := s.Router().Path(); got != RouteToday {
-		t.Fatalf("the router shows %q, want %q", got, RouteToday)
+	if got := s.Router().Path(); got != RouteHome {
+		t.Fatalf("the router shows %q, want %q", got, RouteHome)
 	}
 }
 
@@ -315,13 +328,13 @@ func TestThePagesArePlaceholdersUntilTheyAreMounted(t *testing.T) {
 
 func TestAMountedPageReplacesThePlaceholder(t *testing.T) {
 	s := New(Options{Backend: newFakeBackend()})
-	s.Register(RouteToday, func(code string) {
-		ui.Text("今日决策的真实内容")
+	s.Register(RouteHome, func(code string) {
+		ui.Text("首页的真实内容")
 	})
 	tt := ui.NewTester(s.View(), 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("今日决策的真实内容") {
+	if !tt.HasText("首页的真实内容") {
 		t.Fatalf("the mounted page does not show; texts %q", tt.Texts())
 	}
 	if tt.HasText("页面内容尚未接入。") {
@@ -353,8 +366,8 @@ func TestTheKeyboardGoesBackAndForward(t *testing.T) {
 
 	tt.KeyPress(mods, back)
 	settle(tt)
-	if got := s.Router().Path(); got != RouteToday {
-		t.Fatalf("after going back the router shows %q, want %q", got, RouteToday)
+	if got := s.Router().Path(); got != RouteHome {
+		t.Fatalf("after going back the router shows %q, want %q", got, RouteHome)
 	}
 
 	tt.KeyPress(mods, forward)
@@ -381,8 +394,8 @@ func TestTheTopBarGoesBackToThePageBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if got := s.Router().Path(); got != RouteToday {
-		t.Fatalf("after going back the router shows %q, want %q", got, RouteToday)
+	if got := s.Router().Path(); got != RouteHome {
+		t.Fatalf("after going back the router shows %q, want %q", got, RouteHome)
 	}
 }
 
@@ -415,8 +428,8 @@ func TestTheEntriesAreOptionsOfAList(t *testing.T) {
 		if info.Selected {
 			optionRole = int(info.Role)
 			chosen++
-			if info.Name != "今日决策" {
-				t.Fatalf("the entry marked as chosen is %q, want %q", info.Name, "今日决策")
+			if info.Name != "首页" {
+				t.Fatalf("the entry marked as chosen is %q, want %q", info.Name, "首页")
 			}
 		}
 	}
@@ -440,8 +453,8 @@ func TestTheCollapsedEntryShowsItsNameInATooltip(t *testing.T) {
 	settle(tt)
 
 	// The sidebar is an icon column now; the entry of 持仓卖出 is the
-	// second one, under the entry of 今日决策.
-	tt.MoveTo(ui.Point{X: 25, Y: 99})
+	// third one, under the entries of 首页 and 今日决策.
+	tt.MoveTo(ui.Point{X: 25, Y: 131})
 	tt.Advance(2 * time.Second)
 	settle(tt)
 
@@ -510,7 +523,7 @@ func TestRouteChangesAreRecordedAsRecentVisits(t *testing.T) {
 	tt := ui.NewTester(s.View(), 1280, 800)
 	settle(tt)
 
-	if len(visits) != 1 || visits[0] != RouteToday+":" {
+	if len(visits) != 1 || visits[0] != RouteHome+":" {
 		t.Fatalf("the start route was not recorded: %q", visits)
 	}
 	if err := tt.Click("持仓卖出"); err != nil {
@@ -558,7 +571,7 @@ func TestTheTopBarOffersTheRefreshAndTheLastRefreshTime(t *testing.T) {
 	tt := ui.NewTester(s.View(), 1280, 800)
 	settle(tt)
 
-	for _, want := range []string{"刷新数据", "数据日期 2026-12-18", "上次刷新 15:04"} {
+	for _, want := range []string{"刷新数据", "数据日期 2026-12-18 · 刷新 15:04"} {
 		if !tt.HasText(want) {
 			t.Errorf("the top bar does not show %q; texts %q", want, tt.Texts())
 		}
@@ -573,38 +586,33 @@ func TestTheTopBarOffersTheRefreshAndTheLastRefreshTime(t *testing.T) {
 	}
 }
 
-// TestTheTopBarDatesTheDataWithTheTimeItWasWritten checks that the data
-// date carries the time its bars were last written — on a trading day the
-// clock beside the date is what says how fresh the data is — and that the
-// bar never says one time twice.
-func TestTheTopBarDatesTheDataWithTheTimeItWasWritten(t *testing.T) {
+// TestTheTopBarSaysTheDateAndTheRefreshInOneLine checks that the date of the
+// data and the time it was last refreshed are one statement, not two clocks
+// beside each other, and that a date with no refresh stays a date alone.
+func TestTheTopBarSaysTheDateAndTheRefreshInOneLine(t *testing.T) {
 	backend := newFakeBackend()
-	backend.status = Status{
-		DataDate: "2026-12-18", DataTime: "15:04",
-		Freshness: FreshnessOK, RefreshedAt: "15:04",
-	}
+	backend.status = Status{DataDate: "2026-12-18", Freshness: FreshnessOK}
 	s := New(Options{Backend: backend})
 	tt := ui.NewTester(s.View(), 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("数据日期 2026-12-18 15:04") {
-		t.Fatalf("the top bar does not date the data with its time; texts %q", tt.Texts())
+	if !tt.HasText("数据日期 2026-12-18") {
+		t.Fatalf("the top bar does not show the data date; texts %q", tt.Texts())
 	}
-	// The last refresh is the very clock the date carries, so the bar
-	// keeps quiet about it instead of showing one time twice.
-	if tt.HasText("上次刷新") {
-		t.Fatalf("the top bar says the same time twice; texts %q", tt.Texts())
+	if tt.HasText("刷新 ") {
+		t.Fatalf("the top bar says a refresh nothing has done; texts %q", tt.Texts())
 	}
 
-	// A refresh later than the data is news of its own, and is said.
-	backend.status = Status{
-		DataDate: "2026-12-18", DataTime: "15:04",
-		Freshness: FreshnessOK, RefreshedAt: "15:20",
-	}
+	// A refresh on a later day keeps its own date: the clock alone would
+	// read as if today's data were in.
+	backend.status = Status{DataDate: "2026-12-18", Freshness: FreshnessOK, RefreshedAt: "12-24 09:20"}
 	s.Refresh()
 	settle(tt)
-	if !tt.HasText("上次刷新 15:20") {
-		t.Fatalf("the top bar does not say the refresh the date does not carry; texts %q", tt.Texts())
+	if !tt.HasText("数据日期 2026-12-18 · 刷新 12-24 09:20") {
+		t.Fatalf("the top bar does not date the refresh of an earlier day; texts %q", tt.Texts())
+	}
+	if tt.HasText("上次刷新") {
+		t.Fatalf("the top bar says the refresh twice; texts %q", tt.Texts())
 	}
 }
 
@@ -657,7 +665,67 @@ func TestTheChromeAsksAgainWhenASyncEnds(t *testing.T) {
 	backend.syncing.Set(false)
 	settle(tt)
 
-	if !tt.HasText("上次刷新 15:04") {
+	if !tt.HasText("数据日期 2026-12-18 · 刷新 15:04") {
 		t.Fatalf("the top bar did not ask again when the sync ended; texts %q", tt.Texts())
+	}
+}
+
+// TestTheTopBarShowsTheRefreshProgressAndWhenItEnds checks that a running
+// refresh says how far it got, and that its end leaves the time it finished
+// under the bar — the question the button raises is 「什么时候同步完」.
+func TestTheTopBarShowsTheRefreshProgressAndWhenItEnds(t *testing.T) {
+	backend := newFakeBackend()
+	backend.status = Status{DataDate: "2026-12-23", Freshness: FreshnessOK, RefreshedAt: "12:14"}
+	backend.refreshSteps = []Progress{
+		{Done: 300, Total: 1200, Message: "日线 300/1200"},
+		{Message: "初始化完成：行情基准已是最新（2026-12-23）", Ended: true},
+	}
+	s := New(Options{Backend: backend})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("刷新数据"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	// The last step has already ended, so the bar says when it did, with what
+	// the last sync did.
+	if !tt.HasText("刷新完成") || !tt.HasText("初始化完成：行情基准已是最新（2026-12-23）") {
+		t.Fatalf("the top bar does not say when the refresh finished; texts %q", tt.Texts())
+	}
+	if tt.HasText("同步中 300/1200（25%）") {
+		t.Fatalf("the top bar keeps a progress of a refresh that ended; texts %q", tt.Texts())
+	}
+}
+
+// TestTheTopBarDatesAnIntradayBarAsIntraday checks that the date of a bar that
+// is still being formed is marked: the bar never passes a half day off as a
+// close.
+func TestTheTopBarDatesAnIntradayBarAsIntraday(t *testing.T) {
+	backend := newFakeBackend()
+	backend.status = Status{DataDate: "2026-12-24", Intraday: true, Freshness: FreshnessOK, RefreshedAt: "12:31"}
+	s := New(Options{Backend: backend})
+	tt := ui.NewTester(s.View(), 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("数据日期 2026-12-24（盘中） · 刷新 12:31") {
+		t.Fatalf("the top bar does not mark the intraday bar; texts %q", tt.Texts())
+	}
+}
+
+func TestDataProgressText(t *testing.T) {
+	cases := []struct {
+		done, total int
+		want        string
+	}{
+		{0, 0, "正在同步数据…"},
+		{1, 4, "同步中 1/4（25%）"},
+		{5200, 5200, "同步中 5200/5200（100%）"},
+	}
+	for _, c := range cases {
+		if got := dataProgressText(c.done, c.total); got != c.want {
+			t.Errorf("dataProgressText(%d, %d) = %q, want %q", c.done, c.total, got, c.want)
+		}
 	}
 }

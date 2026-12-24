@@ -566,7 +566,7 @@ func TestTheTopicsPageShowsTheNewsStream(t *testing.T) {
 	svc := &fakeTopics{
 		view: TopicView{Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok"},
 		feed: []FeedRow{
-			{Time: "2026-12-18 09:42", Source: "财联社", Title: "央行宣布降准", Summary: "释放长期资金约 1 万亿。", Hot: 98, Stocks: []string{"601398"}, URL: "https://example.com/a"},
+			{Time: "2026-12-18 09:42", Source: "财联社", Title: "央行宣布降准", Summary: "释放长期资金约 1 万亿。", Hot: 98, Stocks: []string{"601398"}, StockNames: map[string]string{"601398": "工商银行"}, URL: "https://example.com/a"},
 			{Time: "2026-12-18 09:31", Source: "东方财富", Title: "中国移动中标 AI 集采", Hot: 92, Stocks: []string{"600941"}},
 		},
 	}
@@ -586,7 +586,7 @@ func TestTheTopicsPageShowsTheNewsStream(t *testing.T) {
 		}
 	}
 	// A related stock in a news item opens that stock.
-	if err := tt.Click("个股 601398"); err != nil {
+	if err := tt.Click("601398 工商银行"); err != nil {
 		t.Fatal(err)
 	}
 	if path != "/stock/601398" {
@@ -1022,13 +1022,13 @@ func TestTheStockChipOnANewsCardDoesNotOpenTheArticle(t *testing.T) {
 	svc := &fakeTopics{
 		view: TopicView{Date: "2026-12-18", TradingDate: "2026-12-18", Status: "ok"},
 		feed: []FeedRow{{Time: "2026-12-18 09:42", Source: "财联社", Title: "降准新闻", Hot: 90,
-			Stocks: []string{"601398"}, URL: "https://example.com/a"}},
+			Stocks: []string{"601398"}, StockNames: map[string]string{"601398": "工商银行"}, URL: "https://example.com/a"}},
 	}
 	var path string
 	tt := ui.NewTester(func() { TopicsPage(svc, func(p string) { path = p })("") }, 1280, 800)
 	settle(tt)
 
-	if err := tt.Click("个股 601398"); err != nil {
+	if err := tt.Click("601398 工商银行"); err != nil {
 		t.Fatal(err)
 	}
 	if path != "/stock/601398" {

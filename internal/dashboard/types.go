@@ -52,7 +52,10 @@ type EmptyState struct {
 
 // DataStatus 是行情数据新鲜度。
 type DataStatus struct {
-	LatestKlineDate    string  `json:"latest_kline_date,omitempty"`
+	LatestKlineDate string `json:"latest_kline_date,omitempty"`
+	// Intraday 说最新那根日线是今天还没收盘的盘中价：页面要说明它是盘中
+	// 数据，而不是当作收盘数据。
+	Intraday           bool    `json:"intraday"`
 	LatestSnapshotDate string  `json:"latest_snapshot_date,omitempty"`
 	LatestSnapshotID   string  `json:"latest_snapshot_id,omitempty"`
 	SnapshotStatus     string  `json:"snapshot_status,omitempty"`

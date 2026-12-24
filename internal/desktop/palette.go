@@ -398,6 +398,7 @@ func filterPaletteItems(items []PaletteItem, query string) []PaletteItem {
 // commonRoutes are the shortcuts offered when the input is empty.
 func commonRoutes(navs []shell.NavItem) []shell.NavItem {
 	paths := map[string]bool{
+		shell.RouteHome:      true,
 		shell.RouteToday:     true,
 		shell.RoutePositions: true,
 		shell.RouteHoldings:  true,

@@ -51,6 +51,10 @@ func StockPath(code string) string { return stockPath(code) }
 // code.
 func ChartPath(code string) string { return chartPath(code) }
 
+// IndexPath returns the route of the detail page of the market index with
+// the code.
+func IndexPath(code string) string { return indexPath(code) }
+
 // SetSearchError shows the message beside the search box of the sidebar,
 // in place of a dialog: what the search cannot find is said where it was
 // typed.

@@ -21,11 +21,10 @@ type Status struct {
 	// DataDate is the date of the latest K-line the kernel has, "" when it
 	// has none.
 	DataDate string
-	// DataTime is when the bars of that date were last written to the
-	// local store — the clock of the write ("15:04"), "" when the store
-	// does not know. Beside the date it says how fresh the data of the
-	// day is, which on a trading day is what the date alone cannot.
-	DataTime string
+	// Intraday says that date's bar is today's, still being formed: the top
+	// bar marks it as 盘中 rather than passing an intraday print off as a
+	// close.
+	Intraday bool
 	// Freshness is one of FreshnessOK, FreshnessAttention or
 	// FreshnessBlocked.
 	Freshness string
@@ -37,6 +36,20 @@ type Status struct {
 	// clock otherwise, "" when nothing has refreshed yet.
 	RefreshedAt string
 }
+
+// Progress is one step of the refresh the top bar follows: how much of the
+// work is done, what the sync is doing, and whether it has ended.
+type Progress struct {
+	Done    int
+	Total   int
+	Message string
+	Error   string
+	Ended   bool
+}
+
+// Active reports whether the step belongs to a refresh the bar should show:
+// a refresh that is still running, or one whose first word has arrived.
+func (p Progress) Active() bool { return p.Message != "" || p.Total > 0 }
 
 // Backend is the shell's window onto the desktop kernel: the few facts the
 // chrome shows, and nothing else. The shell never reads storage or computes
@@ -52,10 +65,10 @@ type Backend interface {
 	// and as it ends.
 	Syncing() ui.Reader[bool]
 	// Refresh starts the full refresh of the data — securities master,
-	// full-market daily bars, today's snapshot — and returns at once. The
-	// chrome follows the sync through Syncing; a non-nil error is what
-	// stopped it from starting, said under the top bar.
-	Refresh() error
+	// full-market daily bars, today's snapshot — and returns the progress it
+	// reports, closed when the sync ends. A non-nil error is what stopped it
+	// from starting, said under the top bar.
+	Refresh() (<-chan Progress, error)
 }
 
 // nopBackend is the backend of a shell with nothing to show: it keeps the
@@ -71,4 +84,8 @@ func newNopBackend() *nopBackend {
 func (b *nopBackend) IsOffline() bool                        { return false }
 func (b *nopBackend) Status(context.Context) (Status, error) { return Status{}, nil }
 func (b *nopBackend) Syncing() ui.Reader[bool]               { return b.syncing }
-func (b *nopBackend) Refresh() error                         { return nil }
+func (b *nopBackend) Refresh() (<-chan Progress, error) {
+	ch := make(chan Progress)
+	close(ch)
+	return ch, nil
+}

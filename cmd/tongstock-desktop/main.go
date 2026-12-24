@@ -95,8 +95,11 @@ func main() {
 	// selection, 我的选股方法 loads the built-in methods.
 	desktop.MountActionPages(desktopShell, facade)
 
-	// The 决策 pages and the settings page: 今日决策 (the default route),
-	// 持仓卖出 and 配置. Every route of the sidebar is a real page now.
+	// 首页（默认路由）：主要指数、新闻热点、热点股票；指数卡片进入指数详情。
+	desktop.MountHomePages(desktopShell, facade)
+
+	// The 决策 pages and the settings page: 今日决策, 持仓卖出 and 配置.
+	// Every route of the sidebar is a real page now.
 	desktop.MountDashboardPages(desktopShell, facade, sync)
 
 	// The configuration page is editable now: it replaces the read-only

@@ -10,6 +10,9 @@ import (
 // entries are the sidebar's; /stock/{code} is a route page reached from the
 // search box or from a list row, not an entry of its own.
 const (
+	// RouteHome is the first page the shell opens on: the market indices,
+	// the news hot topics and the hot stocks at one glance.
+	RouteHome      = "/home"
 	RouteToday     = "/today"
 	RoutePositions = "/positions"
 	RouteHoldings  = "/holdings"
@@ -31,6 +34,8 @@ const (
 	RouteOps            = "/ops"
 	RouteSettings       = "/settings"
 
+	// RouteIndex is the route of one market index's detail page.
+	RouteIndex = "/index/{code}"
 	// RouteStock is the route of one stock's detail page.
 	RouteStock = "/stock/{code}"
 	// RouteChartOf is the route of one stock's K-line page.
@@ -58,6 +63,7 @@ type NavGroup struct {
 // it is a route page, reach sixteen navigation entries.
 var navGroups = []NavGroup{
 	{Title: "决策", Items: []NavItem{
+		{Path: RouteHome, Title: "首页", Icon: iconHome},
 		{Path: RouteToday, Title: "今日决策", Icon: iconToday},
 		{Path: RoutePositions, Title: "持仓卖出", Icon: iconPositions},
 		{Path: RouteHoldings, Title: "持仓与交易", Icon: iconHoldings},
@@ -102,6 +108,8 @@ func NavItems() []NavItem {
 
 // routeTitles are the titles of the routes, as the top bar shows them.
 var routeTitles = map[string]string{
+	RouteHome:         "首页",
+	RouteIndex:        "指数详情",
 	RouteToday:        "今日决策",
 	RoutePositions:    "持仓卖出",
 	RouteMethods:      "我的选股方法",
@@ -132,6 +140,12 @@ func routeTitle(path string) string {
 		return routeTitles[RouteChart]
 	case strings.HasPrefix(path, "/stock/"):
 		return routeTitles[RouteStock] + " · " + codeOf(path, "/stock/")
+	case strings.HasPrefix(path, "/index/"):
+		code := codeOf(path, "/index/")
+		if code == "" {
+			return routeTitles[RouteIndex]
+		}
+		return routeTitles[RouteIndex] + " · " + code
 	case strings.HasPrefix(path, "/chart/"):
 		return routeTitles[RouteChart] + " · " + codeOf(path, "/chart/")
 	case strings.HasPrefix(path, "/methods/"):
@@ -170,6 +184,9 @@ func navPathFor(path string) string {
 	if strings.HasPrefix(path, "/chart/") {
 		return RouteChart
 	}
+	if strings.HasPrefix(path, "/index/") {
+		return RouteHome
+	}
 	if strings.HasPrefix(path, "/methods/") {
 		return RouteMethods
 	}
@@ -195,4 +212,9 @@ func stockPath(code string) string {
 // chartPath returns the route of one stock's K-line page.
 func chartPath(code string) string {
 	return "/chart/" + code
+}
+
+// indexPath returns the route of one market index's detail page.
+func indexPath(code string) string {
+	return "/index/" + code
 }

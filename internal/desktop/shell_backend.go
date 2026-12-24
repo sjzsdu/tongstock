@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/dashboard"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
-	"github.com/sjzsdu/tongstock/pkg/tdx"
 )
 
 // ShellBackend adapts the facade and the sync service to the shell's
@@ -39,7 +38,7 @@ func (b *ShellBackend) Status(ctx context.Context) (shell.Status, error) {
 	}
 	return shell.Status{
 		DataDate:      today.Data.LatestKlineDate,
-		DataTime:      b.facade.LatestDataTime(today.Data.LatestKlineDate),
+		Intraday:      today.Data.Intraday,
 		Freshness:     shellFreshness(today),
 		UrgentActions: today.Positions.UrgentActions,
 		RefreshedAt:   refreshLabel(b.sync.lastRefresh()),
@@ -51,25 +50,30 @@ func (b *ShellBackend) Syncing() ui.Reader[bool] { return b.sync.Running() }
 
 // Refresh starts the full refresh of the data — securities master →
 // full-market daily bars → today's snapshot, the same chain as 今日决策's
-// 一键初始化 — and returns at once; the chrome follows it through Syncing.
-func (b *ShellBackend) Refresh() error {
+// 一键初始化 — and returns the progress it reports; the chrome follows it
+// through Syncing as well.
+func (b *ShellBackend) Refresh() (<-chan shell.Progress, error) {
 	if b.facade.IsOffline() {
-		return fmt.Errorf("离线模式下不能刷新数据；请联网后重启桌面端")
+		return nil, fmt.Errorf("离线模式下不能刷新数据；请联网后重启桌面端")
 	}
 	if b.sync == nil {
-		return fmt.Errorf("同步服务不可用")
+		return nil, fmt.Errorf("同步服务不可用")
 	}
 	ch, err := b.sync.StartAll()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	// The progress channel has to be drained, or the tracker blocks on it
-	// and the shell never hears that the sync ended.
+	// The progress channel has to be drained, or the tracker blocks on it and
+	// the shell never hears that the sync ended. The bar reads the same steps
+	// while they are forwarded.
+	out := make(chan shell.Progress, 8)
 	go func() {
-		for range ch {
+		defer close(out)
+		for p := range ch {
+			out <- shell.Progress{Done: p.Done, Total: p.Total, Message: p.Message, Error: p.Err, Ended: p.Ended}
 		}
 	}()
-	return nil
+	return out, nil
 }
 
 // refreshLayout is how the time of the last refresh is stored: in the
@@ -131,26 +135,6 @@ func (f *Facade) SetLastRefresh(at string) {
 	if err != nil {
 		log.Printf("写入上次刷新时间失败，忽略：%v", err)
 	}
-}
-
-// LatestDataTime returns when the bars of the given trading day were last
-// written to the local store, as the top bar's 数据日期 shows it: the
-// clock of that write ("15:04"). It is "" when the store does not know —
-// no daily bars yet, or nothing has written that date.
-func (f *Facade) LatestDataTime(date string) string {
-	if f == nil || f.engine == nil || f.engine.Storage == nil || date == "" {
-		return ""
-	}
-	var at int64
-	err := f.engine.Storage.DB().QueryRow(
-		`SELECT COALESCE(MAX(last_sync_at), 0) FROM kline_sync_state
-		 WHERE ktype = ? AND last_date = ?`,
-		int(tdx.ParseKlineType("day")), date,
-	).Scan(&at)
-	if err != nil || at <= 0 {
-		return ""
-	}
-	return time.Unix(at, 0).Format("15:04")
 }
 
 // shellFreshness is the state of the data the chrome shows: blocked when
@@ -254,11 +238,15 @@ func (t *TrackedSync) trackWith(source <-chan SyncProgress, full bool) <-chan Sy
 			progress <- p
 		}
 		// The sync is over: record when, for the top bar's 上次刷新时间,
-		// before the shell is told to ask for its state again.
-		now := time.Now().Format(refreshLayout)
-		t.refreshedAt.Store(now)
-		if t.refreshSave != nil {
-			t.refreshSave(now)
+		// before the shell is told to ask for its state again. A failed sync
+		// refreshed nothing, so the time stays the one of the last sync that
+		// really finished.
+		if !failed {
+			now := time.Now().Format(refreshLayout)
+			t.refreshedAt.Store(now)
+			if t.refreshSave != nil {
+				t.refreshSave(now)
+			}
 		}
 		// The data really changed: this is where the methods get their
 		// evidence recomputed. A failed sync changed nothing, so the hook

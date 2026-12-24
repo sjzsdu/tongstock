@@ -92,7 +92,7 @@ func (s *Shell) brandRow(collapsed func() bool) {
 		style.Align(style.Center),
 		style.Radius(8),
 		style.Cursor(style.CursorPointer),
-	)).OnClick(func() { s.Navigate(RouteToday) }).Children(func() {
+	)).OnClick(func() { s.Navigate(RouteHome) }).Children(func() {
 		ui.Icon(iconBrand).Style(style.Of(
 			style.FontSize(20),
 			style.TextColor(colorPrimary),
@@ -267,7 +267,7 @@ func (s *Shell) itemBadge(item NavItem, selected, collapsed func() bool) {
 				))
 			})
 		})
-	case RouteToday:
+	case RouteHome, RouteToday:
 		ui.Show(func() bool { return s.syncing() }, func() {
 			ui.Box().Style(style.Of(
 				style.Width(8),

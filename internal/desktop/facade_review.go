@@ -11,6 +11,7 @@ import (
 
 	"github.com/sjzsdu/tongstock/internal/dailyreview"
 	"github.com/sjzsdu/tongstock/internal/selection"
+	"github.com/sjzsdu/tongstock/pkg/tdx"
 )
 
 // ReviewView is what the 每日复盘 page shows for one trading day.
@@ -107,6 +108,35 @@ func (f *Facade) reviewBarsFrom(ctx context.Context, code, date string) ([]daily
 	return out, rows.Err()
 }
 
+// reviewLiveQuote reads today's quote of the code from the securities master
+// as a bar of the trading day it carries. It is only used when the quote was
+// written today (the app refreshes quotes during the session) and the daily
+// K-line has no bar of today yet, so a record then shows the live price
+// instead of the close of an older day.
+func (f *Facade) reviewLiveQuote(code, today string) (dailyreview.Bar, bool) {
+	if f.stockinfo == nil {
+		return dailyreview.Bar{}, false
+	}
+	info, err := f.stockinfo.GetByCode(code)
+	if err != nil || info == nil || info.Price <= 0 || info.UpdatedAt <= 0 {
+		return dailyreview.Bar{}, false
+	}
+	if tdx.MarketDate(time.Unix(info.UpdatedAt, 0)) != today {
+		return dailyreview.Bar{}, false
+	}
+	bar := dailyreview.Bar{Date: today, Open: info.Open, High: info.High, Low: info.Low, Close: info.Price}
+	if bar.Open <= 0 {
+		bar.Open = bar.Close
+	}
+	if bar.High <= 0 {
+		bar.High = bar.Close
+	}
+	if bar.Low <= 0 {
+		bar.Low = bar.Close
+	}
+	return bar, true
+}
+
 // ReviewRecord reads one trading day's record and computes its forward
 // figures and summary from the local daily K-lines. An empty date means the
 // newest trading day.
@@ -128,15 +158,20 @@ func (f *Facade) ReviewRecord(ctx context.Context, date string) (ReviewView, err
 	if err != nil {
 		return ReviewView{}, fmt.Errorf("读取复盘记录失败: %w", err)
 	}
+	today := tdx.MarketDate(time.Now())
 	barsByCode := make(map[string][]dailyreview.Bar, len(stocks))
+	liveByCode := make(map[string]dailyreview.Bar, len(stocks))
 	for _, stock := range stocks {
 		bars, err := f.reviewBarsFrom(ctx, stock.Code, resolved)
 		if err != nil {
 			return ReviewView{}, fmt.Errorf("读取 %s 的日K线失败: %w", stock.Code, err)
 		}
 		barsByCode[stock.Code] = bars
+		if quote, ok := f.reviewLiveQuote(stock.Code, today); ok {
+			liveByCode[stock.Code] = quote
+		}
 	}
-	eval := dailyreview.Evaluate(stocks, barsByCode, horizons)
+	eval := dailyreview.Evaluate(stocks, barsByCode, liveByCode, horizons)
 	view := ReviewView{
 		Date: resolved, Today: defaultDate, Horizons: eval.Horizons, Dates: dates,
 		Rows: eval.Rows, Summary: eval.Summary, DataDate: resolved,
@@ -151,7 +186,7 @@ func (f *Facade) ReviewRecord(ctx context.Context, date string) (ReviewView, err
 	case len(stocks) == 0:
 		view.Note = "该交易日还没有股票。点「添加股票」手动加入，或点「导入当天选股候选」从当天的选股结果导入。"
 	case forwarded == 0:
-		view.Note = "还没有后续行情：最新价、最新涨跌和最高涨幅先取记录当天的日K线，第 1 日等后续统计要等下一个交易日的日K线。"
+		view.Note = "还没有后续行情：最新价、最新涨跌和最高涨幅取最新行情（盘中为实时价），第 1 日等后续统计要等下一个交易日的日K线。"
 	case forwarded < len(eval.Rows):
 		view.Note = fmt.Sprintf("有 %d 只还没有后续行情（等待新的日K线）。", len(eval.Rows)-forwarded)
 	}

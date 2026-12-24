@@ -180,11 +180,13 @@ func NormalizeDate(raw string) (string, error) {
 
 // Evaluate computes the forward figures of every stock and the summary of
 // the record. barsByCode holds daily bars sorted by date from the record day
-// on; the added price is the base. The horizon returns only use bars strictly
+// on; live holds today's quote of a stock the daily bars do not have yet (the
+// market is still open, or today's close is not downloaded), dated today. The
+// added price is the base. The horizon returns only use daily bars strictly
 // after the record day, while the latest price and the extremes use every bar
-// from the record day on, so a record added on the newest trading day already
-// shows its close and the day's high and low.
-func Evaluate(stocks []Stock, barsByCode map[string][]Bar, horizons []int) Evaluation {
+// from the record day on plus the live quote, so a record opened today shows
+// the live price instead of the close of an older day.
+func Evaluate(stocks []Stock, barsByCode map[string][]Bar, live map[string]Bar, horizons []int) Evaluation {
 	hs := append([]int(nil), horizons...)
 	sort.Ints(hs)
 	out := Evaluation{Horizons: hs, Rows: make([]Row, 0, len(stocks))}
@@ -199,14 +201,18 @@ func Evaluate(stocks []Stock, barsByCode map[string][]Bar, horizons []int) Evalu
 	var qUp, qN int
 	for _, stock := range stocks {
 		row := Row{Stock: stock, Returns: mapping(hs)}
-		bars := barsByCode[stock.Code]
-		forward := make([]Bar, 0, len(bars))
-		for _, bar := range bars {
+		daily := barsByCode[stock.Code]
+		forward := make([]Bar, 0, len(daily))
+		for _, bar := range daily {
 			if bar.Date > stock.Date {
 				forward = append(forward, bar)
 			}
 		}
 		row.ForwardDays = len(forward)
+		bars := daily
+		if quote, ok := live[stock.Code]; ok && (len(daily) == 0 || quote.Date > daily[len(daily)-1].Date) {
+			bars = append(append([]Bar(nil), daily...), quote)
+		}
 		base := stock.AddedPrice
 		if base > 0 && len(bars) > 0 {
 			for _, h := range hs {

@@ -198,7 +198,10 @@ type FeedRow struct {
 	Summary string   `json:"summary"`
 	Hot     int      `json:"hot"`
 	Stocks  []string `json:"stocks"` // related stock codes, clickable into a stock
-	URL     string   `json:"url"`
+	// StockNames maps a related code to its short name; empty when the local
+	// securities master has no name for it.
+	StockNames map[string]string `json:"stock_names,omitempty"`
+	URL        string            `json:"url"`
 }
 
 // NewsFeedQuery selects one page of the media stream. Page is 1-based and
@@ -270,12 +273,22 @@ func (f *Facade) NewsPage(ctx context.Context, q NewsFeedQuery) (NewsPageView, e
 		return NewsPageView{}, fmt.Errorf("读取资讯流失败: %w", err)
 	}
 	out := NewsPageView{Topics: topics, Status: topics.Status, Message: topics.Message}
+	names := f.stockNames()
 	for _, item := range result.Items {
-		out.Feed.Rows = append(out.Feed.Rows, FeedRow{
+		row := FeedRow{
 			Time: item.PublishTime.Format(dateTimeLayout), Source: string(item.Source),
 			Type: string(item.NewsType), Title: item.Title, Summary: item.Summary,
 			Hot: item.HotScore, Stocks: append([]string(nil), item.RelatedStocks...), URL: item.URL,
-		})
+		}
+		for _, code := range row.Stocks {
+			if name := names[code]; name != "" {
+				if row.StockNames == nil {
+					row.StockNames = map[string]string{}
+				}
+				row.StockNames[code] = name
+			}
+		}
+		out.Feed.Rows = append(out.Feed.Rows, row)
 	}
 	out.Feed.Total = result.Total
 	out.Feed.HasMore = len(out.Feed.Rows) < result.Total

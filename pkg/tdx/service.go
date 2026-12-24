@@ -403,15 +403,35 @@ func (s *Service) FetchKlineAll(code string, ktype uint8) ([]*protocol.Kline, er
 	today := now.Format("20060102")
 	expected := lastCompleteTradingDate(now)
 
-	if latest >= expected && !isDuringTradingHours(now) {
+	// 盘中（含午休）刷新也要把当天还没收盘的日线拿下来，数据日期才会跟着
+	// 今天走。收盘之后，盘中写下的那一根要再取一次：库里留下的应该是收盘
+	// 价，而不是最后一口盘中价。
+	if latest >= expected && !IsDuringTradingWindow(now) {
+		if latest == today && s.sessionBarIsPartial(code, ktype, now) {
+			return s.refreshTodayKline(code, ktype)
+		}
 		return s.klines.GetKline(code, ktype, "", "")
 	}
 
-	if latest == today && isDuringTradingHours(now) {
+	if latest == today && IsDuringTradingWindow(now) {
 		return s.refreshTodayKline(code, ktype)
 	}
 
 	return s.fetchIncrementalKline(code, ktype, latest)
+}
+
+// sessionBarIsPartial reports whether the newest bar of the day may still be
+// an intraday print: the series was last written before that day's close. A
+// series written after the close already carries the close and is left alone,
+// so a refresh on a settled day does not go to the network again.
+func (s *Service) sessionBarIsPartial(code string, ktype uint8, now time.Time) bool {
+	st, err := s.klines.GetSyncState(code, ktype)
+	if err != nil || st == nil || st.LastSyncAt.IsZero() {
+		return false
+	}
+	local := now.In(chinaLoc)
+	closed := time.Date(local.Year(), local.Month(), local.Day(), 15, 0, 0, 0, chinaLoc)
+	return st.LastSyncAt.Before(closed)
 }
 
 func (s *Service) SyncDailyKline(code string, mode SyncMode) KlineSyncResult {
@@ -680,6 +700,17 @@ func (s *Service) FetchFinanceUpstream(ctx context.Context, code string) (*proto
 func (s *Service) GetIndexBars(code string, ktype uint8, start, count uint16) ([]*protocol.IndexBar, error) {
 	var items []*protocol.IndexBar
 	err := s.withClient(func(c *Client) error {
+		var e error
+		items, e = c.GetIndexBars(code, ktype, start, count)
+		return e
+	})
+	return items, err
+}
+
+// GetIndexBarsContext fetches index K-line bars with context cancellation.
+func (s *Service) GetIndexBarsContext(ctx context.Context, code string, ktype uint8, start, count uint16) ([]*protocol.IndexBar, error) {
+	var items []*protocol.IndexBar
+	err := s.withClientContext(ctx, func(c *Client) error {
 		var e error
 		items, e = c.GetIndexBars(code, ktype, start, count)
 		return e

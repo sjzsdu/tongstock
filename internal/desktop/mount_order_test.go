@@ -32,6 +32,7 @@ func TestTheWritablePagesAreTheOnesTheRoutesShow(t *testing.T) {
 func TestEveryRouteOfTheShellShowsARealPage(t *testing.T) {
 	sh, tt := fullyMountedShell(t)
 	for _, path := range []string{
+		shell.RouteHome,
 		shell.RouteToday,
 		shell.RoutePositions,
 		shell.RouteHoldings,
@@ -49,6 +50,7 @@ func TestEveryRouteOfTheShellShowsARealPage(t *testing.T) {
 		"/research/r-1",
 		"/stock/600519",
 		"/chart/600519",
+		"/index/000001",
 	} {
 		sh.Navigate(path)
 		settle(tt)

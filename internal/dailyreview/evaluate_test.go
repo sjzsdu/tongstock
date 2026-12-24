@@ -28,7 +28,7 @@ func TestEvaluateComputesForwardReturnsAndDrawdown(t *testing.T) {
 			{Date: "2026-12-18", Open: 10.5, High: 12.5, Low: 10.5, Close: 12},
 		},
 	}
-	eval := Evaluate(stocks, bars, []int{1, 3, 5, 10, 20})
+	eval := Evaluate(stocks, bars, nil, []int{1, 3, 5, 10, 20})
 
 	if len(eval.Rows) != 2 {
 		t.Fatalf("rows = %d, want 2", len(eval.Rows))
@@ -79,7 +79,7 @@ func TestEvaluateComputesForwardReturnsAndDrawdown(t *testing.T) {
 
 func TestEvaluateHasNoQualityWithoutForwardData(t *testing.T) {
 	stocks := []Stock{{Date: "2026-12-15", Code: "000001", AddedPrice: 10}}
-	eval := Evaluate(stocks, map[string][]Bar{}, []int{1})
+	eval := Evaluate(stocks, map[string][]Bar{}, nil, []int{1})
 	if eval.Summary.Quality != nil {
 		t.Fatalf("quality = %+v, want nil without forward data", eval.Summary.Quality)
 	}
@@ -92,7 +92,7 @@ func TestEvaluateShowsTheRecordDayBarWithoutForwardBars(t *testing.T) {
 	bars := map[string][]Bar{
 		"000155": {{Date: "2026-12-23", Open: 8.6, High: 8.8, Low: 8.5, Close: 8.61}},
 	}
-	eval := Evaluate(stocks, bars, []int{1, 3})
+	eval := Evaluate(stocks, bars, nil, []int{1, 3})
 	row := eval.Rows[0]
 	if row.ForwardDays != 0 {
 		t.Fatalf("forward days = %d, want 0", row.ForwardDays)

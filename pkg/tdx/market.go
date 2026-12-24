@@ -13,14 +13,6 @@ func isWeekday(t time.Time) bool {
 	return d != time.Saturday && d != time.Sunday
 }
 
-func isDuringTradingHours(t time.Time) bool {
-	if !isWeekday(t) {
-		return false
-	}
-	mins := t.Hour()*60 + t.Minute()
-	return (mins >= 570 && mins <= 690) || (mins >= 780 && mins <= 900)
-}
-
 // IsDuringTradingWindow reports whether t is inside the window the desktop
 // keeps watched codes fresh in: 09:15–15:15 on weekdays, China time —
 // from before the open call auction through both sessions and the close,
@@ -33,6 +25,12 @@ func IsDuringTradingWindow(t time.Time) bool {
 	}
 	mins := t.Hour()*60 + t.Minute()
 	return mins >= 9*60+15 && mins <= 15*60+15
+}
+
+// MarketDate is the trading date of t on the China clock (YYYY-MM-DD): the
+// date the bar written now would carry.
+func MarketDate(t time.Time) string {
+	return t.In(chinaLoc).Format("2006-01-02")
 }
 
 func isAfterMarketClose(t time.Time) bool {

@@ -138,7 +138,11 @@ func (b searchableBackend) Status(context.Context) (shell.Status, error) {
 	return shell.Status{}, nil
 }
 func (b searchableBackend) Syncing() ui.Reader[bool] { return ui.NewSignal(false) }
-func (b searchableBackend) Refresh() error           { return nil }
+func (b searchableBackend) Refresh() (<-chan shell.Progress, error) {
+	ch := make(chan shell.Progress)
+	close(ch)
+	return ch, nil
+}
 func (b searchableBackend) SearchStocks(context.Context, string) ([]shell.StockResult, error) {
 	return b.items, nil
 }
@@ -163,8 +167,8 @@ func TestSeveralMatchesOpenThePaletteWithoutAnError(t *testing.T) {
 	if tt.HasText("多条匹配") {
 		t.Fatalf("the search box shows an error although the palette chose; texts %q", tt.Texts())
 	}
-	if got := sh.Router().Path(); got != shell.RouteToday {
-		t.Fatalf("the router shows %q, want %q until a stock is chosen", got, shell.RouteToday)
+	if got := sh.Router().Path(); got != shell.RouteHome {
+		t.Fatalf("the router shows %q, want %q until a stock is chosen", got, shell.RouteHome)
 	}
 	if !tt.HasText("搜索命令、股票或页面") {
 		t.Fatalf("the command palette did not open; texts %q", tt.Texts())
@@ -226,8 +230,8 @@ func TestTheSearchOfTheSidebarSaysBesideTheBoxWhatItCannotFind(t *testing.T) {
 	if !tt.HasText("未找到匹配的股票：不存在的股票") {
 		t.Fatalf("the search box shows no error; texts %q", tt.Texts())
 	}
-	if got := sh.Router().Path(); got != shell.RouteToday {
-		t.Fatalf("the router shows %q, want %q", got, shell.RouteToday)
+	if got := sh.Router().Path(); got != shell.RouteHome {
+		t.Fatalf("the router shows %q, want %q", got, shell.RouteHome)
 	}
 }
 

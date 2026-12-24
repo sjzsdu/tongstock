@@ -15,6 +15,8 @@ func mustIcon(body string) *ui.SVG {
 }
 
 var (
+	// iconHome is a house: the home page that opens the app.
+	iconHome = mustIcon(`<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>`)
 	// iconToday is a calendar: the day's decisions.
 	iconToday = mustIcon(`<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>`)
 	// iconPositions is a case of holdings.

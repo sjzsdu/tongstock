@@ -30,6 +30,30 @@ func insertBar(t *testing.T, store *storage.Storage, code, date string, close fl
 	}
 }
 
+// TestPreviousKlineDateIsTheDayBeforeTheSession checks the day the decision
+// chain still runs on while the newest bar is an intraday print: the latest
+// trading day strictly before it, and nothing when there is none.
+func TestPreviousKlineDateIsTheDayBeforeTheSession(t *testing.T) {
+	reader, store := newTestReader(t)
+	insertBar(t, store, "600000", "20261222", 10)
+	insertBar(t, store, "600000", "20261223", 10.2)
+	insertBar(t, store, "000001", "20261224", 9.8)
+
+	got, err := reader.PreviousKlineDate("2026-12-24")
+	if err != nil {
+		t.Fatalf("PreviousKlineDate: %v", err)
+	}
+	if got != "2026-12-23" {
+		t.Fatalf("PreviousKlineDate = %q, want 2026-12-23", got)
+	}
+	if got, err := reader.PreviousKlineDate("2026-12-22"); err != nil || got != "" {
+		t.Fatalf("PreviousKlineDate of the oldest day = %q, %v; want empty", got, err)
+	}
+	if got, err := reader.PreviousKlineDate(""); err != nil || got != "" {
+		t.Fatalf("PreviousKlineDate of no date = %q, %v; want empty", got, err)
+	}
+}
+
 func TestLatestKlineDateEmptyDatabaseReturnsEmpty(t *testing.T) {
 	reader, _ := newTestReader(t)
 	got, err := reader.LatestKlineDate()

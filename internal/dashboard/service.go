@@ -40,6 +40,9 @@ type HoldingReader interface {
 // DataDateReader 返回库内真实日线的最新交易日。
 type DataDateReader interface {
 	LatestKlineDate() (string, error)
+	// PreviousKlineDate 返回比 before 更早的最近一个交易日（YYYY-MM-DD）。
+	// 盘中最新一根日线还没收盘时，用它算出决策链真正能用的完整交易日。
+	PreviousKlineDate(before string) (string, error)
 }
 
 // Deps 是「今日状态」读模型的装配依赖。
@@ -101,6 +104,25 @@ func (s *Service) Today(ctx context.Context) (*Today, error) {
 	return out, nil
 }
 
+// chinaLoc 是 A 股的时钟：判断「今天有没有收盘」要按中国时间，而不是机器
+// 的本地时区。
+var chinaLoc = time.FixedZone("CST", 8*3600)
+
+// inOpenSession 说 date 是不是今天、且今天的交易还没收（中国时间
+// 09:15–15:15：集合竞价、上下午两段和中间休市算同一个交易日）。这时最新
+// 一根日线是还在变的盘中价。
+func inOpenSession(now time.Time, date string) bool {
+	if date == "" {
+		return false
+	}
+	t := now.In(chinaLoc)
+	if t.Format("2006-01-02") != date {
+		return false
+	}
+	clock := t.Format("15:04")
+	return clock >= "09:15" && clock < "15:15"
+}
+
 func (s *Service) dataStatus() (DataStatus, error) {
 	st := DataStatus{}
 	if s.deps.DataDates != nil {
@@ -109,6 +131,16 @@ func (s *Service) dataStatus() (DataStatus, error) {
 			return st, fmt.Errorf("read latest kline date: %w", err)
 		}
 		st.LatestKlineDate = latest
+	}
+	// 盘中：最新一根是今天还没收盘的盘中日线，决策链要用的仍是上一个完整
+	// 交易日的收盘快照。那是「正在交易」，不是「数据没同步」，所以新鲜度
+	// 按完整交易日算，而不是把今天当成漏掉的一天。
+	complete := st.LatestKlineDate
+	if inOpenSession(s.now(), st.LatestKlineDate) && s.deps.DataDates != nil {
+		if prev, err := s.deps.DataDates.PreviousKlineDate(st.LatestKlineDate); err == nil && prev != "" {
+			complete = prev
+			st.Intraday = true
+		}
 	}
 	snaps, err := s.deps.Snapshots.ListMarketSnapshots("", "", "")
 	if err != nil {
@@ -140,14 +172,16 @@ func (s *Service) dataStatus() (DataStatus, error) {
 	st.ReadyCodes = latest.ReadyKlineCodes
 	st.ExpectedCodes = latest.ExpectedKlineCodes
 	st.Fresh = latest.Frozen && latest.Status == marketsnapshot.StatusReady &&
-		(st.LatestKlineDate == "" || latest.SnapshotDate >= st.LatestKlineDate)
+		(complete == "" || latest.SnapshotDate >= complete)
 	switch {
 	case latest.Status != marketsnapshot.StatusReady:
 		st.Detail = fmt.Sprintf("最近快照状态 %s：%s", latest.Status, latest.ReadinessReason)
 	case !latest.Frozen:
 		st.Detail = "最近快照尚未冻结，选股不会使用它"
+	case st.Intraday && latest.SnapshotDate >= complete:
+		st.Detail = fmt.Sprintf("盘中数据：%s 尚未收盘，选股仍基于 %s 收盘快照", st.LatestKlineDate, latest.SnapshotDate)
 	case !st.Fresh:
-		st.Detail = fmt.Sprintf("库内最新交易日 %s 尚未构建快照（最近快照 %s）", st.LatestKlineDate, latest.SnapshotDate)
+		st.Detail = fmt.Sprintf("库内最新交易日 %s 尚未构建快照（最近快照 %s）", complete, latest.SnapshotDate)
 	default:
 		st.Detail = fmt.Sprintf("快照覆盖 %.1f%%，数据已就绪", latest.CoveragePct*100)
 	}

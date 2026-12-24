@@ -64,6 +64,7 @@ func fullyMountedShell(t *testing.T) (*shell.Shell, *ui.Tester) {
 	MountListPages(sh, svc)
 	MountExtraPages(sh, svc)
 	MountActionPages(sh, svc)
+	MountHomePages(sh, svc)
 	MountDashboardPages(sh, svc, &fakeSync{})
 	MountResearchPages(sh, svc)
 	MountHoldingsPages(sh, svc)
@@ -170,15 +171,15 @@ func TestEverySidebarRouteShowsARealPage(t *testing.T) {
 	}
 }
 
-// TestTheDefaultRouteIsTheTodayPage pins what the shell opens on.
-func TestTheDefaultRouteIsTheTodayPage(t *testing.T) {
+// TestTheDefaultRouteIsTheHomePage pins what the shell opens on.
+func TestTheDefaultRouteIsTheHomePage(t *testing.T) {
 	sh, tt := fullyMountedShell(t)
 
-	if got := sh.Router().Path(); got != shell.RouteToday {
-		t.Fatalf("the shell opens on %q, want %q", got, shell.RouteToday)
+	if got := sh.Router().Path(); got != shell.RouteHome {
+		t.Fatalf("the shell opens on %q, want %q", got, shell.RouteHome)
 	}
-	if !tt.HasText("今日决策") {
-		t.Fatalf("the shell does not open on the today page; texts %q", tt.Texts())
+	if !tt.HasText("主要指数") {
+		t.Fatalf("the shell does not open on the home page; texts %q", tt.Texts())
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/pkg/storage"
@@ -188,6 +189,38 @@ func TestReviewRecordOfTheNewestTradingDayShowsTheLatestBar(t *testing.T) {
 	}
 	if !strings.Contains(view.Note, "还没有后续行情") {
 		t.Fatalf("note = %q", view.Note)
+	}
+}
+
+// The securities master keeps today's quote while the daily K-line still ends
+// on an older day: the record shows the live price, not that older close.
+func TestReviewRecordTakesTodaysLiveQuote(t *testing.T) {
+	facade := newCacheOnlyFacade(t, func(s *storage.Storage) {
+		_, _ = s.DB().Exec(`INSERT INTO kline(code,ktype,date,open,high,low,close,volume,amount) VALUES
+			('000001',9,'20200115',10,10,10,10,1000,10000),
+			('000001',9,'20200116',10,12,9.5,11,1000,11000),
+			('000001',9,'20200117',11,12.5,10,12,1000,12000)`)
+		_, _ = s.DB().Exec(`INSERT INTO stockinfo(code,name,exchange,price,open,high,low,last_close,updated_at)
+			VALUES ('000001','平安银行','sz',15.5,12.5,15.8,12.2,14,?)`, time.Now().Unix())
+	})
+	ctx := context.Background()
+	if _, err := facade.AddReviewStock(ctx, "2020-01-15", "000001", 0); err != nil {
+		t.Fatal(err)
+	}
+	view, err := facade.ReviewRecord(ctx, "2020-01-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := view.Rows[0]
+	reviewApprox(t, "latest price", row.LatestPrice, 15.5)
+	reviewApprox(t, "latest return", row.LatestReturn, 55)
+	reviewApprox(t, "max gain", row.MaxGain, 58)
+	reviewApprox(t, "max drawdown", row.MaxDrawdown, -5)
+	if row.ForwardDays != 2 {
+		t.Fatalf("forward days = %d, want the 2 daily bars; the live quote is not a forward day", row.ForwardDays)
+	}
+	if row.Returns[3] != nil {
+		t.Fatalf("d3 = %+v, want nil: the live quote must not count as a forward bar", row.Returns[3])
 	}
 }
 

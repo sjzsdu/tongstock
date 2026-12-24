@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -93,7 +94,7 @@ type Options struct {
 	// Backend gives the shell the facts its chrome shows. A nil backend
 	// shows an empty chrome.
 	Backend Backend
-	// StartPath is the route the shell opens at. Empty means /today.
+	// StartPath is the route the shell opens at. Empty means /home.
 	StartPath string
 }
 
@@ -121,6 +122,11 @@ type Shell struct {
 	// refreshError is what the top bar's refresh was answered with, kept
 	// until the next attempt so a failed refresh is said under the bar.
 	refreshError *ui.Signal[string]
+	// refresh is the newest step of the refresh the bar is following, empty
+	// when none runs; refreshDone is what the last finished one said, kept
+	// until the next attempt so the bar can tell when it ended.
+	refresh     *ui.Signal[Progress]
+	refreshDone *ui.Signal[string]
 	// mainCtx is the window's main thread, kept so that work started from
 	// a goroutine — the periodic sync — can come back to it. The shell's
 	// signals may only be written there.
@@ -144,7 +150,7 @@ func New(opts Options) *Shell {
 	}
 	start := opts.StartPath
 	if start == "" {
-		start = RouteToday
+		start = RouteHome
 	}
 	stockSearcher, _ := backend.(StockSearcher)
 	s := &Shell{
@@ -156,6 +162,8 @@ func New(opts Options) *Shell {
 		searchError:   ui.NewSignal(""),
 		sidebarOpen:   ui.NewSignal(true),
 		refreshError:  ui.NewSignal(""),
+		refresh:       ui.NewSignal(Progress{}),
+		refreshDone:   ui.NewSignal(""),
 		navElements:   map[string]ui.Element{},
 		stockSearcher: stockSearcher,
 	}
@@ -273,13 +281,42 @@ func (s *Shell) Refresh() {
 // the header of every page used to do by hand.
 func (s *Shell) DataVersion() ui.Reader[int] { return s.revision }
 
-// startRefresh asks the backend for the full refresh, and keeps what it
-// answers for the top bar to show under itself until the next attempt.
+// startRefresh asks the backend for the full refresh, follows the progress it
+// reports, and keeps what it answered for the top bar to show under itself
+// until the next attempt.
 func (s *Shell) startRefresh() {
 	s.refreshError.Set("")
-	if err := s.backend.Refresh(); err != nil {
+	s.refreshDone.Set("")
+	s.refresh.Set(Progress{Message: "正在同步数据…"})
+	ch, err := s.backend.Refresh()
+	if err != nil {
+		s.refresh.Set(Progress{})
 		s.refreshError.Set(err.Error())
+		return
 	}
+	go func() {
+		var last Progress
+		for p := range ch {
+			last = p
+			step := p
+			s.Post(func() { s.refresh.Set(step) })
+		}
+		s.Post(func() {
+			s.refresh.Set(Progress{})
+			// A refresh that ended with an error refreshed nothing: the bar
+			// says why, and keeps the date and the time of the last one that
+			// really finished.
+			if last.Error != "" && last.Error != "canceled" {
+				s.refreshError.Set(last.Error)
+				return
+			}
+			done := "刷新完成 " + time.Now().Format("15:04")
+			if last.Message != "" {
+				done += " · " + last.Message
+			}
+			s.refreshDone.Set(done)
+		})
+	}()
 }
 
 // setMain remembers the window's main thread, which Post runs work on.
@@ -396,6 +433,10 @@ func (s *Shell) contentArea() {
 // page makes the content of the route the router shows.
 func (s *Shell) page(r *ui.Route) {
 	switch {
+	case r.Match(RouteHome):
+		s.show(r, RouteHome, "")
+	case r.Match(RouteIndex):
+		s.show(r, RouteIndex, r.Param("code"))
 	case r.Match(RouteToday):
 		s.show(r, RouteToday, "")
 	case r.Match(RoutePositions):
