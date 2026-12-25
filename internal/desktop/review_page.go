@@ -15,7 +15,7 @@ import (
 // ReviewService is what the 每日复盘 page reads and writes.
 type ReviewService interface {
 	ReviewRecord(ctx context.Context, date string) (ReviewView, error)
-	AddReviewStock(ctx context.Context, date, code string, price float64) (dailyreview.Stock, error)
+	AddReviewStock(ctx context.Context, date, code string, price float64, note string) (dailyreview.Stock, error)
 	RemoveReviewStock(ctx context.Context, date, code string) error
 	ImportReviewCandidates(ctx context.Context, date string) (ReviewImportResult, error)
 	SetReviewHorizons(ctx context.Context, spec string) error
@@ -31,7 +31,8 @@ func MountReviewPages(sh *shell.Shell, svc any) {
 // reviewColumns builds the table columns from the configured forward days.
 func reviewColumns(horizons []int) []PageColumn {
 	cols := []PageColumn{
-		{"code", "代码"}, {"name", "名称"}, {"added_price", "加入价"},
+		{"code", "代码"}, {"name", "名称"}, {"note", "来源 / 备注"},
+		{"added_price", "加入价"},
 		{"latest", "最新价"}, {"latest_pct", "最新涨跌"},
 	}
 	for _, h := range horizons {
@@ -65,11 +66,26 @@ func reviewPriceText(v *float64) string {
 	return fmt.Sprintf("%.2f", *v)
 }
 
+// reviewNoteText is the source / note a row shows: what the user or an
+// automatic path wrote, falling back to the source of the row.
+func reviewNoteText(r dailyreview.Row) string {
+	if note := strings.TrimSpace(r.Note); note != "" {
+		return note
+	}
+	switch r.Source {
+	case dailyreview.SourceSelection:
+		return "选股导入"
+	case dailyreview.SourceManual:
+		return "手动添加"
+	}
+	return ""
+}
+
 func reviewRows(view ReviewView) []PageRow {
 	out := make([]PageRow, 0, len(view.Rows))
 	for _, r := range view.Rows {
 		cells := map[string]string{
-			"code": r.Code, "name": r.Name,
+			"code": r.Code, "name": r.Name, "note": reviewNoteText(r),
 			"added_price": fmt.Sprintf("%.2f", r.AddedPrice),
 			"latest":      reviewPriceText(r.LatestPrice),
 			"latest_pct":  reviewPctText(r.LatestReturn),
@@ -141,6 +157,7 @@ func ReviewPage(svc ReviewService, navigate func(string)) shell.Page {
 		addOpen := ui.NewSignal(false)
 		code := ui.NewSignal("")
 		price := ui.NewSignal("")
+		note := ui.NewSignal("")
 		horizonOpen := ui.NewSignal(false)
 		horizonInput := ui.NewSignal("")
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
@@ -197,15 +214,17 @@ func ReviewPage(svc ReviewService, navigate func(string)) shell.Page {
 				}
 				priceValue = parsed
 			}
+			noteValue := strings.TrimSpace(note.Peek())
 			targetDate := view.Get().Date
 			write(func() (string, bool, func()) {
-				stock, err := svc.AddReviewStock(context.Background(), targetDate, rawCode, priceValue)
+				stock, err := svc.AddReviewStock(context.Background(), targetDate, rawCode, priceValue, noteValue)
 				if err != nil {
 					return "添加失败：" + err.Error(), true, nil
 				}
 				return fmt.Sprintf("已加入 %s %s（%s，加入价 %.2f）", stock.Code, stock.Name, targetDate, stock.AddedPrice), false, func() {
 					code.Set("")
 					price.Set("")
+					note.Set("")
 					addOpen.Set(false)
 				}
 			})
@@ -367,10 +386,11 @@ func ReviewPage(svc ReviewService, navigate func(string)) shell.Page {
 					})
 				})
 			})
-			formDialog(addOpen, "添加股票", "代码可填 600519 / sh600519 / 600519.SH，也可填股票简称；加入价留空时取当天（或此前最近）收盘价。", 560, func() {
+			formDialog(addOpen, "添加股票", "代码可填 600519 / sh600519 / 600519.SH，也可填股票简称；加入价留空时取当天（或此前最近）收盘价；来源或备注留空时不填写。", 640, func() {
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true))).Children(func() {
 					reviewField("代码或名称", "添加股票代码", "600519 / 贵州茅台", code, addStock)
 					reviewField("加入价（可选）", "添加股票加入价", "留空取收盘价", price, addStock)
+					reviewField("来源 / 备注（可选）", "添加股票备注", "如：金叉突破 / 朋友推荐", note, addStock)
 				})
 			}, func() {
 				FormDialogFoot(func() {

@@ -32,7 +32,7 @@ type WatchlistFormService interface {
 const (
 	watchlistSelectHint = "点代码或名称打开个股详情；点其他列选中行，按住 Cmd 可多选；每行末尾可直接编辑或删除。"
 	watchlistGroupHint  = "点一个分组，表格就只看它；重命名会改掉组内自选股的分组，删除把它们移入 default。"
-	watchlistAddHint    = "代码可填 600519 / sh600519 / 600519.SH，也可直接填股票简称；名称从本地证券主数据补全。"
+	watchlistAddHint    = "代码可填 600519 / sh600519 / 600519.SH，也可直接填股票简称；名称从本地证券主数据补全。来源或备注可空，写下来方便回看为什么关注它。"
 	watchlistEditHint   = "保存后写入本地自选股。"
 )
 
@@ -801,7 +801,7 @@ func watchlistAddDialog(open, busy *ui.Signal[bool], code, group, note *ui.Signa
 			watchlistGroupSelect(group, "分组选择", choices)
 		})
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12))).Children(func() {
-			watchlistField("备注", "备注输入", "长线观察（可空）", note, submit)
+			watchlistField("来源 / 备注", "备注输入", "如：长线观察 / 金叉突破（可空）", note, submit)
 		})
 	}, func() {
 		FormDialogFoot(func() {

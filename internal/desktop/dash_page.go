@@ -117,6 +117,7 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 
 		actionSvc := todayActionService(svc)
 		posRunner := todayPositionRunner(svc)
+		buyer := newCandidateBuyer(svc)
 
 		// seedMethods loads the built-in example methods: it backtests them
 		// on the real tables, so it is a long task that runs in the
@@ -213,10 +214,13 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 					ui.Loading(func() {
 						LoadingRows(3)
 					}, func() {
-						todayBody(today.Get, handlers, task, codes, running, exclusionsOpen)
+						todayBody(today.Get, handlers, task, codes, running, exclusionsOpen, buyer)
 					})
 				})
 			})
+			if buyer != nil {
+				buyer.dialog()
+			}
 		})
 	}
 }
@@ -226,11 +230,11 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 // data tools. It takes the read model as a function, so that the page
 // follows the day as it is read again.
 func todayBody(today func() *dashboard.Today, h todayHandlers, task *ui.Signal[string],
-	codes *ui.Signal[string], running *ui.Signal[bool], exclusionsOpen *ui.Signal[bool]) {
+	codes *ui.Signal[string], running *ui.Signal[bool], exclusionsOpen *ui.Signal[bool], buyer *candidateBuyer) {
 	ui.Show(func() bool { return today() != nil }, func() {
 		todayBrief(today, h, task)
 		todayTodo(today, h)
-		todayCandidates(today, h.navigate)
+		todayCandidates(today, h.navigate, buyer)
 		if h.selectionMethods != nil {
 			h.selectionMethods()
 		}
@@ -612,12 +616,13 @@ var todayCandidateColumns = []PageColumn{
 	{"buy_window", "买入窗口"},
 	{"position_cap", "仓位上限"},
 	{"date", "数据日期"},
+	{"op", "操作"},
 }
 
 // todayCandidates is the table of the candidates of the day: the title with
 // the count, a header row, then one row per candidate. A row goes to the
 // detail page of its stock.
-func todayCandidates(today func() *dashboard.Today, navigate func(string)) {
+func todayCandidates(today func() *dashboard.Today, navigate func(string), buyer *candidateBuyer) {
 	ui.Show(func() bool {
 		t := today()
 		return t != nil && t.Selection != nil && len(t.Selection.Candidates) > 0
@@ -683,12 +688,151 @@ func todayCandidates(today func() *dashboard.Today, navigate func(string)) {
 							actionBadge(deskCandidateActionLabel(row.Cells["action"]), deskCandidateActionTone(row.Cells["action"]))
 							return
 						}
+						if col.Key == "op" {
+							// Only a buy candidate has a buy behind it: the
+							// others show no operation.
+							if buyer == nil || row.Cells["action"] != "buy" {
+								ui.Text("—")
+								return
+							}
+							code := row.Cells["code"]
+							ui.Button("买入").Label("买入 " + code).OnClick(func() {
+								buyer.start(today(), code)
+							})
+							return
+						}
 						deskCell(deskRow{row: row}, col, "code", func(r PageRow) {
 							openStock(navigate, r.Cells["code"])
 						})
 					},
 				})
 			})
+		})
+	})
+}
+
+// candidateBuyer records a buy trade for one candidate of 今日决策: it owns
+// the dialog and the write, so the table only has the button that opens it.
+// It is nil when the service cannot record trades.
+type candidateBuyer struct {
+	svc            HoldingsService
+	code, name     *ui.Signal[string]
+	price, qty     *ui.Signal[string]
+	reason         *ui.Signal[string]
+	open, busy     *ui.Signal[bool]
+	message, error *ui.Signal[string]
+}
+
+func newCandidateBuyer(svc any) *candidateBuyer {
+	hs, ok := svc.(HoldingsService)
+	if !ok {
+		return nil
+	}
+	return &candidateBuyer{
+		svc:  hs,
+		code: ui.NewSignal(""), name: ui.NewSignal(""),
+		price: ui.NewSignal(""), qty: ui.NewSignal(""), reason: ui.NewSignal(""),
+		open: ui.NewSignal(false), busy: ui.NewSignal(false),
+		message: ui.NewSignal(""), error: ui.NewSignal(""),
+	}
+}
+
+// start opens the dialog for one candidate, with its last close as the price.
+func (b *candidateBuyer) start(t *dashboard.Today, code string) {
+	if b == nil || t == nil || t.Selection == nil {
+		return
+	}
+	price := ""
+	for _, c := range t.Selection.Candidates {
+		if c.Code != code {
+			continue
+		}
+		if c.ReferencePrice != nil && c.ReferencePrice.Close > 0 {
+			price = fmt.Sprintf("%.2f", c.ReferencePrice.Close)
+		}
+		break
+	}
+	b.code.Set(code)
+	b.name.Set("")
+	b.price.Set(price)
+	b.qty.Set("100")
+	b.reason.Set("")
+	b.message.Set("")
+	b.error.Set("")
+	b.open.Set(true)
+}
+
+// submit writes the buy in the background: the window never waits on the
+// write lock, and the dialog closes only when the write landed.
+func (b *candidateBuyer) submit() {
+	if b == nil || b.busy.Peek() {
+		return
+	}
+	qty, err := strconv.Atoi(strings.TrimSpace(b.qty.Peek()))
+	if err != nil || qty <= 0 {
+		b.error.Set("数量必须是正整数")
+		return
+	}
+	price, err := strconv.ParseFloat(strings.TrimSpace(b.price.Peek()), 64)
+	if err != nil || price <= 0 {
+		b.error.Set("价格必须是正数")
+		return
+	}
+	in := TradeInput{
+		Code: strings.TrimSpace(b.code.Peek()), Name: strings.TrimSpace(b.name.Peek()),
+		Action: "buy", Price: price, Quantity: qty,
+		Reason: strings.TrimSpace(b.reason.Peek()),
+	}
+	b.busy.Set(true)
+	b.message.Set("正在写入成交…")
+	b.error.Set("")
+	c := ui.Current()
+	svc := b.svc
+	go func() {
+		writeErr := svc.RecordTrade(context.Background(), in)
+		c.Post(func() {
+			b.busy.Set(false)
+			b.message.Set("")
+			if writeErr != nil {
+				b.error.Set("记录买入成交失败：" + writeErr.Error())
+				return
+			}
+			b.error.Set("")
+			b.open.Set(false)
+		})
+	}()
+}
+
+// dialog is the form of one buy: the code of the candidate, the price, the
+// quantity and an optional reason.
+func (b *candidateBuyer) dialog() {
+	FormDialog(b.open, "记录买入成交", "买入的一笔成交；写入本地交易流水后，持仓随之汇总。", func() {
+		ui.Text(func() string {
+			name := strings.TrimSpace(b.name.Peek())
+			if name == "" {
+				return b.code.Peek()
+			}
+			return b.code.Peek() + " " + name
+		}).Style(style.Of(style.FontWeight(style.Bold), style.TextColor(shell.Text)))
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true), style.Align(style.Center))).Children(func() {
+			ui.TextInput(b.price).Placeholder("价格").Label("价格")
+			ui.TextInput(b.qty).Placeholder("数量").Label("数量")
+			ui.TextInput(b.reason).Placeholder("原因（可选）").Label("原因")
+		})
+		feedbackLine(b.message, b.error)
+	}, func() {
+		FormDialogFoot(func() {
+			ui.Button("取消").Disabled(func() bool { return b.busy.Get() }).OnClick(func() {
+				b.message.Set("")
+				b.error.Set("")
+				b.open.Set(false)
+			})
+			ui.PrimaryButton(func() string {
+				if b.busy.Get() {
+					return "记录中…"
+				}
+				return "记录"
+			}).Disabled(func() bool { return b.busy.Get() }).OnClick(b.submit)
 		})
 	})
 }

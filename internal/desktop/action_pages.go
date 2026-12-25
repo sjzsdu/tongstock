@@ -79,7 +79,7 @@ func selectionCell(navigate func(string)) func(PageRow, PageColumn) {
 // codes of one screen to the newest trading day's 每日复盘 record and to
 // 自选股. *Facade implements it.
 type ScreenAddService interface {
-	AddHitsToReviewAndWatchlist(ctx context.Context, codes []string) (ScreenAddResult, error)
+	AddHitsToReviewAndWatchlist(ctx context.Context, codes []string, note string) (ScreenAddResult, error)
 }
 
 // screenAddMessageColor is the colour of the line under the results of a
@@ -113,11 +113,17 @@ func selectionResultsCard(data *ui.Async[PageData], navigate func(string), addSv
 		if len(codes) == 0 {
 			return
 		}
+		// The source is known here: the candidates come from the newest
+		// full-market selection run.
+		note := "全市场选股"
+		if d := data.Get().DataDate; d != "" {
+			note = "全市场选股（" + d + "）"
+		}
 		adding.Set(true)
 		addResult.Set("正在添加到复盘和自选…")
 		c := currentContext()
 		go func() {
-			out, err := addSvc.AddHitsToReviewAndWatchlist(context.Background(), codes)
+			out, err := addSvc.AddHitsToReviewAndWatchlist(context.Background(), codes, note)
 			post := func() {
 				adding.Set(false)
 				if err != nil {
@@ -660,8 +666,27 @@ func (s *signalScreenState) hitCodes() []string {
 	return out
 }
 
+// sourceNote is the automatic note of the code screen: what the user
+// screened and the period they used, so the review and the watchlist say
+// where the stock came from.
+func (s *signalScreenState) sourceNote() string {
+	note := "按代码筛选"
+	labels := make([]string, 0, 4)
+	for _, signal := range s.selectedSignals() {
+		labels = append(labels, deskSignalLabel(signal))
+	}
+	if len(labels) > 0 {
+		note += "：" + strings.Join(labels, "+")
+	}
+	if period := screenPeriodLabel(s.period.Peek()); period != "" {
+		note += "（" + period + "线）"
+	}
+	return note
+}
+
 // addHits adds the codes of the screen to the newest trading day's 每日复盘
-// record and to 自选股, and shows what the write did under the table.
+// record and to 自选股, and shows what the write did under the table. The
+// note is read on the window thread and passed on as the source.
 func (s *signalScreenState) addHits() {
 	if s.adding.Peek() || s.addSvc == nil {
 		return
@@ -670,11 +695,12 @@ func (s *signalScreenState) addHits() {
 	if len(codes) == 0 {
 		return
 	}
+	note := s.sourceNote()
 	s.adding.Set(true)
 	s.addResult.Set("正在添加到复盘和自选…")
 	c := currentContext()
 	go func() {
-		out, err := s.addSvc.AddHitsToReviewAndWatchlist(context.Background(), codes)
+		out, err := s.addSvc.AddHitsToReviewAndWatchlist(context.Background(), codes, note)
 		post := func() {
 			s.adding.Set(false)
 			if err != nil {

@@ -195,10 +195,11 @@ func (f *Facade) ReviewRecord(ctx context.Context, date string) (ReviewView, err
 }
 
 // AddReviewStock adds a stock to a trading day's record with the price it
-// was added at. A price of 0 takes the close of the record day (or the last
-// close before it) from the local daily K-lines; the current price of the
-// securities master is only used when the record is the newest trading day.
-func (f *Facade) AddReviewStock(ctx context.Context, date, code string, price float64) (dailyreview.Stock, error) {
+// was added at and an optional note or source. A price of 0 takes the close
+// of the record day (or the last close before it) from the local daily
+// K-lines; the current price of the securities master is only used when the
+// record is the newest trading day.
+func (f *Facade) AddReviewStock(ctx context.Context, date, code string, price float64, note string) (dailyreview.Stock, error) {
 	resolved, err := f.reviewResolveDate(ctx, date)
 	if err != nil {
 		return dailyreview.Stock{}, err
@@ -226,6 +227,7 @@ func (f *Facade) AddReviewStock(ctx context.Context, date, code string, price fl
 	stock := dailyreview.Stock{
 		Date: resolved, Code: normalized, Name: f.nameOf(normalized),
 		AddedPrice: addedPrice, Source: dailyreview.SourceManual,
+		Note: strings.TrimSpace(note),
 	}
 	var out dailyreview.Stock
 	var added bool
@@ -281,6 +283,7 @@ func (f *Facade) ImportReviewCandidates(ctx context.Context, date string) (Revie
 		return ReviewImportResult{Date: resolved, Message: fmt.Sprintf("%s 还没有选股运行，先到「信号筛选」运行选股", resolved)}, nil
 	}
 	candidates := make([]selection.Candidate, 0)
+	candidateNotes := map[string]string{}
 	seen := map[string]bool{}
 	for _, run := range runs {
 		if run == nil {
@@ -291,6 +294,11 @@ func (f *Facade) ImportReviewCandidates(ctx context.Context, date string) (Revie
 				continue
 			}
 			seen[c.Code] = true
+			names := make([]string, 0, len(c.Triggers))
+			for _, trigger := range c.Triggers {
+				names = append(names, trigger.MethodName)
+			}
+			candidateNotes[c.Code] = reviewSelectionNote(names)
 			candidates = append(candidates, c)
 		}
 	}
@@ -319,6 +327,7 @@ func (f *Facade) ImportReviewCandidates(ctx context.Context, date string) (Revie
 			_, added, addErr := f.reviews.AddStock(ctx, resolved, dailyreview.Stock{
 				Date: resolved, Code: code, Name: f.nameOf(code),
 				AddedPrice: price, Source: dailyreview.SourceSelection,
+				Note: candidateNotes[c.Code],
 			})
 			if addErr != nil {
 				return addErr
@@ -362,14 +371,39 @@ type ScreenAddResult struct {
 	Message          string
 }
 
+// reviewSelectionNote is the automatic note of a stock imported from a
+// selection run: the methods that triggered it, when the run names them.
+func reviewSelectionNote(methodNames []string) string {
+	seen := map[string]bool{}
+	names := make([]string, 0, len(methodNames))
+	for _, raw := range methodNames {
+		name := strings.TrimSpace(raw)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return "选股导入"
+	}
+	return "选股导入：" + strings.Join(names, "、")
+}
+
 // AddHitsToReviewAndWatchlist adds the codes returned by a signal screen to
-// the newest trading day's 每日复盘 record and to 自选股 in one write. A code
-// already in either place is skipped without changing its group, note or
-// added price; a code without a usable price is still added to 自选股 but
-// counted as missing in the review record. Nothing is fabricated.
-func (f *Facade) AddHitsToReviewAndWatchlist(ctx context.Context, codes []string) (ScreenAddResult, error) {
+// the newest trading day's 每日复盘 record and to 自选股 in one write. The
+// note is the source the screen gives them (for example 按代码筛选：金叉（日线）),
+// written to both places; an empty note falls back to 信号筛选. A code already
+// in either place is skipped without changing its group, note or added price;
+// a code without a usable price is still added to 自选股 but counted as
+// missing in the review record. Nothing is fabricated.
+func (f *Facade) AddHitsToReviewAndWatchlist(ctx context.Context, codes []string, note string) (ScreenAddResult, error) {
 	resolved := f.reviewDefaultDate(ctx)
 	result := ScreenAddResult{Date: resolved}
+	note = strings.TrimSpace(note)
+	if note == "" {
+		note = "信号筛选"
+	}
 	seen := make(map[string]bool, len(codes))
 	unique := make([]string, 0, len(codes))
 	for _, raw := range codes {
@@ -397,7 +431,7 @@ func (f *Facade) AddHitsToReviewAndWatchlist(ctx context.Context, codes []string
 			} else {
 				_, added, addErr := f.reviews.AddStock(ctx, resolved, dailyreview.Stock{
 					Date: resolved, Code: code, Name: f.nameOf(code),
-					AddedPrice: price, Source: dailyreview.SourceSelection,
+					AddedPrice: price, Source: dailyreview.SourceSelection, Note: note,
 				})
 				if addErr != nil {
 					return addErr
@@ -417,7 +451,7 @@ func (f *Facade) AddHitsToReviewAndWatchlist(ctx context.Context, codes []string
 				continue
 			}
 			if err := f.watchlist.Upsert(watchlist.WatchlistStock{
-				Code: code, Name: f.nameOf(code), Group: "default",
+				Code: code, Name: f.nameOf(code), Group: "default", Note: note,
 			}); err != nil {
 				return err
 			}

@@ -31,12 +31,14 @@ type Record struct {
 
 // Stock is one stock of a record, with the price it was added at.
 type Stock struct {
-	Date       string    `json:"date"`
-	Code       string    `json:"code"`
-	Name       string    `json:"name"`
-	AddedPrice float64   `json:"added_price"`
-	Source     string    `json:"source"`
-	AddedAt    time.Time `json:"added_at"`
+	Date       string  `json:"date"`
+	Code       string  `json:"code"`
+	Name       string  `json:"name"`
+	AddedPrice float64 `json:"added_price"`
+	Source     string  `json:"source"`
+	// Note 是用户填写的备注或来源；选股导入、信号筛选等路径会自动填写。
+	Note    string    `json:"note,omitempty"`
+	AddedAt time.Time `json:"added_at"`
 }
 
 // Bar is one daily K-line bar used for the forward calculation.

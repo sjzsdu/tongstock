@@ -49,7 +49,7 @@ func (s *Store) List(ctx context.Context) ([]Record, error) {
 // Get returns the stocks of one record, in the order they were added.
 func (s *Store) Get(ctx context.Context, date string) ([]Stock, error) {
 	rows, err := s.store.DB().QueryContext(ctx, `
-		SELECT trade_date, code, name, added_price, source, added_at
+		SELECT trade_date, code, name, added_price, source, note, added_at
 		FROM daily_review_stock WHERE trade_date = ?
 		ORDER BY added_at ASC, code ASC`, date)
 	if err != nil {
@@ -60,7 +60,7 @@ func (s *Store) Get(ctx context.Context, date string) ([]Stock, error) {
 	for rows.Next() {
 		var st Stock
 		var addedAt int64
-		if err := rows.Scan(&st.Date, &st.Code, &st.Name, &st.AddedPrice, &st.Source, &addedAt); err != nil {
+		if err := rows.Scan(&st.Date, &st.Code, &st.Name, &st.AddedPrice, &st.Source, &st.Note, &addedAt); err != nil {
 			return nil, err
 		}
 		if addedAt > 0 {
@@ -103,9 +103,9 @@ func (s *Store) AddStock(ctx context.Context, date string, stock Stock) (Stock, 
 	}
 	stock.AddedAt = now
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO daily_review_stock(trade_date, code, name, added_price, source, added_at)
-		VALUES (?, ?, ?, ?, ?, ?)`,
-		date, stock.Code, stock.Name, stock.AddedPrice, stock.Source, now.Unix()); err != nil {
+		INSERT INTO daily_review_stock(trade_date, code, name, added_price, source, note, added_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		date, stock.Code, stock.Name, stock.AddedPrice, stock.Source, stock.Note, now.Unix()); err != nil {
 		return Stock{}, false, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE daily_review SET updated_at = ? WHERE trade_date = ?`, now.Unix(), date); err != nil {

@@ -34,14 +34,17 @@ func TestReviewRecordEvaluatesAddedStocks(t *testing.T) {
 	facade := newCacheOnlyFacade(t, seedReviewKlines)
 	ctx := context.Background()
 
-	stock, err := facade.AddReviewStock(ctx, "2026-12-15", "000001", 0)
+	stock, err := facade.AddReviewStock(ctx, "2026-12-15", "000001", 0, "突破买入")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if math.Abs(stock.AddedPrice-10) > 0.001 {
 		t.Fatalf("added price = %.2f, want the close 10.00 of the record day", stock.AddedPrice)
 	}
-	if _, err := facade.AddReviewStock(ctx, "2026-12-15", "000001", 0); err == nil {
+	if stock.Note != "突破买入" {
+		t.Fatalf("note = %q, want the note the caller passed", stock.Note)
+	}
+	if _, err := facade.AddReviewStock(ctx, "2026-12-15", "000001", 0, ""); err == nil {
 		t.Fatal("adding the same stock twice must say it is already in the record")
 	}
 
@@ -49,7 +52,7 @@ func TestReviewRecordEvaluatesAddedStocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(view.Rows) != 1 || view.Rows[0].Code != "000001" {
+	if len(view.Rows) != 1 || view.Rows[0].Code != "000001" || view.Rows[0].Note != "突破买入" {
 		t.Fatalf("rows = %+v", view.Rows)
 	}
 	row := view.Rows[0]
@@ -69,7 +72,7 @@ func TestReviewRecordEvaluatesAddedStocks(t *testing.T) {
 	}
 
 	// A manual price overrides the close of the record day.
-	if _, err := facade.AddReviewStock(ctx, "2026-12-16", "000001", 22); err != nil {
+	if _, err := facade.AddReviewStock(ctx, "2026-12-16", "000001", 22, ""); err != nil {
 		t.Fatal(err)
 	}
 	manual, err := facade.ReviewRecord(ctx, "2026-12-16")
@@ -96,7 +99,7 @@ func TestReviewRecordEvaluatesAddedStocks(t *testing.T) {
 func TestReviewHorizonsAreConfigurable(t *testing.T) {
 	facade := newCacheOnlyFacade(t, seedReviewKlines)
 	ctx := context.Background()
-	if _, err := facade.AddReviewStock(ctx, "2026-12-15", "000001", 0); err != nil {
+	if _, err := facade.AddReviewStock(ctx, "2026-12-15", "000001", 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := facade.SetReviewHorizons(ctx, "1,2"); err != nil {
@@ -141,6 +144,9 @@ func TestReviewImportsTheDaySelectionCandidates(t *testing.T) {
 	if view.Rows[0].Source != "selection" {
 		t.Fatalf("source = %q, want selection", view.Rows[0].Source)
 	}
+	if view.Rows[0].Note != "选股导入" {
+		t.Fatalf("note = %q, want the automatic source note", view.Rows[0].Note)
+	}
 	if math.Abs(view.Rows[0].AddedPrice-11) > 0.001 {
 		t.Fatalf("added price = %.2f, want close 11.00", view.Rows[0].AddedPrice)
 	}
@@ -165,7 +171,7 @@ func TestReviewImportsTheDaySelectionCandidates(t *testing.T) {
 func TestReviewRecordOfTheNewestTradingDayShowsTheLatestBar(t *testing.T) {
 	facade := newCacheOnlyFacade(t, seedReviewKlines)
 	ctx := context.Background()
-	if _, err := facade.AddReviewStock(ctx, "2026-12-19", "000001", 0); err != nil {
+	if _, err := facade.AddReviewStock(ctx, "2026-12-19", "000001", 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	view, err := facade.ReviewRecord(ctx, "2026-12-19")
@@ -204,7 +210,7 @@ func TestReviewRecordTakesTodaysLiveQuote(t *testing.T) {
 			VALUES ('000001','平安银行','sz',15.5,12.5,15.8,12.2,14,?)`, time.Now().Unix())
 	})
 	ctx := context.Background()
-	if _, err := facade.AddReviewStock(ctx, "2020-01-15", "000001", 0); err != nil {
+	if _, err := facade.AddReviewStock(ctx, "2020-01-15", "000001", 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	view, err := facade.ReviewRecord(ctx, "2020-01-15")
@@ -232,7 +238,7 @@ func TestAddHitsToReviewAndWatchlist(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := facade.AddHitsToReviewAndWatchlist(ctx, []string{"000001", "600519", "bad", "sh000001"})
+	result, err := facade.AddHitsToReviewAndWatchlist(ctx, []string{"000001", "600519", "bad", "sh000001"}, "按代码筛选：金叉（日线）")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +255,8 @@ func TestAddHitsToReviewAndWatchlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(view.Rows) != 1 || view.Rows[0].Code != "000001" ||
-		view.Rows[0].Source != "selection" || math.Abs(view.Rows[0].AddedPrice-14) > 0.001 {
+		view.Rows[0].Source != "selection" || view.Rows[0].Note != "按代码筛选：金叉（日线）" ||
+		math.Abs(view.Rows[0].AddedPrice-14) > 0.001 {
 		t.Fatalf("review rows = %+v", view.Rows)
 	}
 	all, err := facade.watchlist.GetAll()
@@ -263,12 +270,12 @@ func TestAddHitsToReviewAndWatchlist(t *testing.T) {
 		if item.Code == "000001" && (item.Group != "核心" || item.Note != "老备注") {
 			t.Fatalf("existing watchlist entry was overwritten: %+v", item)
 		}
-		if item.Code == "600519" && item.Group != "default" {
-			t.Fatalf("new watchlist entry group = %q, want default", item.Group)
+		if item.Code == "600519" && (item.Group != "default" || item.Note != "按代码筛选：金叉（日线）") {
+			t.Fatalf("new watchlist entry = %+v, want default group and the automatic source note", item)
 		}
 	}
 
-	again, err := facade.AddHitsToReviewAndWatchlist(ctx, []string{"000001", "600519"})
+	again, err := facade.AddHitsToReviewAndWatchlist(ctx, []string{"000001", "600519"}, "全市场选股")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +288,7 @@ func TestAddHitsToReviewAndWatchlist(t *testing.T) {
 func TestTheReviewPageShowsTheRecordAndItsStatistics(t *testing.T) {
 	facade := newCacheOnlyFacade(t, seedReviewKlines)
 	ctx := context.Background()
-	if _, err := facade.AddReviewStock(ctx, "2026-12-15", "000001", 0); err != nil {
+	if _, err := facade.AddReviewStock(ctx, "2026-12-15", "000001", 0, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -299,6 +306,7 @@ func TestTheReviewPageShowsTheRecordAndItsStatistics(t *testing.T) {
 
 	for _, want := range []string{
 		"每日复盘", "添加股票", "导入当天选股候选", "统计天数",
+		"来源 / 备注", "手动添加",
 		"记录内统计", "000001", "加入价", "第1日", "10.00", "+10.00%",
 		"最高涨幅", "最大回撤", "有行情 1 只 · 上涨 1",
 		"选股质量", "优 · 92.5 分（胜率 100.00% · 平均涨跌 +40.00% · 平均最大回撤 -5.00%）",

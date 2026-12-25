@@ -146,8 +146,8 @@ func (f *fakeExtra) SeedMethods() (<-chan SyncProgress, error) {
 func (f *fakeExtra) ReviewRecord(context.Context, string) (ReviewView, error) {
 	return ReviewView{Date: "2026-12-16", Horizons: []int{1, 3, 5, 10, 20}}, nil
 }
-func (f *fakeExtra) AddReviewStock(_ context.Context, date, code string, price float64) (dailyreview.Stock, error) {
-	return dailyreview.Stock{Date: date, Code: code, AddedPrice: price}, nil
+func (f *fakeExtra) AddReviewStock(_ context.Context, date, code string, price float64, note string) (dailyreview.Stock, error) {
+	return dailyreview.Stock{Date: date, Code: code, AddedPrice: price, Note: note}, nil
 }
 func (f *fakeExtra) RemoveReviewStock(context.Context, string, string) error { return nil }
 func (f *fakeExtra) ImportReviewCandidates(_ context.Context, date string) (ReviewImportResult, error) {

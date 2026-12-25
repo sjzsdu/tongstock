@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -43,20 +44,21 @@ const stockWatchlistAddHint = "选择分组后加入自选股；分组与备注�
 
 // stockReviewAdder is the write the detail page uses to add the stock to
 // today's review record. A Facade implements it through AddReviewStock;
-// the stock's current price is taken on the spot, so no price is typed.
+// the stock's current price is taken on the spot, so no price is typed, and
+// the note is the source or reason the user fills in the dialog.
 type stockReviewAdder interface {
-	AddReviewStock(ctx context.Context, date, code string, price float64) (dailyreview.Stock, error)
+	AddReviewStock(ctx context.Context, date, code string, price float64, note string) (dailyreview.Stock, error)
 }
 
 // stockReviewAdderCtx is a variant without the record date: the default
 // trading day is used.
 type stockReviewAdderCtx interface {
-	AddReviewStock(ctx context.Context, code string, price float64) (dailyreview.Stock, error)
+	AddReviewStock(ctx context.Context, code string, price float64, note string) (dailyreview.Stock, error)
 }
 
 // stockReviewAdderPlain is a variant without context or date.
 type stockReviewAdderPlain interface {
-	AddReviewStock(code string, price float64) (dailyreview.Stock, error)
+	AddReviewStock(code string, price float64, note string) (dailyreview.Stock, error)
 }
 
 // StockDetailPage mounts the detail page of one stock in the shell. Every
@@ -121,13 +123,25 @@ type stockHeaderActions struct {
 	opener    ChartWindowOpener
 	watchlist stockWatchlistAdder
 	groups    func(context.Context) ([]string, error)
-	review    func(string, float64) (dailyreview.Stock, error)
-	added     *ui.Signal[string]
-	adding    *ui.Signal[bool]
-	watchOpen *ui.Signal[bool]
-	group     *ui.Signal[string]
-	note      *ui.Signal[string]
-	groupList *ui.Signal[[]string]
+	review    func(string, float64, string) (dailyreview.Stock, error)
+	// holdings records a buy trade of the stock; nil when the service
+	// cannot record trades, and then the header offers no buy.
+	holdings   HoldingsService
+	added      *ui.Signal[string]
+	adding     *ui.Signal[bool]
+	watchOpen  *ui.Signal[bool]
+	group      *ui.Signal[string]
+	note       *ui.Signal[string]
+	reviewOpen *ui.Signal[bool]
+	reviewNote *ui.Signal[string]
+	groupList  *ui.Signal[[]string]
+	buyOpen    *ui.Signal[bool]
+	buying     *ui.Signal[bool]
+	buyPrice   *ui.Signal[string]
+	buyQty     *ui.Signal[string]
+	buyReason  *ui.Signal[string]
+	buyMsg     *ui.Signal[string]
+	buyErr     *ui.Signal[string]
 }
 
 func newStockHeaderActions(svc StockDetailService, code string, navigate func(string), detail *ui.Async[StockDetail], openers ...ChartWindowOpener) stockHeaderActions {
@@ -140,28 +154,35 @@ func newStockHeaderActions(svc StockDetailService, code string, navigate func(st
 	if lister, ok := svc.(stockWatchlistGroups); ok {
 		groups = lister.WatchlistGroups
 	}
-	var review func(string, float64) (dailyreview.Stock, error)
+	var review func(string, float64, string) (dailyreview.Stock, error)
 	if r, ok := svc.(stockReviewAdder); ok {
-		review = func(code string, price float64) (dailyreview.Stock, error) {
-			return r.AddReviewStock(context.Background(), "", code, price)
+		review = func(code string, price float64, note string) (dailyreview.Stock, error) {
+			return r.AddReviewStock(context.Background(), "", code, price, note)
 		}
 	} else if r, ok := svc.(stockReviewAdderCtx); ok {
-		review = func(code string, price float64) (dailyreview.Stock, error) {
-			return r.AddReviewStock(context.Background(), code, price)
+		review = func(code string, price float64, note string) (dailyreview.Stock, error) {
+			return r.AddReviewStock(context.Background(), code, price, note)
 		}
 	} else if r, ok := svc.(stockReviewAdderPlain); ok {
-		review = func(code string, price float64) (dailyreview.Stock, error) {
-			return r.AddReviewStock(code, price)
+		review = func(code string, price float64, note string) (dailyreview.Stock, error) {
+			return r.AddReviewStock(code, price, note)
 		}
 	}
+	hs, _ := svc.(HoldingsService)
 	return stockHeaderActions{
 		svc: svc, code: code, navigate: navigate, detail: detail,
 		opener: opener, watchlist: adder, groups: groups, review: review,
-		added: ui.NewSignal(""), adding: ui.NewSignal(false),
-		watchOpen: ui.NewSignal(false),
-		group:     ui.NewSignal("default"),
-		note:      ui.NewSignal(""),
-		groupList: ui.NewSignalFunc([]string(nil), slices.Equal),
+		holdings: hs,
+		added:    ui.NewSignal(""), adding: ui.NewSignal(false),
+		watchOpen:  ui.NewSignal(false),
+		group:      ui.NewSignal("default"),
+		note:       ui.NewSignal(""),
+		reviewOpen: ui.NewSignal(false),
+		reviewNote: ui.NewSignal(""),
+		groupList:  ui.NewSignalFunc([]string(nil), slices.Equal),
+		buyOpen:    ui.NewSignal(false), buying: ui.NewSignal(false),
+		buyPrice: ui.NewSignal(""), buyQty: ui.NewSignal(""), buyReason: ui.NewSignal(""),
+		buyMsg: ui.NewSignal(""), buyErr: ui.NewSignal(""),
 	}
 }
 
@@ -197,23 +218,25 @@ func (a stockHeaderActions) render() {
 				if a.adding.Peek() {
 					return
 				}
-				code := a.code
-				price := a.detail.Peek().Price
-				adder := a.review
-				a.adding.Set(true)
-				a.added.Set("正在加入复盘…")
-				c := ui.Current()
-				go func() {
-					_, err := adder(code, price)
-					c.Post(func() {
-						a.adding.Set(false)
-						if err != nil {
-							a.added.Set("加复盘失败：" + err.Error())
-							return
-						}
-						a.added.Set("已加入复盘")
-					})
-				}()
+				// The dialog is where the source or note of the review is
+				// filled: nothing else about the stock is typed.
+				a.added.Set("")
+				a.reviewNote.Set("")
+				a.reviewOpen.Set(true)
+			})
+		}
+		if a.holdings != nil {
+			ui.Button("买入").Disabled(func() bool { return a.buying.Get() }).OnClick(func() {
+				a.buyQty.Set("100")
+				a.buyReason.Set("")
+				a.buyMsg.Set("")
+				a.buyErr.Set("")
+				if price := a.detail.Peek().Price; price > 0 {
+					a.buyPrice.Set(fmt.Sprintf("%.2f", price))
+				} else {
+					a.buyPrice.Set("")
+				}
+				a.buyOpen.Set(true)
 			})
 		}
 		ui.Button("复制代码").OnClick(func() { ui.Current().Clipboard().SetText(a.code) })
@@ -293,9 +316,138 @@ func (a stockHeaderActions) addWatchlist() {
 	}()
 }
 
+// addReview writes the stock into today's review record with the note the
+// dialog chose. The write runs on a worker and closes the dialog only when
+// it landed.
+func (a stockHeaderActions) addReview() {
+	if a.adding.Peek() || a.review == nil {
+		return
+	}
+	code := a.code
+	price := a.detail.Peek().Price
+	note := strings.TrimSpace(a.reviewNote.Peek())
+	adder := a.review
+	a.adding.Set(true)
+	a.added.Set("正在加入复盘…")
+	c := ui.Current()
+	go func() {
+		_, err := adder(code, price, note)
+		c.Post(func() {
+			a.adding.Set(false)
+			if err != nil {
+				a.added.Set("加复盘失败：" + err.Error())
+				return
+			}
+			a.reviewOpen.Set(false)
+			a.added.Set("已加入复盘")
+		})
+	}()
+}
+
+// recordBuy writes the buy of the stock in the background: the dialog
+// closes only when the write landed, and an error stays in the dialog.
+func (a stockHeaderActions) recordBuy() {
+	if a.buying.Peek() || a.holdings == nil {
+		return
+	}
+	qty, err := strconv.Atoi(strings.TrimSpace(a.buyQty.Peek()))
+	if err != nil || qty <= 0 {
+		a.buyErr.Set("数量必须是正整数")
+		return
+	}
+	price, err := strconv.ParseFloat(strings.TrimSpace(a.buyPrice.Peek()), 64)
+	if err != nil || price <= 0 {
+		a.buyErr.Set("价格必须是正数")
+		return
+	}
+	in := TradeInput{
+		Code: a.code, Name: strings.TrimSpace(a.detail.Peek().Name), Action: "buy",
+		Price: price, Quantity: qty, Reason: strings.TrimSpace(a.buyReason.Peek()),
+	}
+	holdings := a.holdings
+	a.buying.Set(true)
+	a.buyMsg.Set("正在写入成交…")
+	a.buyErr.Set("")
+	c := ui.Current()
+	go func() {
+		writeErr := holdings.RecordTrade(context.Background(), in)
+		c.Post(func() {
+			a.buying.Set(false)
+			a.buyMsg.Set("")
+			if writeErr != nil {
+				a.buyErr.Set("记录买入成交失败：" + writeErr.Error())
+				return
+			}
+			a.buyErr.Set("")
+			a.buyOpen.Set(false)
+			a.added.Set("已记录买入成交")
+		})
+	}()
+}
+
 // dialogs are the dialogs the header owns: the add of the stock to the
-// watchlist, where its group and note are chosen, is the one.
+// watchlist, where its group and note are chosen, and the buy of the stock.
 func (a stockHeaderActions) dialogs() {
+	if a.review != nil {
+		FormDialog(a.reviewOpen, "加入每日复盘", "用当前价格加入今日复盘；来源或备注可空，写下来方便以后回看为什么关注它。", func() {
+			ui.Text(func() string {
+				name := strings.TrimSpace(a.detail.Peek().Name)
+				if name == "" {
+					return a.code
+				}
+				return a.code + " " + name
+			}).Style(style.Of(style.FontWeight(style.Bold), style.TextColor(shell.Text)))
+			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space4))).Children(func() {
+				ui.Text("来源 / 备注").Style(shellMutedText)
+				ui.TextInput(a.reviewNote).Placeholder("如：金叉突破 / 朋友推荐（可空）").
+					OnSubmit(func() { a.addReview() }).
+					Style(style.Width(style.Fill)).Label("复盘来源备注")
+			})
+			ui.Show(func() bool { return a.added.Get() != "" }, func() {
+				ui.Text(func() string { return a.added.Get() }).Style(shellMutedText)
+			})
+		}, func() {
+			FormDialogFoot(func() {
+				ui.Button("取消").Disabled(func() bool { return a.adding.Get() }).OnClick(func() {
+					a.reviewOpen.Set(false)
+				})
+				ui.PrimaryButton("添加").
+					Disabled(func() bool { return a.adding.Get() }).
+					OnClick(func() { a.addReview() })
+			})
+		})
+	}
+	if a.holdings != nil {
+		FormDialog(a.buyOpen, "记录买入成交", "买入的一笔成交；写入本地交易流水后，持仓随之汇总。", func() {
+			ui.Text(func() string {
+				name := strings.TrimSpace(a.detail.Peek().Name)
+				if name == "" {
+					return a.code
+				}
+				return a.code + " " + name
+			}).Style(style.Of(style.FontWeight(style.Bold), style.TextColor(shell.Text)))
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true), style.Align(style.Center))).Children(func() {
+				ui.TextInput(a.buyPrice).Placeholder("价格").Label("价格")
+				ui.TextInput(a.buyQty).Placeholder("数量").Label("数量")
+				ui.TextInput(a.buyReason).Placeholder("原因（可选）").Label("原因")
+			})
+			feedbackLine(a.buyMsg, a.buyErr)
+		}, func() {
+			FormDialogFoot(func() {
+				ui.Button("取消").Disabled(func() bool { return a.buying.Get() }).OnClick(func() {
+					a.buyMsg.Set("")
+					a.buyErr.Set("")
+					a.buyOpen.Set(false)
+				})
+				ui.PrimaryButton(func() string {
+					if a.buying.Get() {
+						return "记录中…"
+					}
+					return "记录"
+				}).Disabled(func() bool { return a.buying.Get() }).OnClick(func() { a.recordBuy() })
+			})
+		})
+	}
 	if a.watchlist == nil {
 		return
 	}
@@ -313,8 +465,8 @@ func (a stockHeaderActions) dialogs() {
 				ui.Select(a.group, a.groupChoices()).Label("分组选择").Style(style.Width(style.Fill))
 			})
 			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space4))).Children(func() {
-				ui.Text("备注").Style(shellMutedText)
-				ui.TextInput(a.note).Placeholder("长线观察（可空）").
+				ui.Text("来源 / 备注").Style(shellMutedText)
+				ui.TextInput(a.note).Placeholder("如：长线观察 / 金叉突破（可空）").
 					OnSubmit(func() { a.addWatchlist() }).
 					Style(style.Width(style.Fill)).Label("备注输入")
 			})

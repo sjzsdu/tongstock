@@ -1215,6 +1215,11 @@ CREATE TABLE IF NOT EXISTS daily_review_config (
 );
 INSERT OR IGNORE INTO daily_review_config (id, horizons, updated_at) VALUES (1, '1,3,5,10,20', 0);
 `},
+	{version: 34, name: "daily_review_note", sql: `
+-- 每日复盘股票带上备注或来源：手动添加时用户填写，选股导入或信号筛选时
+-- 自动填写，方便回看为什么关注它。
+ALTER TABLE daily_review_stock ADD COLUMN note TEXT NOT NULL DEFAULT '';
+`},
 }
 
 // Migrate upgrades the SQLite database transactionally. Store constructors

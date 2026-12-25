@@ -33,16 +33,19 @@ type fakeScreener struct {
 	rows map[string][]ScreenRow
 	// err is the failure of the screen, by the signal asked for.
 	err map[string]error
-	// added records the codes passed to the one-click review/watchlist add.
-	added     [][]string
-	addResult ScreenAddResult
-	addErr    error
+	// added records the codes passed to the one-click review/watchlist add,
+	// and addedNotes the automatic source note passed with them.
+	added      [][]string
+	addedNotes []string
+	addResult  ScreenAddResult
+	addErr     error
 }
 
-func (f *fakeScreener) AddHitsToReviewAndWatchlist(_ context.Context, codes []string) (ScreenAddResult, error) {
+func (f *fakeScreener) AddHitsToReviewAndWatchlist(_ context.Context, codes []string, note string) (ScreenAddResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.added = append(f.added, append([]string(nil), codes...))
+	f.addedNotes = append(f.addedNotes, note)
 	if f.addErr != nil {
 		return ScreenAddResult{}, f.addErr
 	}
@@ -305,6 +308,9 @@ func TestTheScreenCardAddsOnlyHitsToReviewAndWatchlist(t *testing.T) {
 	calls := svc.addedCalls()
 	if len(calls) != 1 || len(calls[0]) != 1 || calls[0][0] != "600519" {
 		t.Fatalf("one-click add passed %v, want only the hit 600519", calls)
+	}
+	if len(svc.addedNotes) != 1 || svc.addedNotes[0] != "按代码筛选（日线）" {
+		t.Fatalf("one-click add passed note %v, want the automatic screen source", svc.addedNotes)
 	}
 }
 
