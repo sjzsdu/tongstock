@@ -525,3 +525,182 @@ func TestTheMethodsPageEditsAMethodFromItsOwnRules(t *testing.T) {
 		t.Fatalf("the draft lost the holding period: %d", d.HoldingMaxDays)
 	}
 }
+
+// fakeMethodHitAdder is the method library service plus the write path of
+// 今天选出了什么: it records every add the detail page sends to 每日复盘 and
+// 自选股.
+type fakeMethodHitAdder struct {
+	fakeMethodLibraryService
+	addMu sync.Mutex
+	codes [][]string
+	notes []string
+}
+
+func (f *fakeMethodHitAdder) AddHitsToReview(_ context.Context, codes []string, note string) (ScreenAddResult, error) {
+	f.addMu.Lock()
+	f.codes = append(f.codes, append([]string(nil), codes...))
+	f.notes = append(f.notes, note)
+	f.addMu.Unlock()
+	return ScreenAddResult{Message: "已加入复盘"}, nil
+}
+
+func (f *fakeMethodHitAdder) AddHitsToWatchlist(_ context.Context, codes []string, note string) (ScreenAddResult, error) {
+	f.addMu.Lock()
+	f.codes = append(f.codes, append([]string(nil), codes...))
+	f.notes = append(f.notes, note)
+	f.addMu.Unlock()
+	return ScreenAddResult{Message: "已加入自选"}, nil
+}
+
+func (f *fakeMethodHitAdder) added() ([][]string, []string) {
+	f.addMu.Lock()
+	defer f.addMu.Unlock()
+	return append([][]string(nil), f.codes...), append([]string(nil), f.notes...)
+}
+
+// newFakeMethodHitAdder 是带今日命中的方法详情替身：命中落在最近一次选股的
+// 数据日期上。
+func newFakeMethodHitAdder(hits ...MethodHit) *fakeMethodHitAdder {
+	detail := sampleMethodDetail()
+	detail.DataDate = "2026-12-16"
+	detail.TodayHits = hits
+	return &fakeMethodHitAdder{
+		fakeMethodLibraryService: fakeMethodLibraryService{
+			fakeActionService: fakeActionService{pages: map[string]PageData{}, detail: detail},
+		},
+	}
+}
+
+// 今天选出了什么 的每一只都能单独加入复盘，来源自动写成方法名和数据
+// 日期，不用用户手填。
+func TestTheMethodDetailPageAddsOneHitToReview(t *testing.T) {
+	svc := newFakeMethodHitAdder(MethodHit{Rank: 1, Code: "000001", Action: "buy"})
+	tt := ui.NewTester(func() { MethodDetailPage(svc, nil)("m1") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("今天选出了什么 · 1 只") {
+		t.Fatalf("the page does not show today's hit; texts %q", tt.Texts())
+	}
+	// 这张卡在长页的底部：滚到它那里，行才排得出来。
+	tt.Scroll(ui.Point{X: 480, Y: 600}, 0, 900)
+	settle(tt)
+	if err := tt.Click("加复盘 000001"); err != nil {
+		t.Fatalf("the hit row has no add button: %v", err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("已加入复盘") })
+
+	codes, notes := svc.added()
+	if len(codes) != 1 || len(codes[0]) != 1 || codes[0][0] != "000001" {
+		t.Fatalf("the row add sent %v, want 000001", codes)
+	}
+	want := "方法选出：" + svc.detail.Name + "（2026-12-16）"
+	if len(notes) != 1 || notes[0] != want {
+		t.Fatalf("the row add sent note %v, want %q", notes, want)
+	}
+}
+
+// 今天选出了什么 的每一只都能单独加入自选，来源自动写成方法名和数据
+// 日期，不用用户手填。
+func TestTheMethodDetailPageAddsOneHitToWatchlist(t *testing.T) {
+	svc := newFakeMethodHitAdder(MethodHit{Rank: 1, Code: "000001", Action: "buy"})
+	tt := ui.NewTester(func() { MethodDetailPage(svc, nil)("m1") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("今天选出了什么 · 1 只") {
+		t.Fatalf("the page does not show today's hit; texts %q", tt.Texts())
+	}
+	// 这张卡在长页的底部：滚到它那里，行才排得出来。
+	tt.Scroll(ui.Point{X: 480, Y: 600}, 0, 900)
+	settle(tt)
+	if err := tt.Click("加自选 000001"); err != nil {
+		t.Fatalf("the hit row has no add button: %v", err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("已加入自选") })
+
+	codes, notes := svc.added()
+	if len(codes) != 1 || len(codes[0]) != 1 || codes[0][0] != "000001" {
+		t.Fatalf("the row add sent %v, want 000001", codes)
+	}
+	want := "方法选出：" + svc.detail.Name + "（2026-12-16）"
+	if len(notes) != 1 || notes[0] != want {
+		t.Fatalf("the row add sent note %v, want %q", notes, want)
+	}
+}
+
+// 选中的多只命中可以一次批量加入复盘。
+func TestTheMethodDetailPageBatchAddsChosenHitsToReview(t *testing.T) {
+	svc := newFakeMethodHitAdder(
+		MethodHit{Rank: 1, Code: "000001", Action: "buy"},
+		MethodHit{Rank: 2, Code: "600519", Action: "watch"},
+	)
+	tt := ui.NewTester(func() { MethodDetailPage(svc, nil)("m1") }, 1280, 800)
+	settle(tt)
+	tt.Scroll(ui.Point{X: 480, Y: 600}, 0, 900)
+	settle(tt)
+
+	if err := tt.Click("#1"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	tt.HoldModifiers(ui.Cmd)
+	if err := tt.Click("#2"); err != nil {
+		t.Fatal(err)
+	}
+	tt.HoldModifiers(0)
+	settle(tt)
+	if !tt.HasText("批量加复盘 (2)") {
+		t.Fatalf("the two hits were not chosen; texts %q", tt.Texts())
+	}
+	if err := tt.Click("批量加复盘 (2)"); err != nil {
+		t.Fatal(err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("已加入复盘") })
+
+	codes, notes := svc.added()
+	if len(codes) != 1 || len(codes[0]) != 2 || codes[0][0] != "000001" || codes[0][1] != "600519" {
+		t.Fatalf("the batch add sent %v, want both chosen codes", codes)
+	}
+	want := "方法选出：" + svc.detail.Name + "（2026-12-16）"
+	if len(notes) != 1 || notes[0] != want {
+		t.Fatalf("the batch add sent note %v, want %q", notes, want)
+	}
+}
+
+// 选中的多只命中可以一次批量加入自选。
+func TestTheMethodDetailPageBatchAddsChosenHitsToWatchlist(t *testing.T) {
+	svc := newFakeMethodHitAdder(
+		MethodHit{Rank: 1, Code: "000001", Action: "buy"},
+		MethodHit{Rank: 2, Code: "600519", Action: "watch"},
+	)
+	tt := ui.NewTester(func() { MethodDetailPage(svc, nil)("m1") }, 1280, 800)
+	settle(tt)
+	tt.Scroll(ui.Point{X: 480, Y: 600}, 0, 900)
+	settle(tt)
+
+	if err := tt.Click("#1"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	tt.HoldModifiers(ui.Cmd)
+	if err := tt.Click("#2"); err != nil {
+		t.Fatal(err)
+	}
+	tt.HoldModifiers(0)
+	settle(tt)
+	if !tt.HasText("批量加自选 (2)") {
+		t.Fatalf("the two hits were not chosen; texts %q", tt.Texts())
+	}
+	if err := tt.Click("批量加自选 (2)"); err != nil {
+		t.Fatal(err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("已加入自选") })
+
+	codes, notes := svc.added()
+	if len(codes) != 1 || len(codes[0]) != 2 || codes[0][0] != "000001" || codes[0][1] != "600519" {
+		t.Fatalf("the batch add sent %v, want both chosen codes", codes)
+	}
+	want := "方法选出：" + svc.detail.Name + "（2026-12-16）"
+	if len(notes) != 1 || notes[0] != want {
+		t.Fatalf("the batch add sent note %v, want %q", notes, want)
+	}
+}

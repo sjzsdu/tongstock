@@ -36,22 +36,51 @@ func PageHeader(title string, subtitle func() string, actions ...func()) {
 	})
 }
 
+// helpMark is the small "!" beside the title of a card or a filter. The
+// words that only explain the section show when the pointer rests on it,
+// so the card keeps its title and its controls alone. Every page that
+// explains a card uses this mark, so the help reads the same everywhere.
+func helpMark(hint string) {
+	if hint == "" {
+		return
+	}
+	ui.Text("!").Style(style.Of(
+		style.FontSize(shell.FontSizeMuted),
+		style.FontWeight(style.Bold),
+		style.TextColor(shell.TextMuted),
+		style.Background(shell.Surface),
+		style.BorderWidth(1),
+		style.BorderColor(shell.Border),
+		style.Radius(999),
+		style.Padding(1, 7),
+		style.Cursor(style.CursorPointer),
+	)).Tooltip(hint).TooltipPlacement(ui.Placement{
+		Side: ui.SideBottom, Align: style.Start, Offset: 6,
+	})
+}
+
+// cardTitleRow is the title line of a card: the title, the help mark of the
+// card when it has an explanation, and the controls the caller adds.
+func cardTitleRow(title, hint string, extra func()) {
+	ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center), style.Wrap(true))).Children(func() {
+		if title != "" {
+			ui.Text(title).Style(shellSectionTitle)
+		}
+		helpMark(hint)
+		if extra != nil {
+			ui.Spacer()
+			extra()
+		}
+	})
+}
+
 // SectionCard is a card that holds a section: its title, an optional hint
-// and the body the caller makes.
+// and the body the caller makes. The hint is the tooltip of the "!" beside
+// the title, so the words that only explain the card do not take a line.
 func SectionCard(title, hint string, body func()) {
 	ui.Column().Style(shellCardStyle).Children(func() {
-		if title != "" {
-			ui.Text(title).Style(style.Of(
-				style.FontSize(shell.FontSizeSection),
-				style.FontWeight(style.Bold),
-				style.TextColor(shell.Text),
-			))
-		}
-		if hint != "" {
-			ui.Text(hint).Style(style.Of(
-				style.FontSize(shell.FontSizeMuted),
-				style.TextColor(shell.TextMuted),
-			))
+		if title != "" || hint != "" {
+			cardTitleRow(title, hint, nil)
 		}
 		if body != nil {
 			body()
@@ -62,27 +91,7 @@ func SectionCard(title, hint string, body func()) {
 // SectionCardTip is a card whose explanation is a tooltip: the page
 // says what it does on hover, and the card keeps the room for the data.
 func SectionCardTip(title, tip string, body func()) {
-	ui.Column().Style(shellCardStyle).Children(func() {
-		if title != "" {
-			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(6), style.Align(style.Center))).Children(func() {
-				ui.Text(title).Style(style.Of(
-					style.FontSize(shell.FontSizeSection),
-					style.FontWeight(style.Bold),
-					style.TextColor(shell.Text),
-				))
-				if tip != "" {
-					ui.Text("说明").Style(style.Of(
-						style.FontSize(shell.FontSizeMuted),
-						style.TextColor(shell.TextMuted),
-						style.Cursor(style.CursorPointer),
-					)).Tooltip(tip)
-				}
-			})
-		}
-		if body != nil {
-			body()
-		}
-	})
+	SectionCard(title, tip, body)
 }
 
 // StatTile is a small tile that shows one number: its label, its value and

@@ -111,6 +111,8 @@ type MethodDetailView struct {
 	Versions      []MethodVersionView
 	Audit         []methodregistry.AuditEvent
 	TodayHits     []MethodHit
+	// DataDate 是这些命中来自的那次选股的数据日期。
+	DataDate string
 }
 
 // MethodVersionView 是版本时间线上的一行：一次改动和它当时的验证结论。

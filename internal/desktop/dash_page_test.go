@@ -348,13 +348,218 @@ func TestTheTodayPageCandidateRowGoesToTheDetailPage(t *testing.T) {
 	}, 1280, 800)
 	settle(tt)
 
-	if err := tt.Click("#1"); err != nil {
+	if err := tt.Click("000001"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
 
 	if route != shell.StockPath("000001") {
-		t.Fatalf("the candidate row went to %q, want %q", route, shell.StockPath("000001"))
+		t.Fatalf("the candidate code went to %q, want %q", route, shell.StockPath("000001"))
+	}
+}
+
+// fakeCandidateAdder is the write path of 今日候选: it records every add
+// the page sends to 每日复盘 and 自选股.
+type fakeCandidateAdder struct {
+	*fakeData
+	mu     sync.Mutex
+	codes  [][]string
+	notes  []string
+	result ScreenAddResult
+	err    error
+}
+
+func (f *fakeCandidateAdder) AddHitsToReview(_ context.Context, codes []string, note string) (ScreenAddResult, error) {
+	f.mu.Lock()
+	f.codes = append(f.codes, append([]string(nil), codes...))
+	f.notes = append(f.notes, note)
+	f.mu.Unlock()
+	if f.err != nil {
+		return ScreenAddResult{}, f.err
+	}
+	if f.result.Message == "" {
+		return ScreenAddResult{Message: "已加入复盘"}, nil
+	}
+	return f.result, nil
+}
+
+func (f *fakeCandidateAdder) AddHitsToWatchlist(_ context.Context, codes []string, note string) (ScreenAddResult, error) {
+	f.mu.Lock()
+	f.codes = append(f.codes, append([]string(nil), codes...))
+	f.notes = append(f.notes, note)
+	f.mu.Unlock()
+	if f.err != nil {
+		return ScreenAddResult{}, f.err
+	}
+	if f.result.Message == "" {
+		return ScreenAddResult{Message: "已加入自选"}, nil
+	}
+	return f.result, nil
+}
+
+func (f *fakeCandidateAdder) calls() ([][]string, []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([][]string(nil), f.codes...), append([]string(nil), f.notes...)
+}
+
+// TestTheTodayPageAddsOneCandidateToReview checks that every candidate row
+// can be added to 每日复盘 on its own, with the source note filled in
+// automatically.
+func TestTheTodayPageAddsOneCandidateToReview(t *testing.T) {
+	svc := &fakeCandidateAdder{
+		fakeData: &fakeData{today: sampleToday()},
+		result:   ScreenAddResult{Message: "已加入 2026-12-16 复盘 1 只"},
+	}
+	tt := ui.NewTester(func() { TodayPage(svc, &fakeSync{}, nil)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("加复盘 000001"); err != nil {
+		t.Fatal(err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("已加入 2026-12-16 复盘 1 只") })
+
+	codes, notes := svc.calls()
+	if len(codes) != 1 || len(codes[0]) != 1 || codes[0][0] != "000001" {
+		t.Fatalf("the row add sent %v, want 000001", codes)
+	}
+	if len(notes) != 1 || notes[0] != "今日候选（2026-12-16）" {
+		t.Fatalf("the row add sent note %v, want the automatic source", notes)
+	}
+}
+
+// TestTheTodayPageAddsOneCandidateToWatchlist checks that every candidate row
+// can be added to 自选股 on its own, with the source note filled in
+// automatically.
+func TestTheTodayPageAddsOneCandidateToWatchlist(t *testing.T) {
+	svc := &fakeCandidateAdder{
+		fakeData: &fakeData{today: sampleToday()},
+		result:   ScreenAddResult{Message: "已加入自选 1 只"},
+	}
+	tt := ui.NewTester(func() { TodayPage(svc, &fakeSync{}, nil)("") }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("加自选 000001"); err != nil {
+		t.Fatal(err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("已加入自选 1 只") })
+
+	codes, notes := svc.calls()
+	if len(codes) != 1 || len(codes[0]) != 1 || codes[0][0] != "000001" {
+		t.Fatalf("the row add sent %v, want 000001", codes)
+	}
+	if len(notes) != 1 || notes[0] != "今日候选（2026-12-16）" {
+		t.Fatalf("the row add sent note %v, want the automatic source", notes)
+	}
+}
+
+// TestTheTodayPageBatchAddsChosenCandidatesToReview checks that several
+// chosen candidates are added to 复盘 in one write, and that choosing rows
+// does not open their detail pages.
+func TestTheTodayPageBatchAddsChosenCandidatesToReview(t *testing.T) {
+	today := sampleToday()
+	today.Selection.CandidateCount = 2
+	today.Selection.BuyCount = 1
+	today.Selection.Candidates = []selection.Candidate{
+		{Rank: 1, Code: "000001", Action: "buy", Score: 88.5, DataDate: "2026-12-16"},
+		{Rank: 2, Code: "600519", Action: "watch", Score: 80.0, DataDate: "2026-12-16"},
+	}
+	svc := &fakeCandidateAdder{
+		fakeData: &fakeData{today: today},
+		result:   ScreenAddResult{Message: "已加入 2026-12-16 复盘 2 只"},
+	}
+	var routes []string
+	tt := ui.NewTester(func() {
+		TodayPage(svc, &fakeSync{}, func(p string) { routes = append(routes, p) })("")
+	}, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("#1"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	tt.HoldModifiers(ui.Cmd)
+	if err := tt.Click("#2"); err != nil {
+		t.Fatal(err)
+	}
+	tt.HoldModifiers(0)
+	settle(tt)
+	if !tt.HasText("批量加复盘 (2)") {
+		t.Fatalf("the two rows were not chosen; texts %q", tt.Texts())
+	}
+
+	if err := tt.Click("批量加复盘 (2)"); err != nil {
+		t.Fatal(err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("已加入 2026-12-16 复盘 2 只") })
+
+	codes, notes := svc.calls()
+	if len(codes) != 1 || len(codes[0]) != 2 || codes[0][0] != "000001" || codes[0][1] != "600519" {
+		t.Fatalf("the batch add sent %v, want both chosen codes", codes)
+	}
+	if len(notes) != 1 || notes[0] != "今日候选（2026-12-16）" {
+		t.Fatalf("the batch add sent note %v, want the automatic source", notes)
+	}
+	if len(routes) != 0 {
+		t.Fatalf("choosing rows opened the detail page: %q", routes)
+	}
+	if !tt.HasText("批量加复盘 (0)") {
+		t.Fatalf("the selection was not cleared after the batch add; texts %q", tt.Texts())
+	}
+}
+
+// TestTheTodayPageBatchAddsChosenCandidatesToWatchlist checks that several
+// chosen candidates are added to 自选股 in one write, and that choosing rows
+// does not open their detail pages.
+func TestTheTodayPageBatchAddsChosenCandidatesToWatchlist(t *testing.T) {
+	today := sampleToday()
+	today.Selection.CandidateCount = 2
+	today.Selection.BuyCount = 1
+	today.Selection.Candidates = []selection.Candidate{
+		{Rank: 1, Code: "000001", Action: "buy", Score: 88.5, DataDate: "2026-12-16"},
+		{Rank: 2, Code: "600519", Action: "watch", Score: 80.0, DataDate: "2026-12-16"},
+	}
+	svc := &fakeCandidateAdder{
+		fakeData: &fakeData{today: today},
+		result:   ScreenAddResult{Message: "已加入自选 2 只"},
+	}
+	var routes []string
+	tt := ui.NewTester(func() {
+		TodayPage(svc, &fakeSync{}, func(p string) { routes = append(routes, p) })("")
+	}, 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("#1"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	tt.HoldModifiers(ui.Cmd)
+	if err := tt.Click("#2"); err != nil {
+		t.Fatal(err)
+	}
+	tt.HoldModifiers(0)
+	settle(tt)
+	if !tt.HasText("批量加自选 (2)") {
+		t.Fatalf("the two rows were not chosen; texts %q", tt.Texts())
+	}
+
+	if err := tt.Click("批量加自选 (2)"); err != nil {
+		t.Fatal(err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("已加入自选 2 只") })
+
+	codes, notes := svc.calls()
+	if len(codes) != 1 || len(codes[0]) != 2 || codes[0][0] != "000001" || codes[0][1] != "600519" {
+		t.Fatalf("the batch add sent %v, want both chosen codes", codes)
+	}
+	if len(notes) != 1 || notes[0] != "今日候选（2026-12-16）" {
+		t.Fatalf("the batch add sent note %v, want the automatic source", notes)
+	}
+	if len(routes) != 0 {
+		t.Fatalf("choosing rows opened the detail page: %q", routes)
+	}
+	if !tt.HasText("批量加自选 (0)") {
+		t.Fatalf("the selection was not cleared after the batch add; texts %q", tt.Texts())
 	}
 }
 

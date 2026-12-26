@@ -32,13 +32,11 @@ func MountActionPages(sh *shell.Shell, svc ActionService) {
 }
 
 // actionCard is the card above a list: the button that runs one action and
-// the line that says what it is doing.
+// the line that says what it is doing. Its explanation shows behind the "!"
+// beside the title.
 func actionCard(title, hint, button string, running *ui.Signal[bool], result *ui.Signal[string], run func()) {
 	ui.Column().Style(shellCardStyle).Children(func() {
-		ui.Text(title).Style(shellSectionTitle)
-		if hint != "" {
-			ui.Text(hint).Style(shellMutedText)
-		}
+		cardTitleRow(title, hint, nil)
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
 			ui.PrimaryButton(func() string {
 				if running.Get() {
@@ -76,10 +74,11 @@ func selectionCell(navigate func(string)) func(PageRow, PageColumn) {
 }
 
 // ScreenAddService is the write path of the 信号筛选 results: add the
-// codes of one screen to the newest trading day's 每日复盘 record and to
+// codes of one screen to the newest trading day's 每日复盘 record or to
 // 自选股. *Facade implements it.
 type ScreenAddService interface {
-	AddHitsToReviewAndWatchlist(ctx context.Context, codes []string, note string) (ScreenAddResult, error)
+	AddHitsToReview(ctx context.Context, codes []string, note string) (ScreenAddResult, error)
+	AddHitsToWatchlist(ctx context.Context, codes []string, note string) (ScreenAddResult, error)
 }
 
 // screenAddMessageColor is the colour of the line under the results of a
@@ -100,7 +99,7 @@ func screenAddMessageColor(message string) style.Color {
 func selectionResultsCard(data *ui.Async[PageData], navigate func(string), addSvc ScreenAddService) {
 	adding := ui.NewSignal(false)
 	addResult := ui.NewSignal("")
-	addCandidates := func() {
+	addCandidates := func(target addTarget) {
 		if adding.Peek() || addSvc == nil {
 			return
 		}
@@ -120,10 +119,22 @@ func selectionResultsCard(data *ui.Async[PageData], navigate func(string), addSv
 			note = "全市场选股（" + d + "）"
 		}
 		adding.Set(true)
-		addResult.Set("正在添加到复盘和自选…")
+		switch target {
+		case addToReview:
+			addResult.Set("正在添加到复盘…")
+		case addToWatchlist:
+			addResult.Set("正在添加到自选…")
+		}
 		c := currentContext()
 		go func() {
-			out, err := addSvc.AddHitsToReviewAndWatchlist(context.Background(), codes, note)
+			var out ScreenAddResult
+			var err error
+			switch target {
+			case addToReview:
+				out, err = addSvc.AddHitsToReview(context.Background(), codes, note)
+			case addToWatchlist:
+				out, err = addSvc.AddHitsToWatchlist(context.Background(), codes, note)
+			}
 			post := func() {
 				adding.Set(false)
 				if err != nil {
@@ -162,9 +173,12 @@ func selectionResultsCard(data *ui.Async[PageData], navigate func(string), addSv
 						ui.Current().Clipboard().SetText(strings.Join(codes, ","))
 					})
 					if addSvc != nil {
-						ui.PrimaryButton("一键添加到复盘和自选").
+						ui.PrimaryButton("加复盘").
 							Disabled(func() bool { return adding.Get() || len(data.Get().Rows) == 0 }).
-							OnClick(addCandidates)
+							OnClick(func() { addCandidates(addToReview) })
+						ui.PrimaryButton("加自选").
+							Disabled(func() bool { return adding.Get() || len(data.Get().Rows) == 0 }).
+							OnClick(func() { addCandidates(addToWatchlist) })
 					}
 				})
 				ui.Show(func() bool { return addResult.Get() != "" }, func() {
@@ -340,6 +354,16 @@ var signalScrollStyle = style.Of(
 	style.MinHeight(0),
 	style.Gap(16),
 )
+
+// signalFormHint is what the form of the code screen explains: what it
+// checks, how the codes are read, what the signals mean and how they
+// combine. It shows behind the "!" beside the title of the card.
+const signalFormHint = "检查你输入的代码，或一个股票池里的全部股票；全市场选股请切到「全市场选股」。" +
+	"代码用逗号或空格分隔；选股票池时，筛选池里的全部股票，不用输入代码；不选信号时，返回每只股票的最新指标。" +
+	"多选信号表示同时满足。" +
+	"金叉：MACD 的 DIF 上穿 DEA、KDJ 的 K 上穿 D，或短期均线上穿长期均线；死叉：反过来，短期线下穿长期线。" +
+	"超买：RSI 高于 80 或 KDJ 的 J 高于 100，短期涨得过热；超卖：RSI 低于 20 或 KDJ 的 J 低于 0，短期跌得过冷。" +
+	"信号都按最新一根 K 线判断。"
 
 // signalScreenColumns are the columns of the table of the code screen,
 // in order: the signal that hit comes right after the code, and the error
@@ -551,10 +575,7 @@ func (s *signalScreenState) clear() {
 // signals and the button that runs the screen.
 func (s *signalScreenState) formCard(svc ScreenService) {
 	ui.Column().Style(shellCardStyle).Children(func() {
-		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center), style.Wrap(true))).Children(func() {
-			ui.Text("批量检查代码或股票池").Style(shellSectionTitle)
-			ui.Text("检查你输入的代码，或一个股票池里的全部股票；全市场选股请切到「全市场选股」。").Style(shellMutedText)
-		})
+		cardTitleRow("批量检查代码或股票池", signalFormHint, nil)
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
 			ui.TextInput(s.codes).Placeholder("600519,000001").Label("股票代码").Style(style.Width(320))
 			ui.SelectNamed(s.period, screenPeriodChoices, screenPeriodLabel).Label("周期")
@@ -564,7 +585,6 @@ func (s *signalScreenState) formCard(svc ScreenService) {
 			ui.PrimaryButton("筛选").Disabled(func() bool { return s.running.Get() }).OnClick(func() { s.run(svc) })
 			ui.Button("清空").Disabled(func() bool { return s.running.Get() }).OnClick(s.clear)
 		})
-		ui.Text("代码用逗号或空格分隔；选股票池时，筛选池里的全部股票，不用输入代码；不选信号时，返回每只股票的最新指标。").Style(shellMutedText)
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
 			ui.Text("技术信号").Style(shellBodyText)
 			ui.Checkbox(s.golden, deskSignalLabel(signalGoldenCross))
@@ -573,7 +593,6 @@ func (s *signalScreenState) formCard(svc ScreenService) {
 			ui.Checkbox(s.oversold, deskSignalLabel(signalOversold))
 			ui.Text("多选表示同时满足").Style(shellMutedText)
 		})
-		ui.Text("金叉：MACD 的 DIF 上穿 DEA、KDJ 的 K 上穿 D，或短期均线上穿长期均线；死叉：反过来，短期线下穿长期线。超买：RSI 高于 80 或 KDJ 的 J 高于 100，短期涨得过热；超卖：RSI 低于 20 或 KDJ 的 J 低于 0，短期跌得过冷。信号都按最新一根 K 线判断。").Style(shellMutedText)
 		ui.Show(func() bool { return s.message.Get() != "" }, func() {
 			ui.Text(func() string { return s.message.Get() }).Style(style.Of(
 				style.FontSize(shell.FontBody),
@@ -687,7 +706,7 @@ func (s *signalScreenState) sourceNote() string {
 // addHits adds the codes of the screen to the newest trading day's 每日复盘
 // record and to 自选股, and shows what the write did under the table. The
 // note is read on the window thread and passed on as the source.
-func (s *signalScreenState) addHits() {
+func (s *signalScreenState) addHits(target addTarget) {
 	if s.adding.Peek() || s.addSvc == nil {
 		return
 	}
@@ -697,10 +716,22 @@ func (s *signalScreenState) addHits() {
 	}
 	note := s.sourceNote()
 	s.adding.Set(true)
-	s.addResult.Set("正在添加到复盘和自选…")
+	switch target {
+	case addToReview:
+		s.addResult.Set("正在添加到复盘…")
+	case addToWatchlist:
+		s.addResult.Set("正在添加到自选…")
+	}
 	c := currentContext()
 	go func() {
-		out, err := s.addSvc.AddHitsToReviewAndWatchlist(context.Background(), codes, note)
+		var out ScreenAddResult
+		var err error
+		switch target {
+		case addToReview:
+			out, err = s.addSvc.AddHitsToReview(context.Background(), codes, note)
+		case addToWatchlist:
+			out, err = s.addSvc.AddHitsToWatchlist(context.Background(), codes, note)
+		}
 		post := func() {
 			s.adding.Set(false)
 			if err != nil {
@@ -732,9 +763,12 @@ func (s *signalScreenState) resultsCard(navigate func(string)) {
 			ui.Spacer()
 			ui.Button("复制命中代码").Disabled(func() bool { return s.hitCount() == 0 }).OnClick(s.copyHits)
 			if s.addSvc != nil {
-				ui.PrimaryButton("一键添加到复盘和自选").
+				ui.PrimaryButton("加复盘").
 					Disabled(func() bool { return s.adding.Get() || s.hitCount() == 0 }).
-					OnClick(s.addHits)
+					OnClick(func() { s.addHits(addToReview) })
+				ui.PrimaryButton("加自选").
+					Disabled(func() bool { return s.adding.Get() || s.hitCount() == 0 }).
+					OnClick(func() { s.addHits(addToWatchlist) })
 			}
 		})
 		ui.Show(func() bool { return s.addResult.Get() != "" }, func() {

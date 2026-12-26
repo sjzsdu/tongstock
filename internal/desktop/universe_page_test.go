@@ -272,10 +272,10 @@ func TestTheUniversePageKeepsItsExplanationsInTooltips(t *testing.T) {
 	tt := ui.NewTester(func() { UniversePage(svc, nil)("") }, 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("说明") {
+	if !tt.HasText("!") {
 		t.Fatalf("the card of the filter has no mark to ask for its explanation; texts %q", tt.Texts())
 	}
-	if tt.HasText("按代码或名称过滤；留空显示全部（最多 500 行）。") {
+	if tt.HasText(universeQueryTip) {
 		t.Fatalf("the page still writes the explanation on the page; texts %q", tt.Texts())
 	}
 }

@@ -759,25 +759,6 @@ func WatchlistPageWithNavigate(svc WatchlistFormService, navigate func(string)) 
 	}
 }
 
-// helpMark is the small "?" beside the title of a section. The words that
-// only explain the section show when the pointer rests on it, so the card
-// keeps its title and its controls alone.
-func helpMark(hint string) {
-	mark := ui.Text("?").Style(style.Of(
-		style.FontSize(shell.FontSizeMuted),
-		style.FontWeight(style.Bold),
-		style.TextColor(shell.TextMuted),
-		style.Background(shell.Surface),
-		style.BorderWidth(1),
-		style.BorderColor(shell.Border),
-		style.Radius(999),
-		style.Padding(1, 7),
-	))
-	mark.Tooltip(hint).TooltipPlacement(ui.Placement{
-		Side: ui.SideBottom, Align: style.Start, Offset: 6,
-	})
-}
-
 // watchlistGroupSelect is the group field of a dialog: the groups the
 // page lists, chosen rather than typed, so a group is spelled the same
 // way everywhere it is written.

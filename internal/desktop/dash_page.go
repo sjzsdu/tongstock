@@ -118,6 +118,7 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 		actionSvc := todayActionService(svc)
 		posRunner := todayPositionRunner(svc)
 		buyer := newCandidateBuyer(svc)
+		adder := newCandidateAdder(svc)
 
 		// seedMethods loads the built-in example methods: it backtests them
 		// on the real tables, so it is a long task that runs in the
@@ -214,7 +215,7 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 					ui.Loading(func() {
 						LoadingRows(3)
 					}, func() {
-						todayBody(today.Get, handlers, task, codes, running, exclusionsOpen, buyer)
+						todayBody(today.Get, handlers, task, codes, running, exclusionsOpen, buyer, adder)
 					})
 				})
 			})
@@ -230,11 +231,11 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 // data tools. It takes the read model as a function, so that the page
 // follows the day as it is read again.
 func todayBody(today func() *dashboard.Today, h todayHandlers, task *ui.Signal[string],
-	codes *ui.Signal[string], running *ui.Signal[bool], exclusionsOpen *ui.Signal[bool], buyer *candidateBuyer) {
+	codes *ui.Signal[string], running *ui.Signal[bool], exclusionsOpen *ui.Signal[bool], buyer *candidateBuyer, adder *candidateAdder) {
 	ui.Show(func() bool { return today() != nil }, func() {
 		todayBrief(today, h, task)
 		todayTodo(today, h)
-		todayCandidates(today, h.navigate, buyer)
+		todayCandidates(today, h.navigate, buyer, adder)
 		if h.selectionMethods != nil {
 			h.selectionMethods()
 		}
@@ -619,25 +620,130 @@ var todayCandidateColumns = []PageColumn{
 	{"op", "操作"},
 }
 
+// todayCandidateHint says how the selection and the buttons of 今日候选 work;
+// it shows behind the help mark of the card.
+const todayCandidateHint = "点代码打开个股详情；点其他列选中行，按住 Cmd 可多选；每行可单独加入复盘和自选，选中的行可一次批量加入。"
+
+// addToReviewCardOptions is one card of the stocks a selection picked: its
+// title, its table and the adder that writes them to 每日复盘 and 自选股.
+type addToReviewCardOptions struct {
+	// PageID is the read model of the table: the narrow window hides the
+	// column that page hides.
+	PageID string
+	// Title is the line above the table: the list and how many it holds.
+	Title func() string
+	// Hint is the help text behind the ? beside the title.
+	Hint string
+	// Columns and Rows are the table.
+	Columns []PageColumn
+	Rows    func() []PageRow
+	// Cell makes the content of a cell.
+	Cell func(row PageRow, col PageColumn)
+	// HeaderExtra adds the buttons of the page to the header row.
+	HeaderExtra func()
+	// Adder writes the chosen rows; nil hides the add buttons.
+	Adder *candidateAdder
+	// Note is the source note of the codes the adder writes.
+	Note func() string
+}
+
+// addToReviewCard draws the card of a list of selected stocks: the title with
+// a help mark, the buttons that add the chosen rows to 每日复盘 and 自选股, the
+// line of the last write and the table under them. 今日候选 and 今天选出了什么
+// share it, so both lists add stocks to the same two places the same way.
+func addToReviewCard(opts addToReviewCardOptions) {
+	adder := opts.Adder
+	ui.Column().Style(shellCardStyle).Children(func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Align(style.Center), style.Wrap(true))).Children(func() {
+			ui.Text(opts.Title()).Style(shellSectionTitle)
+			if adder != nil && opts.Hint != "" {
+				helpMark(opts.Hint)
+			}
+			ui.Spacer()
+			if opts.HeaderExtra != nil {
+				opts.HeaderExtra()
+			}
+			if adder != nil {
+				ui.Button("清除选择").
+					Disabled(func() bool { return adder.adding.Get() || adder.chosen.Len() == 0 }).
+					OnClick(adder.clear)
+				ui.PrimaryButton(func() string {
+					return fmt.Sprintf("批量加复盘 (%d)", adder.chosen.Len())
+				}).
+					Disabled(func() bool { return adder.adding.Get() || adder.chosen.Len() == 0 }).
+					OnClick(func() {
+						if opts.Note == nil {
+							adder.addChosenNote(addToReview, "")
+							return
+						}
+						adder.addChosenNote(addToReview, opts.Note())
+					})
+				ui.PrimaryButton(func() string {
+					return fmt.Sprintf("批量加自选 (%d)", adder.chosen.Len())
+				}).
+					Disabled(func() bool { return adder.adding.Get() || adder.chosen.Len() == 0 }).
+					OnClick(func() {
+						if opts.Note == nil {
+							adder.addChosenNote(addToWatchlist, "")
+							return
+						}
+						adder.addChosenNote(addToWatchlist, opts.Note())
+					})
+			}
+		})
+		if adder != nil {
+			ui.Show(func() bool { return adder.message.Get() != "" }, func() {
+				ui.Text(func() string { return adder.message.Get() }).Style(style.Of(
+					style.FontSize(shell.FontBody),
+					style.TextColor(func() style.Color { return screenAddMessageColor(adder.message.Get()) }),
+				))
+			})
+		}
+		var chosen *ui.Set[string]
+		if adder != nil {
+			chosen = adder.chosen
+		}
+		// The table keeps an area of its own: in the scroll view of the
+		// page a short table would otherwise collapse to the height of
+		// its rows (desktop-shell spec §3).
+		deskTableArea(func() {
+			DeskTable(DeskTableOptions{
+				PageID:  opts.PageID,
+				Columns: opts.Columns,
+				Rows:    opts.Rows,
+				Chosen:  chosen,
+				RowKey:  func(r PageRow) string { return r.Cells["code"] },
+				Cell:    opts.Cell,
+			})
+		})
+	})
+}
+
 // todayCandidates is the table of the candidates of the day: the title with
-// the count, a header row, then one row per candidate. A row goes to the
-// detail page of its stock.
-func todayCandidates(today func() *dashboard.Today, navigate func(string), buyer *candidateBuyer) {
+// the count, the buttons of the batch add, then one row per candidate. A
+// click on the code opens the detail page of the stock; the other cells
+// choose the row, and the chosen rows are added to 每日复盘 and 自选股 in one
+// batch. Each row can be added on its own too.
+func todayCandidates(today func() *dashboard.Today, navigate func(string), buyer *candidateBuyer, adder *candidateAdder) {
 	ui.Show(func() bool {
 		t := today()
 		return t != nil && t.Selection != nil && len(t.Selection.Candidates) > 0
 	}, func() {
-		ui.Column().Style(shellCardStyle).Children(func() {
-			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Align(style.Center), style.Wrap(true))).Children(func() {
-				ui.Text(func() string {
-					t := today()
-					if t.Selection == nil {
-						return "今日候选"
-					}
-					return fmt.Sprintf("今日候选 · %d 个（%d 个可买入）",
-						t.Selection.CandidateCount, t.Selection.BuyCount)
-				}).Style(shellSectionTitle)
-				ui.Spacer()
+		addToReviewCard(addToReviewCardOptions{
+			PageID:  PageSelection,
+			Hint:    todayCandidateHint,
+			Adder:   adder,
+			Note:    func() string { return todayCandidateNote(today()) },
+			Columns: todayCandidateColumns,
+			Title: func() string {
+				t := today()
+				if t == nil || t.Selection == nil {
+					return "今日候选"
+				}
+				return fmt.Sprintf("今日候选 · %d 个（%d 个可买入）",
+					t.Selection.CandidateCount, t.Selection.BuyCount)
+			},
+			HeaderExtra: func() {
 				ui.Button("复制候选代码").OnClick(func() {
 					t := today()
 					if t == nil || t.Selection == nil {
@@ -649,66 +755,217 @@ func todayCandidates(today func() *dashboard.Today, navigate func(string), buyer
 					}
 					ui.Current().Clipboard().SetText(strings.Join(codes, ","))
 				})
-			})
-			// The table keeps an area of its own: in the scroll view of
-			// the page a short table would otherwise collapse to the
-			// height of its rows (desktop-shell spec §3).
-			deskTableArea(func() {
-				DeskTable(DeskTableOptions{
-					PageID:  PageSelection,
-					Columns: todayCandidateColumns,
-					Rows: func() []PageRow {
-						t := today()
-						if t == nil || t.Selection == nil {
-							return nil
-						}
-						out := make([]PageRow, 0, len(t.Selection.Candidates))
-						for _, c := range t.Selection.Candidates {
-							positionCap := "—"
-							if c.PositionCapPct > 0 {
-								positionCap = fmt.Sprintf("%.0f%%", c.PositionCapPct)
-							}
-							out = append(out, pageRow(map[string]string{
-								"rank":         fmt.Sprintf("#%d", c.Rank),
-								"code":         c.Code,
-								"action":       c.Action,
-								"score":        fmt.Sprintf("%.1f", c.Score),
-								"buy_window":   orDash(c.BuyWindow),
-								"position_cap": positionCap,
-								"date":         c.DataDate,
-							}))
-						}
-						return out
-					},
-					// The action is the kernel's word in the cell and the
-					// user's word on the screen (desk_labels.go); every
-					// other cell keeps the click that opens the stock.
-					Cell: func(row PageRow, col PageColumn) {
-						if col.Key == "action" {
-							actionBadge(deskCandidateActionLabel(row.Cells["action"]), deskCandidateActionTone(row.Cells["action"]))
-							return
-						}
-						if col.Key == "op" {
-							// Only a buy candidate has a buy behind it: the
-							// others show no operation.
-							if buyer == nil || row.Cells["action"] != "buy" {
-								ui.Text("—")
-								return
-							}
-							code := row.Cells["code"]
-							ui.Button("买入").Label("买入 " + code).OnClick(func() {
-								buyer.start(today(), code)
-							})
-							return
-						}
-						deskCell(deskRow{row: row}, col, "code", func(r PageRow) {
-							openStock(navigate, r.Cells["code"])
+			},
+			Rows: func() []PageRow {
+				t := today()
+				if t == nil || t.Selection == nil {
+					return nil
+				}
+				out := make([]PageRow, 0, len(t.Selection.Candidates))
+				for _, c := range t.Selection.Candidates {
+					positionCap := "—"
+					if c.PositionCapPct > 0 {
+						positionCap = fmt.Sprintf("%.0f%%", c.PositionCapPct)
+					}
+					out = append(out, pageRow(map[string]string{
+						"rank":         fmt.Sprintf("#%d", c.Rank),
+						"code":         c.Code,
+						"action":       c.Action,
+						"score":        fmt.Sprintf("%.1f", c.Score),
+						"buy_window":   orDash(c.BuyWindow),
+						"position_cap": positionCap,
+						"date":         c.DataDate,
+					}))
+				}
+				return out
+			},
+			// The action is the kernel's word in the cell and the user's
+			// word on the screen (desk_labels.go). The code cell opens the
+			// stock on a plain click; the other cells choose the row, so
+			// the batch add can act on them.
+			Cell: func(row PageRow, col PageColumn) {
+				code := row.Cells["code"]
+				if col.Key == "action" {
+					actionBadge(deskCandidateActionLabel(row.Cells["action"]), deskCandidateActionTone(row.Cells["action"]))
+					return
+				}
+				if col.Key == "op" {
+					if buyer != nil && row.Cells["action"] == "buy" {
+						ui.Button("买入").Label("买入 " + code).OnClick(func() {
+							buyer.start(today(), code)
 						})
-					},
-				})
-			})
+					}
+					if adder != nil {
+						ui.Button("加复盘").Label("加复盘 " + code).
+							Disabled(func() bool { return adder.adding.Get() }).
+							OnClick(func() { adder.addCode(today(), code) })
+						ui.Button("加自选").Label("加自选 " + code).
+							Disabled(func() bool { return adder.adding.Get() }).
+							OnClick(func() { adder.addCodeToWatchlist(today(), code) })
+					}
+					if (buyer == nil || row.Cells["action"] != "buy") && adder == nil {
+						ui.Text("—")
+					}
+					return
+				}
+				if col.Key == "code" && code != "" {
+					// ObserveInput hears the press without taking it, so a
+					// plain click opens the stock while the table still
+					// chooses the row; a Cmd-click only chooses.
+					cell := deskCell(deskRow{row: row}, col, "", nil)
+					cell.Style(style.Cursor(style.CursorPointer))
+					cell.ObserveInput(func(ev ui.InputEvent) {
+						if ev.Kind == ui.InputPointerDown && ev.Button == 0 && ev.Clicks == 1 && ev.Mods == 0 {
+							openStock(navigate, code)
+						}
+					})
+					return
+				}
+				deskCell(deskRow{row: row}, col, "", nil)
+			},
 		})
 	})
+}
+
+// todayCandidateNote is the automatic source note of a candidate added from
+// 今日候选: the list it comes from and the data date.
+func todayCandidateNote(t *dashboard.Today) string {
+	date := ""
+	if t != nil && t.Selection != nil {
+		date = strings.TrimSpace(t.Selection.SnapshotDate)
+		if date == "" && len(t.Selection.Candidates) > 0 {
+			date = strings.TrimSpace(t.Selection.Candidates[0].DataDate)
+		}
+	}
+	if date == "" {
+		return "今日候选"
+	}
+	return "今日候选（" + date + "）"
+}
+
+// candidateAdder adds the stocks of a selection (今日候选, 今天选出了什么) to
+// the newest trading day's 每日复盘 record and to 自选股: one stock from its
+// row, or the chosen rows in one batch. It owns the chosen rows and the line
+// that says what the write did. It is nil when the service cannot add them.
+type candidateAdder struct {
+	svc     ScreenAddService
+	chosen  *ui.Set[string]
+	adding  *ui.Signal[bool]
+	message *ui.Signal[string]
+}
+
+func newCandidateAdder(svc any) *candidateAdder {
+	addSvc, ok := svc.(ScreenAddService)
+	if !ok {
+		return nil
+	}
+	return &candidateAdder{
+		svc:     addSvc,
+		chosen:  ui.NewSet[string](),
+		adding:  ui.NewSignal(false),
+		message: ui.NewSignal(""),
+	}
+}
+
+// clear empties the chosen rows.
+func (a *candidateAdder) clear() {
+	if a == nil {
+		return
+	}
+	a.chosen.Clear()
+}
+
+// addTarget is where the codes of a candidate add go.
+type addTarget int
+
+const (
+	addToReview addTarget = iota
+	addToWatchlist
+)
+
+// add writes the codes in the background and says what the write did on the
+// line under the header. Codes chosen for a batch are cleared when the write
+// starts, so the next batch starts clean.
+func (a *candidateAdder) add(target addTarget, codes []string, note string, clearChosen bool) {
+	if a == nil || a.adding.Peek() || len(codes) == 0 {
+		return
+	}
+	a.adding.Set(true)
+	switch target {
+	case addToReview:
+		a.message.Set("正在添加到复盘…")
+	case addToWatchlist:
+		a.message.Set("正在添加到自选…")
+	}
+	if clearChosen {
+		a.chosen.Clear()
+	}
+	c := currentContext()
+	go func() {
+		var out ScreenAddResult
+		var err error
+		switch target {
+		case addToReview:
+			out, err = a.svc.AddHitsToReview(context.Background(), codes, note)
+		case addToWatchlist:
+			out, err = a.svc.AddHitsToWatchlist(context.Background(), codes, note)
+		}
+		post := func() {
+			a.adding.Set(false)
+			if err != nil {
+				a.message.Set("添加失败：" + err.Error())
+				return
+			}
+			a.message.Set(out.Message)
+		}
+		if c != nil {
+			c.Post(post)
+		} else {
+			post()
+		}
+	}()
+}
+
+// addCode adds the one candidate of a row.
+func (a *candidateAdder) addCode(t *dashboard.Today, code string) {
+	if a == nil || strings.TrimSpace(code) == "" {
+		return
+	}
+	a.add(addToReview, []string{code}, todayCandidateNote(t), false)
+}
+
+// addCodeToWatchlist adds the one candidate of a row to 自选股 only.
+func (a *candidateAdder) addCodeToWatchlist(t *dashboard.Today, code string) {
+	if a == nil || strings.TrimSpace(code) == "" {
+		return
+	}
+	a.add(addToWatchlist, []string{code}, todayCandidateNote(t), false)
+}
+
+// addChosenNote adds every chosen row in one write, with the source note of
+// the page that called it.
+func (a *candidateAdder) addChosenNote(target addTarget, note string) {
+	if a == nil {
+		return
+	}
+	codes := make([]string, 0, a.chosen.PeekLen())
+	for _, key := range a.chosen.PeekKeys() {
+		if code := strings.TrimSpace(key); code != "" {
+			codes = append(codes, code)
+		}
+	}
+	sort.Strings(codes)
+	a.add(target, codes, note, true)
+}
+
+// addChosen adds the chosen rows of 今日候选 to 复盘.
+func (a *candidateAdder) addChosen(t *dashboard.Today) {
+	a.addChosenNote(addToReview, todayCandidateNote(t))
+}
+
+// addChosenToWatchlist adds the chosen rows of 今日候选 to 自选股.
+func (a *candidateAdder) addChosenToWatchlist(t *dashboard.Today) {
+	a.addChosenNote(addToWatchlist, todayCandidateNote(t))
 }
 
 // candidateBuyer records a buy trade for one candidate of 今日决策: it owns
@@ -1003,7 +1260,7 @@ func todayDataTools(today func() *dashboard.Today, h todayHandlers, codes *ui.Si
 func todayRunRow(title, hint, button string, run func()) {
 	ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Align(style.Center), style.Wrap(true))).Children(func() {
 		ui.Text(title).Style(shellBodyText)
-		ui.Text(hint).Style(shellMutedText)
+		helpMark(hint)
 		ui.Spacer()
 		ui.PrimaryButton(button).OnClick(run)
 	})
@@ -1343,9 +1600,7 @@ func sellDecisionLess(a, b SellDecision) bool {
 // same way. A page that opens on one group keeps the others closed.
 func collapsibleCard(title, hint string, open *ui.Signal[bool], body func()) {
 	ui.Column().Style(shellCardStyle).Children(func() {
-		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
-			ui.Text(title).Style(shellSectionTitle)
-			ui.Spacer()
+		cardTitleRow(title, hint, func() {
 			ui.Button(func() string {
 				if open.Get() {
 					return "收起" + title
@@ -1353,9 +1608,6 @@ func collapsibleCard(title, hint string, open *ui.Signal[bool], body func()) {
 				return "展开" + title
 			}).OnClick(func() { open.Set(!open.Peek()) })
 		})
-		if hint != "" {
-			ui.Text(hint).Style(shellMutedText)
-		}
 		ui.Show(func() bool { return open.Get() }, func() {
 			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(body)
 		})

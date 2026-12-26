@@ -16,6 +16,7 @@ const (
 	RouteToday     = "/today"
 	RoutePositions = "/positions"
 	RouteHoldings  = "/holdings"
+	RouteSim       = "/sim"
 	RouteMethods   = "/methods"
 	// RouteMethodDetail is the route of one method's detail page. It is a
 	// route page of its own, so it can be reloaded and shared.
@@ -125,6 +126,7 @@ var routeTitles = map[string]string{
 	RouteTopics:       "新闻热点",
 	RouteResearch:     "AI 研究工作台",
 	RouteHoldings:     "持仓与交易",
+	RouteSim:          "模拟炒股",
 	RouteOps:          "质量与验收",
 	RouteSettings:     "配置",
 	RouteStock:        "个股详情",

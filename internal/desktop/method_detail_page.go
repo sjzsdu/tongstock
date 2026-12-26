@@ -38,6 +38,9 @@ func MethodDetailPage(svc any, navigate func(string)) shell.Page {
 		// activator 是方法库的停用/启用。服务不支持时就没有这个按钮：
 		// 没接通的按钮不显示。
 		activator, canActivate := svc.(MethodActivator)
+		// adder 把今天选出的一只或一批股票写进每日复盘和自选股；
+		// 服务不支持时整块添加按钮都不出现。
+		adder := newCandidateAdder(svc)
 
 		// setActive 停用或重新启用这个方法。启用之后它是什么状态由方法库
 		// 按它当前保存的证据决定：没过门槛的方法仍然过不了门槛。
@@ -141,32 +144,33 @@ func MethodDetailPage(svc any, navigate func(string)) shell.Page {
 					}
 				})
 			})
-			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
-				ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(16))).Children(func() {
-					OfflineBanner(svc)
-					ui.Errored(func(err error, reset func()) {
-						ErrorState(err, reset)
+			// The cards are the direct children of the scroll view, with
+			// its gap between them: a table inside another column of the
+			// content gets no height to lay its rows out in.
+			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(16))).Children(func() {
+				OfflineBanner(svc)
+				ui.Errored(func(err error, reset func()) {
+					ErrorState(err, reset)
+				}, func() {
+					ui.Loading(func() {
+						LoadingRows(3)
 					}, func() {
-						ui.Loading(func() {
-							LoadingRows(3)
-						}, func() {
-							ui.Show(func() bool { return result.Get() != "" }, func() {
-								ui.Text(func() string { return result.Get() }).Style(shellMutedText)
-							})
-							// 方法详情读在一个被跟踪的地方：数据落地时这
-							// 一块重做一次，页面才有规则、证据和门槛。
-							ui.Dynamic(func() {
-								d := detail.Get()
-								if d == nil {
-									return
-								}
-								methodDetailRulesCard(d)
-								methodDetailEvidenceCard(d)
-								methodDetailGatesCard(d)
-								methodDetailAdviceCard(d)
-								methodDetailVersionsCard(d)
-								methodDetailHitsCard(d)
-							})
+						ui.Show(func() bool { return result.Get() != "" }, func() {
+							ui.Text(func() string { return result.Get() }).Style(shellMutedText)
+						})
+						// 方法详情读在一个被跟踪的地方：数据落地时这
+						// 一块重做一次，页面才有规则、证据和门槛。
+						ui.Dynamic(func() {
+							d := detail.Get()
+							if d == nil {
+								return
+							}
+							methodDetailRulesCard(d)
+							methodDetailEvidenceCard(d)
+							methodDetailGatesCard(d)
+							methodDetailAdviceCard(d)
+							methodDetailVersionsCard(d)
+							methodDetailHitsCard(d, navigate, adder)
 						})
 					})
 				})
@@ -288,20 +292,104 @@ func methodDetailVersionsCard(d *MethodDetailView) {
 	})
 }
 
-// methodDetailHitsCard 是今天这个方法选出了什么。
-func methodDetailHitsCard(d *MethodDetailView) {
-	SectionCard("今天选出了什么", "命中来自最近一次选股运行；没有运行过时这里显示为未命中。", func() {
-		if len(d.TodayHits) == 0 {
+// methodHitColumns are the columns of 今天选出了什么: the rank of the hit, the
+// stock, the action of the run and the way to add it.
+var methodHitColumns = []PageColumn{
+	{"rank", "排名"},
+	{"code", "代码"},
+	{"action", "动作"},
+	{"op", "操作"},
+}
+
+// pageMethodHits is the read model of the table of 今天选出了什么: its column
+// preferences stay apart from the tables of the other pages.
+const pageMethodHits = "method-hits"
+
+// methodHitsHint says how the table and its buttons work.
+const methodHitsHint = "命中来自最近一次选股运行；点代码打开个股详情，点其他列选中行（按住 Cmd 可多选），每行可单独加入复盘和自选，选中的行可一次批量加入。"
+
+// methodDetailHitsCard 是今天这个方法选出了什么：每一只都能加入每日复盘和
+// 自选股，选中的行可以一次批量加入。卡片、多选和写入都用 今日候选 的同一
+// 套（addToReviewCard / candidateAdder）。
+func methodDetailHitsCard(d *MethodDetailView, navigate func(string), adder *candidateAdder) {
+	if len(d.TodayHits) == 0 {
+		SectionCard("今天选出了什么", methodHitsHint, func() {
 			ui.Text("今天未命中").Style(shellBodyText)
-			return
-		}
-		for _, hit := range d.TodayHits {
-			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Align(style.Center))).Children(func() {
-				ui.Text(hit.Code).Style(style.Of(style.Width(88), style.FontSize(shell.FontBody), style.TextColor(shell.Text)))
-				ui.Text(hit.Action).Style(style.Of(style.Width(72), style.FontSize(shell.FontBody), style.TextColor(shell.TextMuted)))
-			})
-		}
+		})
+		return
+	}
+	note := func() string { return methodHitsNote(d) }
+	addToReviewCard(addToReviewCardOptions{
+		PageID:  pageMethodHits,
+		Hint:    methodHitsHint,
+		Adder:   adder,
+		Note:    note,
+		Columns: methodHitColumns,
+		Title: func() string {
+			return fmt.Sprintf("今天选出了什么 · %d 只", len(d.TodayHits))
+		},
+		Rows: func() []PageRow {
+			out := make([]PageRow, 0, len(d.TodayHits))
+			for _, hit := range d.TodayHits {
+				out = append(out, pageRow(map[string]string{
+					"rank":   fmt.Sprintf("#%d", hit.Rank),
+					"code":   hit.Code,
+					"action": hit.Action,
+				}))
+			}
+			return out
+		},
+		Cell: func(row PageRow, col PageColumn) {
+			code := row.Cells["code"]
+			switch col.Key {
+			case "action":
+				actionBadge(deskCandidateActionLabel(row.Cells["action"]), deskCandidateActionTone(row.Cells["action"]))
+			case "op":
+				if adder == nil {
+					ui.Text("—")
+					return
+				}
+				ui.Button("加复盘").Label("加复盘 " + code).
+					Disabled(func() bool { return adder.adding.Get() }).
+					OnClick(func() { adder.add(addToReview, []string{code}, note(), false) })
+				ui.Button("加自选").Label("加自选 " + code).
+					Disabled(func() bool { return adder.adding.Get() }).
+					OnClick(func() { adder.add(addToWatchlist, []string{code}, note(), false) })
+			case "code":
+				cell := deskCell(deskRow{row: row}, col, "", nil)
+				if code == "" {
+					return
+				}
+				// ObserveInput hears the press without taking it, so a
+				// plain click opens the stock while the table still
+				// chooses the row; a Cmd-click only chooses.
+				cell.Style(style.Cursor(style.CursorPointer))
+				cell.ObserveInput(func(ev ui.InputEvent) {
+					if ev.Kind == ui.InputPointerDown && ev.Button == 0 && ev.Clicks == 1 && ev.Mods == 0 {
+						openStock(navigate, code)
+					}
+				})
+			default:
+				deskCell(deskRow{row: row}, col, "", nil)
+			}
+		},
 	})
+}
+
+// methodHitsNote is the automatic source note of a stock added from 今天选出
+// 了什么: the method that picked it and the data date of that run.
+func methodHitsNote(d *MethodDetailView) string {
+	note := "方法选出"
+	if d == nil {
+		return note
+	}
+	if name := strings.TrimSpace(d.Name); name != "" {
+		note += "：" + name
+	}
+	if date := strings.TrimSpace(d.DataDate); date != "" {
+		note += "（" + date + "）"
+	}
+	return note
 }
 
 // methodDetailLine 是详情页里的一行：左边是标签，右边是值。

@@ -326,6 +326,7 @@ func DefaultDslFeatures() []FeatureSpec {
 		// 距离极值族：相对前 N 日高/低点的百分比距离，度量超买超卖与突破空间。
 		{Name: "offhigh60", Category: "breakout", Window: 61, Description: "距前 60 日高点百分比"},
 		{Name: "offhigh250", Category: "breakout", Window: 251, Description: "距前 250 日高点百分比"},
+		{Name: "offlow20", Category: "breakout", Window: 21, Description: "距前 20 日低点百分比"},
 		{Name: "offlow60", Category: "breakout", Window: 61, Description: "距前 60 日低点百分比"},
 		{Name: "offlow250", Category: "breakout", Window: 251, Description: "距前 250 日低点百分比"},
 	}

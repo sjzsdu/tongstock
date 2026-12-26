@@ -390,14 +390,13 @@ func reviewSelectionNote(methodNames []string) string {
 	return "选股导入：" + strings.Join(names, "、")
 }
 
-// AddHitsToReviewAndWatchlist adds the codes returned by a signal screen to
-// the newest trading day's 每日复盘 record and to 自选股 in one write. The
-// note is the source the screen gives them (for example 按代码筛选：金叉（日线）),
-// written to both places; an empty note falls back to 信号筛选. A code already
-// in either place is skipped without changing its group, note or added price;
-// a code without a usable price is still added to 自选股 but counted as
-// missing in the review record. Nothing is fabricated.
-func (f *Facade) AddHitsToReviewAndWatchlist(ctx context.Context, codes []string, note string) (ScreenAddResult, error) {
+// AddHitsToReview adds the codes returned by a signal screen to the newest
+// trading day's 每日复盘 record. The note is the source the screen gives them
+// (for example 按代码筛选：金叉（日线）); an empty note falls back to 信号筛选.
+// A code already in the review is skipped without changing its note or added
+// price; a code without a usable price is counted as missing. Nothing is
+// fabricated.
+func (f *Facade) AddHitsToReview(ctx context.Context, codes []string, note string) (ScreenAddResult, error) {
 	resolved := f.reviewDefaultDate(ctx)
 	result := ScreenAddResult{Date: resolved}
 	note = strings.TrimSpace(note)
@@ -428,20 +427,66 @@ func (f *Facade) AddHitsToReviewAndWatchlist(ctx context.Context, codes []string
 			}
 			if price <= 0 {
 				result.ReviewMissing++
-			} else {
-				_, added, addErr := f.reviews.AddStock(ctx, resolved, dailyreview.Stock{
-					Date: resolved, Code: code, Name: f.nameOf(code),
-					AddedPrice: price, Source: dailyreview.SourceSelection, Note: note,
-				})
-				if addErr != nil {
-					return addErr
-				}
-				if added {
-					result.ReviewAdded++
-				} else {
-					result.ReviewSkipped++
-				}
+				continue
 			}
+			_, added, addErr := f.reviews.AddStock(ctx, resolved, dailyreview.Stock{
+				Date: resolved, Code: code, Name: f.nameOf(code),
+				AddedPrice: price, Source: dailyreview.SourceSelection, Note: note,
+			})
+			if addErr != nil {
+				return addErr
+			}
+			if added {
+				result.ReviewAdded++
+			} else {
+				result.ReviewSkipped++
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return ScreenAddResult{}, fmt.Errorf("添加到复盘失败: %w", err)
+	}
+	parts := []string{
+		fmt.Sprintf("已加入 %s 复盘 %d 只", resolved, result.ReviewAdded),
+	}
+	if result.ReviewSkipped > 0 {
+		parts = append(parts, fmt.Sprintf("复盘已有 %d 只", result.ReviewSkipped))
+	}
+	if result.ReviewMissing > 0 {
+		parts = append(parts, fmt.Sprintf("%d 只缺少加入价，未加入复盘", result.ReviewMissing))
+	}
+	result.Message = strings.Join(parts, "，")
+	return result, nil
+}
+
+// AddHitsToWatchlist adds the codes returned by a signal screen to 自选股.
+// The note is the source the screen gives them (for example 按代码筛选：金叉（日线）);
+// an empty note falls back to 信号筛选. A code already in the watchlist is
+// skipped without changing its group or note. Nothing is fabricated.
+func (f *Facade) AddHitsToWatchlist(ctx context.Context, codes []string, note string) (ScreenAddResult, error) {
+	resolved := f.reviewDefaultDate(ctx)
+	result := ScreenAddResult{Date: resolved}
+	note = strings.TrimSpace(note)
+	if note == "" {
+		note = "信号筛选"
+	}
+	seen := make(map[string]bool, len(codes))
+	unique := make([]string, 0, len(codes))
+	for _, raw := range codes {
+		code, err := normalizeStockCode(raw)
+		if err != nil || seen[code] {
+			continue
+		}
+		seen[code] = true
+		unique = append(unique, code)
+	}
+	if len(unique) == 0 {
+		result.Message = "没有可添加的命中代码"
+		return result, nil
+	}
+	err := f.withWriteLock(ctx, func() error {
+		for _, code := range unique {
 			exists, err := f.watchlist.Exists(code)
 			if err != nil {
 				return err
@@ -460,19 +505,13 @@ func (f *Facade) AddHitsToReviewAndWatchlist(ctx context.Context, codes []string
 		return nil
 	})
 	if err != nil {
-		return ScreenAddResult{}, fmt.Errorf("一键添加到复盘和自选失败: %w", err)
+		return ScreenAddResult{}, fmt.Errorf("添加到自选失败: %w", err)
 	}
 	parts := []string{
-		fmt.Sprintf("已加入 %s 复盘 %d 只、自选 %d 只", resolved, result.ReviewAdded, result.WatchlistAdded),
-	}
-	if result.ReviewSkipped > 0 {
-		parts = append(parts, fmt.Sprintf("复盘已有 %d 只", result.ReviewSkipped))
+		fmt.Sprintf("已加入自选 %d 只", result.WatchlistAdded),
 	}
 	if result.WatchlistSkipped > 0 {
 		parts = append(parts, fmt.Sprintf("自选已有 %d 只", result.WatchlistSkipped))
-	}
-	if result.ReviewMissing > 0 {
-		parts = append(parts, fmt.Sprintf("%d 只缺少加入价，未加入复盘", result.ReviewMissing))
 	}
 	result.Message = strings.Join(parts, "，")
 	return result, nil

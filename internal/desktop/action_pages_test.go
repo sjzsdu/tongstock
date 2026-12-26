@@ -41,7 +41,7 @@ type fakeScreener struct {
 	addErr     error
 }
 
-func (f *fakeScreener) AddHitsToReviewAndWatchlist(_ context.Context, codes []string, note string) (ScreenAddResult, error) {
+func (f *fakeScreener) AddHitsToReview(_ context.Context, codes []string, note string) (ScreenAddResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.added = append(f.added, append([]string(nil), codes...))
@@ -51,7 +51,22 @@ func (f *fakeScreener) AddHitsToReviewAndWatchlist(_ context.Context, codes []st
 	}
 	out := f.addResult
 	if out.Message == "" {
-		out.Message = fmt.Sprintf("已加入复盘 %d 只、自选 %d 只", len(codes), len(codes))
+		out.Message = fmt.Sprintf("已加入复盘 %d 只", len(codes))
+	}
+	return out, nil
+}
+
+func (f *fakeScreener) AddHitsToWatchlist(_ context.Context, codes []string, note string) (ScreenAddResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.added = append(f.added, append([]string(nil), codes...))
+	f.addedNotes = append(f.addedNotes, note)
+	if f.addErr != nil {
+		return ScreenAddResult{}, f.addErr
+	}
+	out := f.addResult
+	if out.Message == "" {
+		out.Message = fmt.Sprintf("已加入自选 %d 只", len(codes))
 	}
 	return out, nil
 }
@@ -278,7 +293,7 @@ func TestTheScreenCardKeepsTheCodesWhenTheSignalsChange(t *testing.T) {
 
 // The one-click add passes only the hit codes, never the rows that failed
 // to read, and shows what the write did.
-func TestTheScreenCardAddsOnlyHitsToReviewAndWatchlist(t *testing.T) {
+func TestTheScreenCardAddsOnlyHitsToReview(t *testing.T) {
 	svc := &fakeScreener{
 		rows: map[string][]ScreenRow{
 			"": {
@@ -286,7 +301,7 @@ func TestTheScreenCardAddsOnlyHitsToReviewAndWatchlist(t *testing.T) {
 				{Code: "600883", Err: "upstream_unavailable: 数据长度不足"},
 			},
 		},
-		addResult: ScreenAddResult{Message: "已加入复盘 1 只、自选 1 只"},
+		addResult: ScreenAddResult{Message: "已加入复盘 1 只"},
 	}
 	tt := ui.NewTester(func() { screenCard(svc) }, 1280, 800)
 	settle(tt)
@@ -300,22 +315,58 @@ func TestTheScreenCardAddsOnlyHitsToReviewAndWatchlist(t *testing.T) {
 	}
 	settleUntil(tt, func() bool { return tt.HasText("筛选完成：1 只") })
 
-	if err := tt.Click("一键添加到复盘和自选"); err != nil {
-		t.Fatalf("the card has no one-click add button: %v", err)
+	if err := tt.Click("加复盘"); err != nil {
+		t.Fatalf("the card has no 加复盘 button: %v", err)
 	}
-	settleUntil(tt, func() bool { return tt.HasText("已加入复盘 1 只、自选 1 只") })
+	settleUntil(tt, func() bool { return tt.HasText("已加入复盘 1 只") })
 
 	calls := svc.addedCalls()
 	if len(calls) != 1 || len(calls[0]) != 1 || calls[0][0] != "600519" {
-		t.Fatalf("one-click add passed %v, want only the hit 600519", calls)
+		t.Fatalf("add to review passed %v, want only the hit 600519", calls)
 	}
 	if len(svc.addedNotes) != 1 || svc.addedNotes[0] != "按代码筛选（日线）" {
-		t.Fatalf("one-click add passed note %v, want the automatic screen source", svc.addedNotes)
+		t.Fatalf("add to review passed note %v, want the automatic screen source", svc.addedNotes)
+	}
+}
+
+func TestTheScreenCardAddsOnlyHitsToWatchlist(t *testing.T) {
+	svc := &fakeScreener{
+		rows: map[string][]ScreenRow{
+			"": {
+				{Code: "600519", Date: "2026-12-24", Close: 1452},
+				{Code: "600883", Err: "upstream_unavailable: 数据长度不足"},
+			},
+		},
+		addResult: ScreenAddResult{Message: "已加入自选 1 只"},
+	}
+	tt := ui.NewTester(func() { screenCard(svc) }, 1280, 800)
+	settle(tt)
+
+	if err := tt.Focus("股票代码"); err != nil {
+		t.Fatalf("the card has no code field: %v", err)
+	}
+	tt.Type("600519,600883")
+	if err := tt.Click("筛选"); err != nil {
+		t.Fatalf("the card has no 筛选 button: %v", err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("筛选完成：1 只") })
+
+	if err := tt.Click("加自选"); err != nil {
+		t.Fatalf("the card has no 加自选 button: %v", err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("已加入自选 1 只") })
+
+	calls := svc.addedCalls()
+	if len(calls) != 1 || len(calls[0]) != 1 || calls[0][0] != "600519" {
+		t.Fatalf("add to watchlist passed %v, want only the hit 600519", calls)
+	}
+	if len(svc.addedNotes) != 1 || svc.addedNotes[0] != "按代码筛选（日线）" {
+		t.Fatalf("add to watchlist passed note %v, want the automatic screen source", svc.addedNotes)
 	}
 }
 
 // A failed add says why it failed on the results card.
-func TestTheScreenCardSaysWhyTheOneClickAddFailed(t *testing.T) {
+func TestTheScreenCardSaysWhyTheAddFailed(t *testing.T) {
 	svc := &fakeScreener{
 		rows:   map[string][]ScreenRow{"": {{Code: "600519"}}},
 		addErr: errors.New("数据文件被占用"),
@@ -331,7 +382,7 @@ func TestTheScreenCardSaysWhyTheOneClickAddFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	settleUntil(tt, func() bool { return tt.HasText("筛选完成：1 只") })
-	if err := tt.Click("一键添加到复盘和自选"); err != nil {
+	if err := tt.Click("加复盘"); err != nil {
 		t.Fatal(err)
 	}
 	settleUntil(tt, func() bool { return tt.HasText("添加失败：数据文件被占用") })
@@ -527,8 +578,8 @@ func selectionResultsModel() PageData {
 	}
 }
 
-// The card says what it does: it checks the codes the user gave, and
-// says where the whole market is scanned instead.
+// The card says what it does behind its help mark: it checks the codes the
+// user gave, and says where the whole market is scanned instead.
 func TestTheScreenCardSaysThatItChecksOnlyTheCodesTheUserGave(t *testing.T) {
 	svc := &fakeScreener{rows: map[string][]ScreenRow{}}
 	tt := ui.NewTester(func() { screenCard(svc) }, 1280, 800)
@@ -537,8 +588,15 @@ func TestTheScreenCardSaysThatItChecksOnlyTheCodesTheUserGave(t *testing.T) {
 	if !tt.HasText("批量检查代码或股票池") {
 		t.Fatalf("the card does not say what it does; texts %q", tt.Texts())
 	}
-	if !tt.HasText("检查你输入的代码，或一个股票池里的全部股票；全市场选股请切到「全市场选股」。") {
-		t.Fatalf("the card does not say the range of the screen; texts %q", tt.Texts())
+	if tt.HasText(signalFormHint) {
+		t.Fatalf("the card writes its explanation on the page; texts %q", tt.Texts())
+	}
+	if err := tt.Hover("!"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText(signalFormHint) {
+		t.Fatalf("the help mark does not show the range of the screen; texts %q", tt.Texts())
 	}
 }
 

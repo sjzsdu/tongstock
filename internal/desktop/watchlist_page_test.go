@@ -591,7 +591,7 @@ func TestTheSelectionHintShowsOnTheHelpMark(t *testing.T) {
 	if tt.HasText(watchlistSelectHint) {
 		t.Fatalf("the page states its selection hint outright; texts %q", tt.Texts())
 	}
-	if err := tt.Hover("?"); err != nil {
+	if err := tt.Hover("!"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(2 * time.Second)

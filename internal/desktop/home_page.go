@@ -123,9 +123,7 @@ func homeSection(title, hint, moreLabel string, more func(), body func()) {
 			style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true),
 		)).Children(func() {
 			ui.Text(title).Style(shellSectionTitle)
-			if hint != "" {
-				ui.Text(hint).Style(shellMutedText)
-			}
+			helpMark(hint)
 			ui.Spacer()
 			if more != nil && moreLabel != "" {
 				ui.Button(moreLabel).OnClick(more)

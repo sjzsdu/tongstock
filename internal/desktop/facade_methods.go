@@ -263,13 +263,14 @@ func (f *Facade) MethodDetail(ctx context.Context, id string) (*MethodDetailView
 	if err != nil {
 		return nil, fmt.Errorf("读取审计失败: %w", err)
 	}
-	hits, hitCodes, _ := f.methodHitsToday(ctx)
+	hits, hitCodes, dataDate := f.methodHitsToday(ctx)
 	detail := &MethodDetailView{
 		MethodSummary: methodSummaryFromCard(card),
 		Rules:         card.Rules,
 		Invalidations: card.Invalidations,
 		Audit:         audit,
 		TodayHits:     hitCodes[id],
+		DataDate:      dataDate,
 	}
 	detail.HitsToday = hits[id]
 	for _, v := range m.Versions {

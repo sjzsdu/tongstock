@@ -230,24 +230,18 @@ func TestReviewRecordTakesTodaysLiveQuote(t *testing.T) {
 	}
 }
 
-func TestAddHitsToReviewAndWatchlist(t *testing.T) {
+func TestAddHitsToReview(t *testing.T) {
 	facade := newCacheOnlyFacade(t, seedReviewKlines)
 	ctx := context.Background()
-	// An existing watchlist entry keeps its group and note.
-	if _, err := facade.AddWatchlist("000001", "", "核心", "老备注"); err != nil {
-		t.Fatal(err)
-	}
 
-	result, err := facade.AddHitsToReviewAndWatchlist(ctx, []string{"000001", "600519", "bad", "sh000001"}, "按代码筛选：金叉（日线）")
+	result, err := facade.AddHitsToReview(ctx, []string{"000001", "600519", "bad", "sh000001"}, "按代码筛选：金叉（日线）")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Date != "2026-12-19" || result.ReviewAdded != 1 || result.ReviewMissing != 1 ||
-		result.WatchlistAdded != 1 || result.WatchlistSkipped != 1 {
+	if result.Date != "2026-12-19" || result.ReviewAdded != 1 || result.ReviewMissing != 1 {
 		t.Fatalf("result = %+v", result)
 	}
-	if !strings.Contains(result.Message, "复盘 1 只") || !strings.Contains(result.Message, "自选 1 只") ||
-		!strings.Contains(result.Message, "缺少加入价") {
+	if !strings.Contains(result.Message, "复盘 1 只") || !strings.Contains(result.Message, "缺少加入价") {
 		t.Fatalf("message = %q", result.Message)
 	}
 	view, err := facade.ReviewRecord(ctx, "")
@@ -258,6 +252,34 @@ func TestAddHitsToReviewAndWatchlist(t *testing.T) {
 		view.Rows[0].Source != "selection" || view.Rows[0].Note != "按代码筛选：金叉（日线）" ||
 		math.Abs(view.Rows[0].AddedPrice-14) > 0.001 {
 		t.Fatalf("review rows = %+v", view.Rows)
+	}
+
+	again, err := facade.AddHitsToReview(ctx, []string{"000001", "600519"}, "全市场选股")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ReviewAdded != 0 || again.ReviewSkipped != 1 || again.ReviewMissing != 1 {
+		t.Fatalf("second add = %+v", again)
+	}
+}
+
+func TestAddHitsToWatchlist(t *testing.T) {
+	facade := newCacheOnlyFacade(t, seedReviewKlines)
+	ctx := context.Background()
+	// An existing watchlist entry keeps its group and note.
+	if _, err := facade.AddWatchlist("000001", "", "核心", "老备注"); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := facade.AddHitsToWatchlist(ctx, []string{"000001", "600519", "bad", "sh000001"}, "按代码筛选：金叉（日线）")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.WatchlistAdded != 1 || result.WatchlistSkipped != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	if !strings.Contains(result.Message, "自选 1 只") {
+		t.Fatalf("message = %q", result.Message)
 	}
 	all, err := facade.watchlist.GetAll()
 	if err != nil {
@@ -275,12 +297,11 @@ func TestAddHitsToReviewAndWatchlist(t *testing.T) {
 		}
 	}
 
-	again, err := facade.AddHitsToReviewAndWatchlist(ctx, []string{"000001", "600519"}, "全市场选股")
+	again, err := facade.AddHitsToWatchlist(ctx, []string{"000001", "600519"}, "全市场选股")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.ReviewAdded != 0 || again.ReviewSkipped != 1 || again.ReviewMissing != 1 ||
-		again.WatchlistAdded != 0 || again.WatchlistSkipped != 2 {
+	if again.WatchlistAdded != 0 || again.WatchlistSkipped != 2 {
 		t.Fatalf("second add = %+v", again)
 	}
 }

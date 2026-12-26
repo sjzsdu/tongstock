@@ -29,6 +29,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/marketsnapshot"
 	"github.com/sjzsdu/tongstock/internal/paradigmalert"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
+	"github.com/sjzsdu/tongstock/internal/simtrading"
 	"github.com/sjzsdu/tongstock/internal/universe"
 	"github.com/sjzsdu/tongstock/pkg/config"
 	"github.com/sjzsdu/tongstock/pkg/f10beautify"
@@ -105,6 +106,7 @@ type Facade struct {
 	universes universe.Resolver
 	snapshots *marketsnapshotrepo.SQLiteRepository
 	holdings  *trading.Store
+	sim       *simtrading.Service
 	stockinfo *stockinfo.Store
 	watchlist *watchlist.Store
 	// reviews keeps the daily review records: one per trading day.
@@ -182,6 +184,12 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		_ = engine.Close()
 		return nil, fmt.Errorf("初始化持仓读取器失败: %w", err)
 	}
+	simStore, err := simtrading.NewStore(store)
+	if err != nil {
+		_ = engine.Close()
+		return nil, fmt.Errorf("初始化模拟交易存储失败: %w", err)
+	}
+	simSvc := simtrading.NewService(simStore, store)
 	dates, err := dashboardrepo.NewKlineDateReader(store)
 	if err != nil {
 		_ = engine.Close()
@@ -229,6 +237,7 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		methodRepo: methods, selectionRepo: selections, snapshots: snapshots,
 		universes: universes,
 		holdings:  holdings, stockinfo: infoStore,
+		sim:       simSvc,
 		watchlist: wl, pools: poolStore, reviews: reviewStore,
 		f10beauty: beautyStore,
 		mode:      mode, offline: offline,

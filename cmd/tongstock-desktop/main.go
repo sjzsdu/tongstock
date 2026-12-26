@@ -111,6 +111,8 @@ func main() {
 	// the trades.
 	desktop.MountResearchPages(desktopShell, facade)
 	desktop.MountHoldingsPages(desktopShell, facade)
+	// 模拟炒股：虚拟账户按真实 A 股规则买卖。
+	desktop.MountSimPages(desktopShell, facade)
 	// 每日复盘：每个交易日一条记录，可加股票、导入当天选股候选。
 	desktop.MountReviewPages(desktopShell, facade)
 
