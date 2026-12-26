@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -12,6 +13,26 @@ import (
 	"github.com/sjzsdu/tongstock/internal/simtrading"
 	"github.com/sjzsdu/tongstock/internal/trading"
 )
+
+var simPrefill struct {
+	mu   sync.Mutex
+	code string
+}
+
+// setSimPrefill stores the code a stock detail page wants to buy in the sim page.
+func setSimPrefill(code string) {
+	simPrefill.mu.Lock()
+	simPrefill.code = strings.TrimSpace(code)
+	simPrefill.mu.Unlock()
+}
+
+func takeSimPrefill() string {
+	simPrefill.mu.Lock()
+	defer simPrefill.mu.Unlock()
+	code := simPrefill.code
+	simPrefill.code = ""
+	return code
+}
 
 // MountSimPages mounts the simulated trading page.
 func MountSimPages(sh *shell.Shell, svc any) {
@@ -71,7 +92,8 @@ func SimPage(svc SimTradingService) shell.Page {
 		// form state
 		nameSig := ui.NewSignal("")
 		cashSig := ui.NewSignal("1000000")
-		codeSig := ui.NewSignal("")
+		prefill := takeSimPrefill()
+		codeSig := ui.NewSignal(prefill)
 		sideSig := ui.NewSignal(string(trading.OrderBuy))
 		typeSig := ui.NewSignal(string(trading.OrderMarket))
 		priceSig := ui.NewSignal("")
@@ -80,7 +102,7 @@ func SimPage(svc SimTradingService) shell.Page {
 		message := ui.NewSignal("")
 		errText := ui.NewSignal("")
 		running := ui.NewSignal(false)
-		tradeOpen := ui.NewSignal(false)
+		tradeOpen := ui.NewSignal(prefill != "")
 		createOpen := ui.NewSignal(false)
 		deleteOpen := ui.NewSignal(false)
 
@@ -205,6 +227,7 @@ func SimPage(svc SimTradingService) shell.Page {
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			followData(refresh)
 			PageHeader("模拟炒股", nil, func() {
+				ui.PrimaryButton("模拟下单").OnClick(func() { tradeOpen.Set(true) })
 				ui.PrimaryButton("新建账户").OnClick(func() { createOpen.Set(true) })
 			})
 			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(16))).Children(func() {
@@ -399,13 +422,6 @@ func SimPage(svc SimTradingService) shell.Page {
 					return "下单"
 				}).Disabled(func() bool { return running.Get() }).OnClick(submitTrade)
 			})
-		})
-
-		// page header trade button added via separate? Add floating button in header already; add trade button here:
-		_ = tradeOpen
-		// expose trade dialog trigger via a button in header? We already have New account; add trade button by re-registering? Instead add button in body top.
-		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(func() {
-			ui.PrimaryButton("模拟下单").OnClick(func() { tradeOpen.Set(true) })
 		})
 
 		ConfirmDialog(deleteOpen, "重置账户", "确认重置该模拟账户？持仓、订单、成交、权益曲线将被清空。", func() {

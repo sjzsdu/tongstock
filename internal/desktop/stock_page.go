@@ -194,6 +194,10 @@ func (a stockHeaderActions) render() {
 	)).Children(func() {
 		if a.navigate != nil {
 			ui.Button("查看 K 线").OnClick(func() { a.navigate(shell.ChartPath(a.code)) })
+			ui.Button("模拟买入").OnClick(func() {
+				setSimPrefill(a.code)
+				a.navigate(shell.RouteSim)
+			})
 		}
 		if a.opener != nil {
 			ui.Button("独立窗口").OnClick(func() { a.opener.OpenChart(a.code) })

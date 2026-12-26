@@ -46,7 +46,7 @@ func (s *Service) CreateAccount(name string, initialCash float64) (*Account, err
 		return nil, err
 	}
 	pt := EquityPoint{AccountID: a.ID, Date: s.now(), Cash: a.Cash, Value: 0, Total: a.Cash}
-	_ = s.store.AppendEquityPoint(&pt)
+	_ = s.appendEquityPoint(&pt)
 	return a, nil
 }
 
@@ -72,14 +72,18 @@ func (s *Service) ResetAccount(id string) error {
 		return err
 	}
 	pt := EquityPoint{AccountID: id, Date: s.now(), Cash: acc.InitialCash, Value: 0, Total: acc.InitialCash}
-	return s.store.AppendEquityPoint(&pt)
+	return s.appendEquityPoint(&pt)
 }
 
 // PlaceOrder places an order (market orders execute immediately).
 func (s *Service) PlaceOrder(accountID, code, name string, side trading.OrderSide, orderType trading.OrderType, qty int, limitPrice float64, reason string) (*Order, *Fill, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.placeOrder(accountID, code, name, side, orderType, qty, limitPrice, reason)
+}
 
+// placeOrder is PlaceOrder with the service lock already held.
+func (s *Service) placeOrder(accountID, code, name string, side trading.OrderSide, orderType trading.OrderType, qty int, limitPrice float64, reason string) (*Order, *Fill, error) {
 	acc, err := s.store.GetAccount(accountID)
 	if err != nil {
 		return nil, nil, err
@@ -172,7 +176,7 @@ func (s *Service) PlaceOrder(accountID, code, name string, side trading.OrderSid
 
 		// equity point
 		pt := s.buildEquityPoint(accountID, acc.Cash)
-		_ = s.store.AppendEquityPoint(&pt)
+		_ = s.appendEquityPoint(&pt)
 	} else {
 		o.Status = "rejected"
 		o.RejectReason = "未成交"
@@ -303,7 +307,7 @@ func (s *Service) RefreshPending(accountID string) (int, int, error) {
 			continue
 		}
 		// execute as market at current price
-		_, fill, err := s.PlaceOrder(o.AccountID, o.Code, "", o.Side, trading.OrderMarket, o.Quantity, 0, "限价触发")
+		_, fill, err := s.placeOrder(o.AccountID, o.Code, "", o.Side, trading.OrderMarket, o.Quantity, 0, "限价触发")
 		// cancel original pending
 		o.Status = "cancelled"
 		_ = s.store.UpdateOrder(&o)
@@ -424,6 +428,18 @@ func (s *Service) Performance(accountID string) (*Performance, error) {
 		WinRate:        winRate,
 		FillCount:      len(fills),
 	}, nil
+}
+
+// appendEquityPoint keeps points in strictly increasing time order even when
+// several actions land within the same second.
+func (s *Service) appendEquityPoint(pt *EquityPoint) error {
+	if curve, err := s.store.ListEquityCurve(pt.AccountID); err == nil && len(curve) > 0 {
+		last := curve[len(curve)-1]
+		if !pt.Date.After(last.Date) {
+			pt.Date = last.Date.Add(time.Second)
+		}
+	}
+	return s.store.AppendEquityPoint(pt)
 }
 
 func (s *Service) buildEquityPoint(accountID string, cash float64) EquityPoint {
