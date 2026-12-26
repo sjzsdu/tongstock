@@ -142,8 +142,8 @@ func (f *Facade) WatchedCodes() ([]string, error) {
 			add(stock.Code)
 		}
 	}
-	if f.holdings != nil {
-		positions, err := f.holdings.GetAllPositions()
+	if f.sim != nil {
+		positions, err := f.sim.GetAllPositions()
 		if err != nil {
 			return nil, fmt.Errorf("读取持仓失败: %w", err)
 		}

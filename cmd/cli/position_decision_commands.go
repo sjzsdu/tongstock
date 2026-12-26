@@ -7,9 +7,9 @@ import (
 	"github.com/sjzsdu/tongstock/internal/adapter/methodregistryrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/positiondecisionrepo"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
+	"github.com/sjzsdu/tongstock/internal/simtrading"
 	"github.com/sjzsdu/tongstock/pkg/config"
 	"github.com/sjzsdu/tongstock/pkg/storage"
-	"github.com/sjzsdu/tongstock/pkg/trading"
 	"github.com/spf13/cobra"
 	"os"
 )
@@ -69,7 +69,8 @@ func wirePositionDecision() (*storage.Storage, *marketsnapshotrepo.SQLiteReposit
 	sn, _ := marketsnapshotrepo.New(s)
 	mr, _ := methodregistryrepo.New(s)
 	rr, _ := positiondecisionrepo.New(s)
-	ts, _ := trading.New(s)
+	simStore, _ := simtrading.NewStore(s)
+	ts := simtrading.NewService(simStore, s)
 	e, err := positiondecision.NewEngine(sn, ts, mr, rr)
 	return s, sn, e, rr, err
 }

@@ -16,7 +16,6 @@ import (
 var (
 	simAccountFlag string
 	simQtyFlag     int
-	simPriceFlag   float64
 	simReasonFlag  string
 	simJSONFlag    bool
 	simNewName     string
@@ -31,7 +30,7 @@ var simCmd = &cobra.Command{
 示例:
   tongstock sim account create --name 默认账户 --cash 1000000
   tongstock sim account list
-  tongstock sim buy 600519 --qty 100 --price 10.00
+  tongstock sim buy 600519 --qty 100
   tongstock sim sell 600519 --qty 100
   tongstock sim positions
   tongstock sim orders
@@ -103,7 +102,6 @@ func init() {
 	for _, c := range []*cobra.Command{simBuyCmd, simSellCmd} {
 		c.Flags().StringVar(&simAccountFlag, "account", "", "账户 ID（默认取最新账户）")
 		c.Flags().IntVar(&simQtyFlag, "qty", 100, "数量")
-		c.Flags().Float64Var(&simPriceFlag, "price", 0, "限价（不填按市价成交）")
 		c.Flags().StringVar(&simReasonFlag, "reason", "", "下单原因")
 	}
 	for _, c := range []*cobra.Command{simPositionsCmd, simOrdersCmd, simPerfCmd} {
@@ -223,11 +221,7 @@ func runSimTrade(cmd *cobra.Command, args []string, side trading.OrderSide) erro
 	if err != nil {
 		return err
 	}
-	orderType := trading.OrderMarket
-	if simPriceFlag > 0 {
-		orderType = trading.OrderLimit
-	}
-	o, fill, err := svc.PlaceOrder(acc.ID, args[0], "", side, orderType, simQtyFlag, simPriceFlag, simReasonFlag)
+	o, fill, err := svc.PlaceOrder(acc.ID, args[0], "", side, simQtyFlag, simReasonFlag)
 	if err != nil {
 		if o != nil {
 			fmt.Fprintf(os.Stderr, "✗ 订单 %s 被拒绝: %v\n", o.ID, err)
@@ -238,7 +232,7 @@ func runSimTrade(cmd *cobra.Command, args []string, side trading.OrderSide) erro
 		fmt.Printf("✓ 已成交 %s %s %d 股 @ %.2f，费用 %.2f\n", sideLabel(side), fill.Code, fill.Quantity, fill.Price, fill.Fee)
 		return nil
 	}
-	fmt.Printf("✓ 已挂单 %s（限价 %.2f），等待价格触发\n", o.ID, o.LimitPrice)
+	fmt.Printf("✓ 下单成功 %s\n", o.ID)
 	return nil
 }
 
@@ -300,8 +294,8 @@ func runSimOrders(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Printf("模拟订单（%s）:\n", acc.Name)
 	for _, o := range orders {
-		fmt.Printf("  %s %s %s %s %d 股 限价 %.2f %s %s\n",
-			o.CreatedAt.Format("2006-01-02 15:04"), o.ID, o.Side, o.Code, o.Quantity, o.LimitPrice, o.Status, o.RejectReason)
+		fmt.Printf("  %s %s %s %s %d 股 %s %s\n",
+			o.CreatedAt.Format("2006-01-02 15:04"), o.ID, o.Side, o.Code, o.Quantity, o.Status, o.RejectReason)
 	}
 	return nil
 }

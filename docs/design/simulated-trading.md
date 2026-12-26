@@ -105,18 +105,16 @@ type EquityPoint struct {
   - `CreateAccount(name, initialCash)`：写入账户，冻结约束快照。
   - `GetAccount(id)` / `ListAccounts()`
   - `ResetAccount(id)`：清空持仓/订单/成交/权益，现金回到初始值（需确认）。
-  - `PlaceOrder(accountID, code, side, type, qty, limitPrice)`：
+  - `PlaceOrder(accountID, code, side, qty, reason)`（按当前价市价成交，不支持限价单）：
     1. 校验代码与数量；
     2. 加载市场快照（最新价、涨跌停、停牌、板块）；
     3. 构造 `trading.Order` 与 `trading.MarketSnapshot`；
     4. 调用引擎执行；
     5. 成交则更新账户现金与持仓，写入 `sim_fill`、更新 `sim_position`、追加 `sim_equity_point`；
-    6. 拒绝则写入 `sim_order`（status=rejected）并返回拒绝原因；
-    7. 限价单暂存为 pending，由 `RefreshPendingOrders` 在价格满足条件时执行。
+    6. 拒绝则写入 `sim_order`（status=rejected）并返回拒绝原因。
   - `CancelOrder(orderID)`
   - `Positions(accountID)` / `Orders(accountID)` / `Fills(accountID)` / `EquityCurve(accountID)`
   - `Performance(accountID)`：总收益、收益率、最大回撤、胜率、已实现盈亏。
-  - `RefreshPendingOrders(accountID)`：遍历 pending 限价单，条件满足时执行。
 
 市场数据加载：优先使用 `stockinfo` 的最新价与涨跌停；若缺失，回退到当日 K 线收盘价，并把 `PriceKnown` 标记为 false 时拒绝下单（fail-closed，不伪造价格）。
 
@@ -125,7 +123,7 @@ type EquityPoint struct {
 ### 6.1 Facade
 
 - 新增 `SimTradingService` 接口（与 `HoldingsService` 平行），`Facade` 持有 `*simtrading.Store` 与 `*simtrading.Service`。
-- Facade 方法：`SimAccounts`, `CreateSimAccount`, `ResetSimAccount`, `SimPlaceOrder`, `SimCancelOrder`, `SimPositions`, `SimOrders`, `SimFills`, `SimEquityCurve`, `SimPerformance`, `SimRefreshPending`。
+- Facade 方法：`SimListAccounts`, `SimCreateAccount`, `SimResetAccount`, `SimPlaceOrder`, `SimCancelOrder`, `SimPositions`, `SimOrders`, `SimFills`, `SimEquityCurve`, `SimPerformance`。
 - `withWriteLock` 包裹写操作。
 
 ### 6.2 路由与导航
@@ -143,11 +141,11 @@ type EquityPoint struct {
 3. 当前持仓表：代码、名称、数量、成本、现价、浮动盈亏、盈亏%。
 4. 订单/成交切换表：挂单、已成交、已拒绝。
 5. 权益曲线图（复用 K 线图组件或简单折线）。
-6. 交易对话框：代码、方向、类型、价格、数量、原因；提交后刷新。
+6. 交易对话框：代码、方向、数量、原因；按当前价成交，提交后刷新。页面提供「模拟买入」「模拟卖出」，持仓表每行可卖出。
 
 ### 6.4 入口集成
 
-- 个股详情页：按钮「模拟买入」，预填代码并跳转 `/sim`。
+- 个股详情页：按钮「模拟买入」「模拟卖出」，预填代码与方向并跳转 `/sim`。
 - 今日决策页：可选「模拟跟单」开关（后续切片），默认关闭。
 
 ## 7. CLI（可选，切片 4）
@@ -156,7 +154,7 @@ type EquityPoint struct {
 tongstock sim account create --name "默认账户" --cash 1000000
 tongstock sim account list
 tongstock sim account reset <id>
-tongstock sim buy <code> --qty 100 --price 12.34 [--account <id>]
+tongstock sim buy <code> --qty 100 [--account <id>]
 tongstock sim sell <code> --qty 100 [--account <id>]
 tongstock sim positions [--account <id>]
 tongstock sim orders [--account <id>]
@@ -175,7 +173,7 @@ CLI 与桌面端共享 `simtrading.Service`，通过 `Facade` 或直接 service 
 - 最小交易单位：100 股，向下取整；取整后为 0 则拒绝。
 - 资金不足：拒绝买入。
 - 持仓不足：拒绝卖出。
-- 限价单：仅在价格满足条件时成交；pending 订单在页面刷新或后台调度时检查。
+- 下单价格直接取最新行情价，不支持限价单。
 
 ## 9. 非目标（本阶段不做）
 
@@ -210,6 +208,5 @@ CLI 与桌面端共享 `simtrading.Service`，通过 `Facade` 或直接 service 
 
 - 行情价格来源：`stockinfo.Price` 由同步更新，盘中可能为 0 或过期；下单前必须检查 `Price > 0`，否则 fail-closed。
 - 并发：桌面端与 CLI 同时运行时通过文件锁串行化写操作，`Service` 内部加互斥锁。
-- 限价单执行时机：避免在 UI 线程做网络/DB 重操作；pending 订单检查放在后台调度或页面刷新时。
 - 数据库迁移幂等：新增表使用 `CREATE TABLE IF NOT EXISTS`，列变更使用 `ensureSQLiteColumn`。
 - 不修改真实 `trades` 表与持仓聚合逻辑，避免回归。

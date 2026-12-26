@@ -1038,3 +1038,14 @@ func TestTheStockChipOnANewsCardDoesNotOpenTheArticle(t *testing.T) {
 		t.Fatalf("the stock chip also opened the article: %v", opened)
 	}
 }
+
+// countExactText counts the texts the window shows exactly equal to s.
+func countExactText(texts []string, s string) int {
+	n := 0
+	for _, text := range texts {
+		if text == s {
+			n++
+		}
+	}
+	return n
+}

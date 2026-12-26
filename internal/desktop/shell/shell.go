@@ -467,8 +467,8 @@ func (s *Shell) page(r *ui.Route) {
 		s.show(r, RouteMethodDetail, r.Param("id"))
 	case r.Match(RouteResearchDetail):
 		s.show(r, RouteResearch, r.Param("id"))
-	case r.Match(RouteHoldings):
-		s.show(r, RouteHoldings, "")
+	case r.Match(RouteSim):
+		s.show(r, RouteSim, "")
 	case r.Match(RouteOps):
 		s.show(r, RouteOps, "")
 	case r.Match(RouteSettings):

@@ -17,21 +17,30 @@ import (
 var simPrefill struct {
 	mu   sync.Mutex
 	code string
+	side string
 }
 
-// setSimPrefill stores the code a stock detail page wants to buy in the sim page.
-func setSimPrefill(code string) {
+// setSimPrefill stores the code and side a stock detail page wants to trade in
+// the sim page.
+func setSimPrefill(code, side string) {
 	simPrefill.mu.Lock()
 	simPrefill.code = strings.TrimSpace(code)
+	if strings.TrimSpace(side) == "" {
+		side = string(trading.OrderBuy)
+	}
+	simPrefill.side = strings.TrimSpace(side)
 	simPrefill.mu.Unlock()
 }
 
-func takeSimPrefill() string {
+func takeSimPrefill() (code, side string) {
 	simPrefill.mu.Lock()
 	defer simPrefill.mu.Unlock()
-	code := simPrefill.code
-	simPrefill.code = ""
-	return code
+	code, side = simPrefill.code, simPrefill.side
+	simPrefill.code, simPrefill.side = "", ""
+	if side == "" {
+		side = string(trading.OrderBuy)
+	}
+	return code, side
 }
 
 // MountSimPages mounts the simulated trading page.
@@ -56,53 +65,53 @@ func SimPage(svc SimTradingService) shell.Page {
 		})
 
 		accountID := ui.NewSignal("")
-		// default select first account when loaded
-		// positions
-		positions := ui.NewAsync(func() int { return revision.Get() }, func(ctx context.Context, _ int) ([]simtrading.Position, error) {
+		// The tables follow both the refresh count and the selected
+		// account: switching account asks for that account's rows again.
+		type simQuery struct {
+			rev int
+			id  string
+		}
+		query := func() simQuery { return simQuery{revision.Get(), accountID.Get()} }
+		positions := ui.NewAsync(query, func(ctx context.Context, q simQuery) ([]simtrading.Position, error) {
 			if svc == nil {
 				return nil, fmt.Errorf("内核不可用")
 			}
-			id := accountID.Peek()
-			if id == "" {
+			if q.id == "" {
 				return nil, nil
 			}
-			return svc.SimPositions(ctx, id)
+			return svc.SimPositions(ctx, q.id)
 		})
-		orders := ui.NewAsync(func() int { return revision.Get() }, func(ctx context.Context, _ int) ([]simtrading.Order, error) {
+		orders := ui.NewAsync(query, func(ctx context.Context, q simQuery) ([]simtrading.Order, error) {
 			if svc == nil {
 				return nil, fmt.Errorf("内核不可用")
 			}
-			id := accountID.Peek()
-			if id == "" {
+			if q.id == "" {
 				return nil, nil
 			}
-			return svc.SimOrders(ctx, id)
+			return svc.SimOrders(ctx, q.id)
 		})
-		perf := ui.NewAsync(func() int { return revision.Get() }, func(ctx context.Context, _ int) (*simtrading.Performance, error) {
+		perf := ui.NewAsync(query, func(ctx context.Context, q simQuery) (*simtrading.Performance, error) {
 			if svc == nil {
 				return nil, fmt.Errorf("内核不可用")
 			}
-			id := accountID.Peek()
-			if id == "" {
+			if q.id == "" {
 				return nil, nil
 			}
-			return svc.SimPerformance(ctx, id)
+			return svc.SimPerformance(ctx, q.id)
 		})
 
 		// form state
 		nameSig := ui.NewSignal("")
 		cashSig := ui.NewSignal("1000000")
-		prefill := takeSimPrefill()
-		codeSig := ui.NewSignal(prefill)
-		sideSig := ui.NewSignal(string(trading.OrderBuy))
-		typeSig := ui.NewSignal(string(trading.OrderMarket))
-		priceSig := ui.NewSignal("")
+		prefillCode, prefillSide := takeSimPrefill()
+		codeSig := ui.NewSignal(prefillCode)
+		sideSig := ui.NewSignal(prefillSide)
 		qtySig := ui.NewSignal("")
 		reasonSig := ui.NewSignal("")
 		message := ui.NewSignal("")
 		errText := ui.NewSignal("")
 		running := ui.NewSignal(false)
-		tradeOpen := ui.NewSignal(prefill != "")
+		tradeOpen := ui.NewSignal(prefillCode != "")
 		createOpen := ui.NewSignal(false)
 		deleteOpen := ui.NewSignal(false)
 
@@ -120,12 +129,6 @@ func SimPage(svc SimTradingService) shell.Page {
 			}
 			Toast(c, text, isErr)
 		}
-
-		// keep account selection in sync with loaded accounts
-		// (simple: set first if empty)
-		go func() {
-			// best-effort initial selection after first load
-		}()
 
 		createAccount := func() {
 			if svc == nil {
@@ -168,16 +171,14 @@ func SimPage(svc SimTradingService) shell.Page {
 				errText.Set("请先选择或创建账户")
 				return
 			}
-			price, _ := strconv.ParseFloat(strings.TrimSpace(priceSig.Peek()), 64)
 			qty, _ := strconv.Atoi(strings.TrimSpace(qtySig.Peek()))
-			orderType := trading.OrderType(strings.TrimSpace(typeSig.Peek()))
 			inCode := strings.TrimSpace(codeSig.Peek())
 			side := trading.OrderSide(strings.TrimSpace(sideSig.Peek()))
 			errText.Set("")
 			running.Set(true)
 			message.Set("正在下单…")
 			go func() {
-				_, fill, err := svc.SimPlaceOrder(context.Background(), id, inCode, "", side, orderType, qty, price, strings.TrimSpace(reasonSig.Peek()))
+				_, fill, err := svc.SimPlaceOrder(context.Background(), id, inCode, "", side, qty, strings.TrimSpace(reasonSig.Peek()))
 				post(func() {
 					running.Set(false)
 					if err != nil {
@@ -191,16 +192,22 @@ func SimPage(svc SimTradingService) shell.Page {
 						message.Set("成交成功")
 						toast("成交成功", false)
 					} else {
-						message.Set("已挂单")
-						toast("已挂单", false)
+						message.Set("下单成功")
+						toast("下单成功", false)
 					}
 					codeSig.Set("")
-					priceSig.Set("")
 					qtySig.Set("")
 					reasonSig.Set("")
 					refresh()
 				})
 			}()
+		}
+
+		openTrade := func(side string) {
+			sideSig.Set(side)
+			message.Set("")
+			errText.Set("")
+			tradeOpen.Set(true)
 		}
 
 		resetAccount := func() {
@@ -227,138 +234,164 @@ func SimPage(svc SimTradingService) shell.Page {
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			followData(refresh)
 			PageHeader("模拟炒股", nil, func() {
-				ui.PrimaryButton("模拟下单").OnClick(func() { tradeOpen.Set(true) })
+				ui.PrimaryButton("模拟买入").OnClick(func() { openTrade(string(trading.OrderBuy)) })
+				ui.PrimaryButton("模拟卖出").OnClick(func() { openTrade(string(trading.OrderSell)) })
 				ui.PrimaryButton("新建账户").OnClick(func() { createOpen.Set(true) })
 			})
 			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(16))).Children(func() {
 				OfflineBanner(svc)
 
-				// account selector
-				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Align(style.Center))).Children(func() {
-					// simple: show accounts as buttons? Use select via first account id; for now text input id
-					// We'll render account list and set selection on click
-					accs := accounts.Get()
-					if len(accs) == 0 {
-						ui.Text("暂无账户，请新建")
-					} else {
-						for _, a := range accs {
-							aid := a.ID
-							label := a.Name
-							if accountID.Get() == aid {
-								label = "✓ " + label
+				ui.Errored(func(err error, reset func()) { ErrorState(err, reset) }, func() {
+					ui.Loading(func() { LoadingRows(1) }, func() {
+						// Pick the first account when nothing is selected yet,
+						// or when the selected account is gone.
+						ui.WatchFunc(func() []simtrading.Account {
+							return accounts.Get()
+						}, func(accs, _ []simtrading.Account) {
+							if len(accs) == 0 {
+								return
 							}
-							ui.Button(label).OnClick(func() { accountID.Set(aid); refresh() })
-						}
-					}
-				})
-
-				id := accountID.Get()
-				if id != "" {
-					// performance
-					ui.Errored(func(err error, reset func()) { ErrorState(err, reset) }, func() {
-						ui.Loading(func() { LoadingRows(2) }, func() {
-							p := perf.Get()
-							if p != nil {
-								ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Wrap(true))).Children(func() {
-									ui.Text(fmt.Sprintf("现金 %.2f", p.CurrentCash))
-									ui.Text(fmt.Sprintf("持仓 %.2f", p.PositionValue))
-									ui.Text(fmt.Sprintf("总权益 %.2f", p.TotalEquity))
-									ui.Text(fmt.Sprintf("收益率 %+.2f%%", p.TotalReturnPct))
-									ui.Text(fmt.Sprintf("最大回撤 %.2f%%", p.MaxDrawdownPct))
-									ui.Text(fmt.Sprintf("成交 %d", p.FillCount))
-								})
+							cur := accountID.Peek()
+							for _, a := range accs {
+								if a.ID == cur {
+									return
+								}
 							}
+							accountID.Set(accs[0].ID)
+						}, func(a, b []simtrading.Account) bool {
+							if len(a) != len(b) {
+								return false
+							}
+							for i := range a {
+								if a[i].ID != b[i].ID || a[i].Name != b[i].Name {
+									return false
+								}
+							}
+							return true
 						})
-					})
-
-					// positions table
-					ui.Text("当前持仓").Style(shellSectionTitle)
-					ui.Errored(func(err error, reset func()) { ErrorState(err, reset) }, func() {
-						ui.Loading(func() { LoadingRows(3) }, func() {
-							ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(200))).Children(func() {
-								DeskTable(DeskTableOptions{
-									Columns: []PageColumn{
-										{"code", "代码"}, {"name", "名称"}, {"qty", "数量"},
-										{"cost", "成本"}, {"price", "现价"}, {"pnl", "浮动盈亏"},
-									},
-									Rows: func() []PageRow {
-										rows := []PageRow{}
-										for _, h := range positions.Get() {
-											price := "—"
-											pnl := "—"
-											if h.LastPrice > 0 {
-												price = fmt.Sprintf("%.2f", h.LastPrice)
-												pnl = fmt.Sprintf("%.2f", (h.LastPrice-h.AverageCost)*float64(h.Quantity))
-											}
-											rows = append(rows, pageRow(map[string]string{
-												"code": h.Code, "name": h.Name, "qty": strconv.Itoa(h.Quantity),
-												"cost": fmt.Sprintf("%.2f", h.AverageCost), "price": price, "pnl": pnl,
-											}))
+						ui.Dynamic(func() {
+							// account selector
+							ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Align(style.Center))).Children(func() {
+								accs := accounts.Get()
+								if len(accs) == 0 {
+									ui.Text("暂无账户，请新建")
+								} else {
+									for _, a := range accs {
+										aid := a.ID
+										label := a.Name
+										if accountID.Get() == aid {
+											label = "✓ " + label
 										}
-										return rows
-									},
-									FillHeight: true,
-									EmptyTitle: "暂无持仓",
-									EmptyHint:  func() string { return "买入成交后持仓会在这里汇总。" },
-								})
-							})
-						})
-					})
-
-					// orders table
-					ui.Text("订单与成交").Style(shellSectionTitle)
-					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(func() {
-						ui.Button("刷新挂单").OnClick(func() {
-							go func() {
-								n, _, err := svc.SimRefreshPending(context.Background(), id)
-								post(func() {
-									if err != nil {
-										toast(err.Error(), true)
-										return
+										ui.Button(label).OnClick(func() { accountID.Set(aid) })
 									}
-									toast(fmt.Sprintf("已触发 %d 笔", n), false)
-									refresh()
-								})
-							}()
-						})
-						ui.Button("重置账户").OnClick(func() { deleteOpen.Set(true) })
-					})
-					ui.Errored(func(err error, reset func()) { ErrorState(err, reset) }, func() {
-						ui.Loading(func() { LoadingRows(3) }, func() {
-							ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(200))).Children(func() {
-								DeskTable(DeskTableOptions{
-									Columns: []PageColumn{
-										{"time", "时间"}, {"side", "方向"}, {"code", "代码"},
-										{"type", "类型"}, {"qty", "数量"}, {"price", "价格"},
-										{"status", "状态"}, {"reason", "原因"},
-									},
-									Rows: func() []PageRow {
-										rows := []PageRow{}
-										for _, o := range orders.Get() {
-											price := "—"
-											if o.LimitPrice > 0 {
-												price = fmt.Sprintf("%.2f", o.LimitPrice)
-											}
-											rows = append(rows, pageRow(map[string]string{
-												"time":   o.CreatedAt.Format("01-02 15:04"),
-												"side":   string(o.Side),
-												"code":   o.Code,
-												"type":   string(o.Type),
-												"qty":    strconv.Itoa(o.Quantity),
-												"price":  price,
-												"status": o.Status,
-												"reason": o.RejectReason,
-											}))
-										}
-										return rows
-									},
-									FillHeight: true,
-									EmptyTitle: "暂无订单",
+								}
+							})
+
+							id := accountID.Get()
+							if id == "" {
+								return
+							}
+							// performance
+							ui.Errored(func(err error, reset func()) { ErrorState(err, reset) }, func() {
+								ui.Loading(func() { LoadingRows(2) }, func() {
+									p := perf.Get()
+									if p != nil {
+										ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Wrap(true))).Children(func() {
+											ui.Text(fmt.Sprintf("现金 %.2f", p.CurrentCash))
+											ui.Text(fmt.Sprintf("持仓 %.2f", p.PositionValue))
+											ui.Text(fmt.Sprintf("总权益 %.2f", p.TotalEquity))
+											ui.Text(fmt.Sprintf("收益率 %+.2f%%", p.TotalReturnPct))
+											ui.Text(fmt.Sprintf("最大回撤 %.2f%%", p.MaxDrawdownPct))
+											ui.Text(fmt.Sprintf("成交 %d", p.FillCount))
+										})
+									}
 								})
 							})
-						})
-					})
-				}
+
+							// positions table
+							ui.Text("当前持仓").Style(shellSectionTitle)
+							ui.Errored(func(err error, reset func()) { ErrorState(err, reset) }, func() {
+								ui.Loading(func() { LoadingRows(3) }, func() {
+									ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(200))).Children(func() {
+										DeskTable(DeskTableOptions{
+											Columns: []PageColumn{
+												{"code", "代码"}, {"name", "名称"}, {"qty", "数量"},
+												{"cost", "成本"}, {"price", "现价"}, {"pnl", "浮动盈亏"},
+												{"op", "操作"},
+											},
+											Rows: func() []PageRow {
+												rows := []PageRow{}
+												for _, h := range positions.Get() {
+													price := "—"
+													pnl := "—"
+													if h.LastPrice > 0 {
+														price = fmt.Sprintf("%.2f", h.LastPrice)
+														pnl = fmt.Sprintf("%.2f", (h.LastPrice-h.AverageCost)*float64(h.Quantity))
+													}
+													rows = append(rows, pageRow(map[string]string{
+														"code": h.Code, "name": h.Name, "qty": strconv.Itoa(h.Quantity),
+														"cost": fmt.Sprintf("%.2f", h.AverageCost), "price": price, "pnl": pnl,
+													}))
+												}
+												return rows
+											},
+											Cell: func(row PageRow, col PageColumn) {
+												if col.Key == "op" {
+													code, qty := row.Cells["code"], row.Cells["qty"]
+													ui.Button("卖出").OnClick(func() {
+														codeSig.Set(code)
+														qtySig.Set(qty)
+														reasonSig.Set("")
+														openTrade(string(trading.OrderSell))
+													})
+													return
+												}
+												deskCell(deskRow{row: row}, col, "code", nil)
+											},
+											FillHeight: true,
+											EmptyTitle: "暂无持仓",
+											EmptyHint:  func() string { return "买入成交后持仓会在这里汇总。" },
+										})
+									})
+								})
+							})
+
+							// orders table
+							ui.Text("订单与成交").Style(shellSectionTitle)
+							ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8))).Children(func() {
+								ui.Button("重置账户").OnClick(func() { deleteOpen.Set(true) })
+							})
+							ui.Errored(func(err error, reset func()) { ErrorState(err, reset) }, func() {
+								ui.Loading(func() { LoadingRows(3) }, func() {
+									ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(200))).Children(func() {
+										DeskTable(DeskTableOptions{
+											Columns: []PageColumn{
+												{"time", "时间"}, {"side", "方向"}, {"code", "代码"},
+												{"qty", "数量"}, {"status", "状态"}, {"reason", "原因"},
+											},
+											Rows: func() []PageRow {
+												rows := []PageRow{}
+												for _, o := range orders.Get() {
+													rows = append(rows, pageRow(map[string]string{
+														"time":   o.CreatedAt.Format("01-02 15:04"),
+														"side":   string(o.Side),
+														"code":   o.Code,
+														"qty":    strconv.Itoa(o.Quantity),
+														"status": o.Status,
+														"reason": o.RejectReason,
+													}))
+												}
+												return rows
+											},
+											FillHeight: true,
+											EmptyTitle: "暂无订单",
+										})
+									})
+								})
+							})
+						}) // end Dynamic
+					}) // end Loading
+				}) // end Errored
 			})
 		})
 
@@ -386,7 +419,7 @@ func SimPage(svc SimTradingService) shell.Page {
 		})
 
 		// trade dialog
-		FormDialog(tradeOpen, "模拟下单", "按真实 A 股规则执行，T+1、涨跌停、手续费自动计算。", func() {
+		FormDialog(tradeOpen, "模拟下单", "按当前价成交，按真实 A 股规则执行，T+1、涨跌停、手续费自动计算。", func() {
 			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true))).Children(func() {
 				ui.TextInput(codeSig).Placeholder("600519").Label("代码")
 				ui.SelectNamed(sideSig, []string{string(trading.OrderBuy), string(trading.OrderSell)}, func(v string) string {
@@ -395,15 +428,6 @@ func SimPage(svc SimTradingService) shell.Page {
 					}
 					return "卖出"
 				}).Label("方向")
-				ui.SelectNamed(typeSig, []string{string(trading.OrderMarket), string(trading.OrderLimit)}, func(v string) string {
-					if v == string(trading.OrderMarket) {
-						return "市价"
-					}
-					return "限价"
-				}).Label("类型")
-			})
-			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true))).Children(func() {
-				ui.TextInput(priceSig).Placeholder("价格（限价单）").Label("价格")
 				ui.TextInput(qtySig).Placeholder("数量").Label("数量")
 				ui.TextInput(reasonSig).Placeholder("原因").Label("原因")
 			})

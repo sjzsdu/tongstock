@@ -53,29 +53,30 @@ func settle(tt *ui.Tester) {
 	}
 }
 
-func TestSidebarHasFourGroupsAndFourteenEntries(t *testing.T) {
+func TestSidebarHasFiveGroupsAndSeventeenEntries(t *testing.T) {
 	want := []struct {
 		group, path, title string
 	}{
-		{"决策", RouteHome, "首页"},
-		{"决策", RouteToday, "今日决策"},
-		{"决策", RoutePositions, "持仓卖出"},
-		{"决策", RouteHoldings, "持仓与交易"},
-		{"研究", RouteMethods, "我的选股方法"},
-		{"研究", RouteSelection, "信号筛选"},
-		{"研究", RouteReview, "每日复盘"},
-		{"研究", RouteTopics, "新闻热点"},
-		{"研究", RouteResearch, "AI 研究工作台"},
+		{"今日", RouteHome, "首页"},
+		{"今日", RouteToday, "今日决策"},
+		{"今日", RouteReview, "每日复盘"},
 		{"行情", RouteWatchlist, "自选股"},
 		{"行情", RoutePools, "股票池"},
 		{"行情", RouteChart, "K 线与指标"},
 		{"行情", RouteBlocks, "板块"},
-		{"行情", RouteUniverse, "证券主数据"},
+		{"行情", RouteTopics, "新闻热点"},
+		{"选股", RouteMethods, "我的选股方法"},
+		{"选股", RouteSelection, "信号筛选"},
+		{"选股", RouteResearch, "AI 研究工作台"},
+		{"交易", RoutePositions, "持仓卖出"},
+		{"交易", RouteSim, "模拟炒股"},
+		{"系统", RouteMarket, "市场快照"},
+		{"系统", RouteUniverse, "证券主数据"},
 		{"系统", RouteOps, "质量与验收"},
 		{"系统", RouteSettings, "配置"},
 	}
-	if len(navGroups) != 4 {
-		t.Fatalf("the sidebar has %d groups, want 4", len(navGroups))
+	if len(navGroups) != 5 {
+		t.Fatalf("the sidebar has %d groups, want 5", len(navGroups))
 	}
 	if len(navItems) != len(want) {
 		t.Fatalf("the sidebar has %d entries, want %d", len(navItems), len(want))
@@ -139,7 +140,7 @@ func TestShellShowsTheSidebarAndTheTopBar(t *testing.T) {
 
 	for _, want := range []string{
 		"TongStock", "搜索股票",
-		"今日决策", "持仓卖出", "持仓与交易", "我的选股方法", "信号筛选", "新闻热点",
+		"今日决策", "持仓卖出", "模拟炒股", "我的选股方法", "信号筛选", "新闻热点",
 		"AI 研究工作台", "自选股", "股票池", "K 线与指标", "板块", "证券主数据",
 		"质量与验收", "配置",
 		"数据日期 2026-12-18", "新鲜",
@@ -404,15 +405,15 @@ func TestTheKeyboardMovesBetweenTheEntries(t *testing.T) {
 	tt := ui.NewTester(s.View(), 1280, 800)
 	settle(tt)
 
-	if err := tt.Focus("持仓卖出"); err != nil {
+	if err := tt.Focus("模拟炒股"); err != nil {
 		t.Fatal(err)
 	}
-	tt.KeyPress(0, ui.KeyDown)
+	tt.KeyPress(0, ui.KeyUp)
 	tt.KeyPress(0, ui.KeyEnter)
 	settle(tt)
 
-	if got := s.Router().Path(); got != RouteHoldings {
-		t.Fatalf("the router shows %q, want %q", got, RouteHoldings)
+	if got := s.Router().Path(); got != RoutePositions {
+		t.Fatalf("the router shows %q, want %q", got, RoutePositions)
 	}
 }
 
@@ -452,13 +453,13 @@ func TestTheCollapsedEntryShowsItsNameInATooltip(t *testing.T) {
 	tt := ui.NewTester(s.View(), 1000, 700)
 	settle(tt)
 
-	// The sidebar is an icon column now; the entry of 持仓卖出 is the
+	// The sidebar is an icon column now; the entry of 每日复盘 is the
 	// third one, under the entries of 首页 and 今日决策.
 	tt.MoveTo(ui.Point{X: 25, Y: 131})
 	tt.Advance(2 * time.Second)
 	settle(tt)
 
-	if !tt.HasText("持仓卖出") {
+	if !tt.HasText("每日复盘") {
 		t.Fatalf("the collapsed entry shows no tooltip; texts %q", tt.Texts())
 	}
 }

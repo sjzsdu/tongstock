@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/dailyreview"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
+	"github.com/sjzsdu/tongstock/internal/trading"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
@@ -112,21 +112,18 @@ func StockDetailPage(svc StockDetailService, navigate func(string), openers ...C
 	}
 }
 
-// stockHeaderActions are the four things the quote header can do. They are
+// stockHeaderActions are the things the quote header can do. They are
 // built once with the page so that a narrow window moves the same buttons
 // under the quote instead of making a second set.
 type stockHeaderActions struct {
-	svc       StockDetailService
-	code      string
-	navigate  func(string)
-	detail    *ui.Async[StockDetail]
-	opener    ChartWindowOpener
-	watchlist stockWatchlistAdder
-	groups    func(context.Context) ([]string, error)
-	review    func(string, float64, string) (dailyreview.Stock, error)
-	// holdings records a buy trade of the stock; nil when the service
-	// cannot record trades, and then the header offers no buy.
-	holdings   HoldingsService
+	svc        StockDetailService
+	code       string
+	navigate   func(string)
+	detail     *ui.Async[StockDetail]
+	opener     ChartWindowOpener
+	watchlist  stockWatchlistAdder
+	groups     func(context.Context) ([]string, error)
+	review     func(string, float64, string) (dailyreview.Stock, error)
 	added      *ui.Signal[string]
 	adding     *ui.Signal[bool]
 	watchOpen  *ui.Signal[bool]
@@ -135,13 +132,6 @@ type stockHeaderActions struct {
 	reviewOpen *ui.Signal[bool]
 	reviewNote *ui.Signal[string]
 	groupList  *ui.Signal[[]string]
-	buyOpen    *ui.Signal[bool]
-	buying     *ui.Signal[bool]
-	buyPrice   *ui.Signal[string]
-	buyQty     *ui.Signal[string]
-	buyReason  *ui.Signal[string]
-	buyMsg     *ui.Signal[string]
-	buyErr     *ui.Signal[string]
 }
 
 func newStockHeaderActions(svc StockDetailService, code string, navigate func(string), detail *ui.Async[StockDetail], openers ...ChartWindowOpener) stockHeaderActions {
@@ -168,21 +158,16 @@ func newStockHeaderActions(svc StockDetailService, code string, navigate func(st
 			return r.AddReviewStock(code, price, note)
 		}
 	}
-	hs, _ := svc.(HoldingsService)
 	return stockHeaderActions{
 		svc: svc, code: code, navigate: navigate, detail: detail,
 		opener: opener, watchlist: adder, groups: groups, review: review,
-		holdings: hs,
-		added:    ui.NewSignal(""), adding: ui.NewSignal(false),
+		added: ui.NewSignal(""), adding: ui.NewSignal(false),
 		watchOpen:  ui.NewSignal(false),
 		group:      ui.NewSignal("default"),
 		note:       ui.NewSignal(""),
 		reviewOpen: ui.NewSignal(false),
 		reviewNote: ui.NewSignal(""),
 		groupList:  ui.NewSignalFunc([]string(nil), slices.Equal),
-		buyOpen:    ui.NewSignal(false), buying: ui.NewSignal(false),
-		buyPrice: ui.NewSignal(""), buyQty: ui.NewSignal(""), buyReason: ui.NewSignal(""),
-		buyMsg: ui.NewSignal(""), buyErr: ui.NewSignal(""),
 	}
 }
 
@@ -195,7 +180,11 @@ func (a stockHeaderActions) render() {
 		if a.navigate != nil {
 			ui.Button("查看 K 线").OnClick(func() { a.navigate(shell.ChartPath(a.code)) })
 			ui.Button("模拟买入").OnClick(func() {
-				setSimPrefill(a.code)
+				setSimPrefill(a.code, string(trading.OrderBuy))
+				a.navigate(shell.RouteSim)
+			})
+			ui.Button("模拟卖出").OnClick(func() {
+				setSimPrefill(a.code, string(trading.OrderSell))
 				a.navigate(shell.RouteSim)
 			})
 		}
@@ -227,20 +216,6 @@ func (a stockHeaderActions) render() {
 				a.added.Set("")
 				a.reviewNote.Set("")
 				a.reviewOpen.Set(true)
-			})
-		}
-		if a.holdings != nil {
-			ui.Button("买入").Disabled(func() bool { return a.buying.Get() }).OnClick(func() {
-				a.buyQty.Set("100")
-				a.buyReason.Set("")
-				a.buyMsg.Set("")
-				a.buyErr.Set("")
-				if price := a.detail.Peek().Price; price > 0 {
-					a.buyPrice.Set(fmt.Sprintf("%.2f", price))
-				} else {
-					a.buyPrice.Set("")
-				}
-				a.buyOpen.Set(true)
 			})
 		}
 		ui.Button("复制代码").OnClick(func() { ui.Current().Clipboard().SetText(a.code) })
@@ -348,49 +323,9 @@ func (a stockHeaderActions) addReview() {
 	}()
 }
 
-// recordBuy writes the buy of the stock in the background: the dialog
-// closes only when the write landed, and an error stays in the dialog.
-func (a stockHeaderActions) recordBuy() {
-	if a.buying.Peek() || a.holdings == nil {
-		return
-	}
-	qty, err := strconv.Atoi(strings.TrimSpace(a.buyQty.Peek()))
-	if err != nil || qty <= 0 {
-		a.buyErr.Set("数量必须是正整数")
-		return
-	}
-	price, err := strconv.ParseFloat(strings.TrimSpace(a.buyPrice.Peek()), 64)
-	if err != nil || price <= 0 {
-		a.buyErr.Set("价格必须是正数")
-		return
-	}
-	in := TradeInput{
-		Code: a.code, Name: strings.TrimSpace(a.detail.Peek().Name), Action: "buy",
-		Price: price, Quantity: qty, Reason: strings.TrimSpace(a.buyReason.Peek()),
-	}
-	holdings := a.holdings
-	a.buying.Set(true)
-	a.buyMsg.Set("正在写入成交…")
-	a.buyErr.Set("")
-	c := ui.Current()
-	go func() {
-		writeErr := holdings.RecordTrade(context.Background(), in)
-		c.Post(func() {
-			a.buying.Set(false)
-			a.buyMsg.Set("")
-			if writeErr != nil {
-				a.buyErr.Set("记录买入成交失败：" + writeErr.Error())
-				return
-			}
-			a.buyErr.Set("")
-			a.buyOpen.Set(false)
-			a.added.Set("已记录买入成交")
-		})
-	}()
-}
-
 // dialogs are the dialogs the header owns: the add of the stock to the
-// watchlist, where its group and note are chosen, and the buy of the stock.
+// watchlist, where its group and note are chosen, and the add to the daily
+// review.
 func (a stockHeaderActions) dialogs() {
 	if a.review != nil {
 		FormDialog(a.reviewOpen, "加入每日复盘", "用当前价格加入今日复盘；来源或备注可空，写下来方便以后回看为什么关注它。", func() {
@@ -418,37 +353,6 @@ func (a stockHeaderActions) dialogs() {
 				ui.PrimaryButton("添加").
 					Disabled(func() bool { return a.adding.Get() }).
 					OnClick(func() { a.addReview() })
-			})
-		})
-	}
-	if a.holdings != nil {
-		FormDialog(a.buyOpen, "记录买入成交", "买入的一笔成交；写入本地交易流水后，持仓随之汇总。", func() {
-			ui.Text(func() string {
-				name := strings.TrimSpace(a.detail.Peek().Name)
-				if name == "" {
-					return a.code
-				}
-				return a.code + " " + name
-			}).Style(style.Of(style.FontWeight(style.Bold), style.TextColor(shell.Text)))
-			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true), style.Align(style.Center))).Children(func() {
-				ui.TextInput(a.buyPrice).Placeholder("价格").Label("价格")
-				ui.TextInput(a.buyQty).Placeholder("数量").Label("数量")
-				ui.TextInput(a.buyReason).Placeholder("原因（可选）").Label("原因")
-			})
-			feedbackLine(a.buyMsg, a.buyErr)
-		}, func() {
-			FormDialogFoot(func() {
-				ui.Button("取消").Disabled(func() bool { return a.buying.Get() }).OnClick(func() {
-					a.buyMsg.Set("")
-					a.buyErr.Set("")
-					a.buyOpen.Set(false)
-				})
-				ui.PrimaryButton(func() string {
-					if a.buying.Get() {
-						return "记录中…"
-					}
-					return "记录"
-				}).Disabled(func() bool { return a.buying.Get() }).OnClick(func() { a.recordBuy() })
 			})
 		})
 	}

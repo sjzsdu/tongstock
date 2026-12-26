@@ -2,6 +2,7 @@ package simtrading
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/trading"
 	"github.com/sjzsdu/tongstock/pkg/stockinfo"
 	"github.com/sjzsdu/tongstock/pkg/storage"
+	pkgtrading "github.com/sjzsdu/tongstock/pkg/trading"
 )
 
 // Service orchestrates simulated trading.
@@ -54,6 +56,119 @@ func (s *Service) ListAccounts() ([]Account, error) {
 	return s.store.ListAccounts()
 }
 
+// DefaultAccount returns the single default simulated account. When no
+// account exists yet, it creates one and imports the legacy trades ledger,
+// so the old simulated trades carry over instead of being lost.
+func (s *Service) DefaultAccount() (*Account, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.defaultAccountLocked()
+}
+
+func (s *Service) defaultAccountLocked() (*Account, error) {
+	accs, err := s.store.ListAccounts()
+	if err != nil {
+		return nil, err
+	}
+	if len(accs) > 0 {
+		// ListAccounts is newest first; the oldest account is the default.
+		a := accs[len(accs)-1]
+		return &a, nil
+	}
+	a := &Account{
+		Name:        "默认账户",
+		InitialCash: 1000000,
+		Cash:        1000000,
+		Status:      "active",
+		Constraints: trading.DefaultTradingConstraints(),
+		CostModel:   trading.DefaultCostModel(),
+	}
+	if err := s.store.CreateAccount(a); err != nil {
+		return nil, err
+	}
+	s.importLegacyTradesLocked(a)
+	return a, nil
+}
+
+// importLegacyTradesLocked replays the rows of the old trades table into the
+// default account, oldest first, as simulated fills.
+func (s *Service) importLegacyTradesLocked(acc *Account) {
+	if s.storage == nil {
+		return
+	}
+	legacy, err := pkgtrading.New(s.storage)
+	if err != nil {
+		return
+	}
+	trades, err := legacy.GetAll()
+	if err != nil || len(trades) == 0 {
+		return
+	}
+	imported := 0
+	for i := len(trades) - 1; i >= 0; i-- {
+		t := trades[i]
+		if t.Quantity <= 0 || t.Price <= 0 {
+			continue
+		}
+		side := trading.OrderBuy
+		switch t.Action {
+		case pkgtrading.TradeBuy:
+			acc.Cash -= t.Price * float64(t.Quantity)
+		case pkgtrading.TradeSell:
+			side = trading.OrderSell
+			pos, _ := s.store.GetPosition(acc.ID, t.Code)
+			if pos == nil || pos.Quantity < t.Quantity {
+				continue
+			}
+			acc.Cash += t.Price * float64(t.Quantity)
+		default:
+			continue
+		}
+		fill := &Fill{AccountID: acc.ID, Code: t.Code, Side: side, Quantity: t.Quantity, Price: t.Price, ExecutedAt: t.CreatedAt}
+		if err := s.store.CreateFill(fill); err != nil {
+			continue
+		}
+		s.applyFillToPositions(acc.ID, t.Code, t.Name, side, fill, trading.MarketSnapshot{Date: t.CreatedAt, Close: t.Price})
+		imported++
+	}
+	if imported == 0 {
+		return
+	}
+	_ = s.store.UpdateAccount(acc)
+}
+
+// GetAllPositions returns the open positions of the default account in the
+// shape the position decision engine and the dashboard read.
+func (s *Service) GetAllPositions() ([]pkgtrading.Trade, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc, err := s.defaultAccountLocked()
+	if err != nil {
+		return nil, err
+	}
+	positions, err := s.store.ListPositions(acc.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]pkgtrading.Trade, 0, len(positions))
+	for _, p := range positions {
+		if p.Quantity <= 0 {
+			continue
+		}
+		id, _ := strconv.ParseInt(p.Code, 10, 64)
+		name := p.Name
+		if name == "" {
+			name = s.nameOf(p.Code)
+		}
+		out = append(out, pkgtrading.Trade{
+			ID: id, Code: p.Code, Name: name, Action: pkgtrading.TradeBuy,
+			Price: p.AverageCost, Quantity: p.Quantity, QuantityKnown: true,
+			AverageCost: p.AverageCost, CreatedAt: p.BuyDate,
+		})
+	}
+	return out, nil
+}
+
 func (s *Service) GetAccount(id string) (*Account, error) {
 	return s.store.GetAccount(id)
 }
@@ -75,15 +190,16 @@ func (s *Service) ResetAccount(id string) error {
 	return s.appendEquityPoint(&pt)
 }
 
-// PlaceOrder places an order (market orders execute immediately).
-func (s *Service) PlaceOrder(accountID, code, name string, side trading.OrderSide, orderType trading.OrderType, qty int, limitPrice float64, reason string) (*Order, *Fill, error) {
+// PlaceOrder places an order at the current market price and executes it
+// immediately. There are no limit orders.
+func (s *Service) PlaceOrder(accountID, code, name string, side trading.OrderSide, qty int, reason string) (*Order, *Fill, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.placeOrder(accountID, code, name, side, orderType, qty, limitPrice, reason)
+	return s.placeOrder(accountID, code, name, side, qty, reason)
 }
 
 // placeOrder is PlaceOrder with the service lock already held.
-func (s *Service) placeOrder(accountID, code, name string, side trading.OrderSide, orderType trading.OrderType, qty int, limitPrice float64, reason string) (*Order, *Fill, error) {
+func (s *Service) placeOrder(accountID, code, name string, side trading.OrderSide, qty int, reason string) (*Order, *Fill, error) {
 	acc, err := s.store.GetAccount(accountID)
 	if err != nil {
 		return nil, nil, err
@@ -102,16 +218,6 @@ func (s *Service) placeOrder(accountID, code, name string, side trading.OrderSid
 		name = s.nameOf(code)
 	}
 
-	// pending limit order
-	if orderType == trading.OrderLimit {
-		o := &Order{AccountID: accountID, Code: code, Side: side, Type: orderType, Quantity: qty, LimitPrice: limitPrice, Status: "pending"}
-		if err := s.store.CreateOrder(o); err != nil {
-			return nil, nil, err
-		}
-		return o, nil, nil
-	}
-
-	// market order
 	snapshot, err := s.loadMarket(code)
 	if err != nil {
 		return nil, nil, err
@@ -277,47 +383,6 @@ func (s *Service) Fills(accountID string) ([]Fill, error) {
 
 func (s *Service) EquityCurve(accountID string) ([]EquityPoint, error) {
 	return s.store.ListEquityCurve(accountID)
-}
-
-func (s *Service) RefreshPending(accountID string) (int, int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	orders, err := s.store.ListOrders(accountID)
-	if err != nil {
-		return 0, 0, err
-	}
-	executed, rejected := 0, 0
-	for _, o := range orders {
-		if o.Status != "pending" || o.Type != trading.OrderLimit {
-			continue
-		}
-		snapshot, err := s.loadMarket(o.Code)
-		if err != nil {
-			continue
-		}
-		// condition
-		ok := false
-		if o.Side == trading.OrderBuy && o.LimitPrice > 0 && snapshot.Close <= o.LimitPrice {
-			ok = true
-		}
-		if o.Side == trading.OrderSell && o.LimitPrice > 0 && snapshot.Close >= o.LimitPrice {
-			ok = true
-		}
-		if !ok {
-			continue
-		}
-		// execute as market at current price
-		_, fill, err := s.placeOrder(o.AccountID, o.Code, "", o.Side, trading.OrderMarket, o.Quantity, 0, "限价触发")
-		// cancel original pending
-		o.Status = "cancelled"
-		_ = s.store.UpdateOrder(&o)
-		if err != nil {
-			rejected++
-		} else if fill != nil {
-			executed++
-		}
-	}
-	return executed, rejected, nil
 }
 
 func (s *Service) Performance(accountID string) (*Performance, error) {

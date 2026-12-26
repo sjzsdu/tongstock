@@ -38,7 +38,6 @@ import (
 	"github.com/sjzsdu/tongstock/pkg/stockpool"
 	"github.com/sjzsdu/tongstock/pkg/storage"
 	"github.com/sjzsdu/tongstock/pkg/tdx"
-	"github.com/sjzsdu/tongstock/pkg/trading"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
@@ -105,7 +104,6 @@ type Facade struct {
 	// 自己的池上回测，选股时也只在那个池里选。
 	universes universe.Resolver
 	snapshots *marketsnapshotrepo.SQLiteRepository
-	holdings  *trading.Store
 	sim       *simtrading.Service
 	stockinfo *stockinfo.Store
 	watchlist *watchlist.Store
@@ -179,11 +177,6 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		_ = engine.Close()
 		return nil, fmt.Errorf("初始化持仓决策读取器失败: %w", err)
 	}
-	holdings, err := trading.New(store)
-	if err != nil {
-		_ = engine.Close()
-		return nil, fmt.Errorf("初始化持仓读取器失败: %w", err)
-	}
 	simStore, err := simtrading.NewStore(store)
 	if err != nil {
 		_ = engine.Close()
@@ -217,7 +210,7 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 	}
 	today, err := dashboard.NewService(dashboard.Deps{
 		Snapshots: snapshots, Methods: methods, Selections: selections,
-		Positions: pos, Holdings: holdings, DataDates: dates,
+		Positions: pos, Holdings: simSvc, DataDates: dates,
 	})
 	if err != nil {
 		_ = engine.Close()
@@ -236,7 +229,7 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		engine: engine, today: today, positions: pos, cfg: cfg,
 		methodRepo: methods, selectionRepo: selections, snapshots: snapshots,
 		universes: universes,
-		holdings:  holdings, stockinfo: infoStore,
+		stockinfo: infoStore,
 		sim:       simSvc,
 		watchlist: wl, pools: poolStore, reviews: reviewStore,
 		f10beauty: beautyStore,

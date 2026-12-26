@@ -9,6 +9,7 @@ import (
 
 	"github.com/sjzsdu/tongstock/internal/trading"
 	"github.com/sjzsdu/tongstock/pkg/storage"
+	pkgtrading "github.com/sjzsdu/tongstock/pkg/trading"
 )
 
 func newTestService(t *testing.T) (*Service, *storage.Storage) {
@@ -38,6 +39,37 @@ func seedSimPrice(t *testing.T, s *storage.Storage, code string, price, lastClos
 
 func approx(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
 
+func TestDefaultAccountImportsLegacyTrades(t *testing.T) {
+	svc, store := newTestService(t)
+	legacy, err := pkgtrading.New(store)
+	if err != nil {
+		t.Fatalf("trading.New: %v", err)
+	}
+	if _, err := legacy.Create(pkgtrading.Trade{Code: "600519", Name: "贵州茅台", Action: pkgtrading.TradeBuy, Price: 1500, Quantity: 100}); err != nil {
+		t.Fatalf("create legacy trade: %v", err)
+	}
+
+	acc, err := svc.DefaultAccount()
+	if err != nil {
+		t.Fatalf("DefaultAccount: %v", err)
+	}
+	again, err := svc.DefaultAccount()
+	if err != nil || again.ID != acc.ID {
+		t.Fatalf("second DefaultAccount = %+v / %v, want %s", again, err, acc.ID)
+	}
+	positions, err := svc.GetAllPositions()
+	if err != nil {
+		t.Fatalf("GetAllPositions: %v", err)
+	}
+	if len(positions) != 1 || positions[0].Code != "600519" || positions[0].Quantity != 100 || !approx(positions[0].Price, 1500) {
+		t.Fatalf("positions = %+v", positions)
+	}
+	fills, _ := svc.Fills(acc.ID)
+	if len(fills) != 1 || fills[0].Quantity != 100 {
+		t.Fatalf("fills = %+v", fills)
+	}
+}
+
 func TestAccountAndMarketBuy(t *testing.T) {
 	svc, store := newTestService(t)
 	base := time.Date(2026, 3, 2, 10, 0, 0, 0, time.Local)
@@ -55,7 +87,7 @@ func TestAccountAndMarketBuy(t *testing.T) {
 		t.Fatal("default name is empty")
 	}
 
-	o, fill, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderBuy, trading.OrderMarket, 100, 0, "test")
+	o, fill, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderBuy, 100, "test")
 	if err != nil {
 		t.Fatalf("PlaceOrder: %v", err)
 	}
@@ -110,16 +142,16 @@ func TestT1RejectsSameDayAndAllowsNextDay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
-	if _, _, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderBuy, trading.OrderMarket, 100, 0, ""); err != nil {
+	if _, _, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderBuy, 100, ""); err != nil {
 		t.Fatalf("buy: %v", err)
 	}
-	if _, _, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderSell, trading.OrderMarket, 100, 0, ""); err == nil || !strings.Contains(err.Error(), "T+1") {
+	if _, _, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderSell, 100, ""); err == nil || !strings.Contains(err.Error(), "T+1") {
 		t.Fatalf("same-day sell error = %v, want T+1", err)
 	}
 
 	seedSimPrice(t, store, "600519", 11, 11)
 	svc.now = func() time.Time { return base.Add(24 * time.Hour) }
-	_, fill, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderSell, trading.OrderMarket, 100, 0, "")
+	_, fill, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderSell, 100, "")
 	if err != nil || fill == nil {
 		t.Fatalf("next-day sell = %v / %v", fill, err)
 	}
@@ -141,7 +173,7 @@ func TestRejectsInsufficientFundsAndMissingMarket(t *testing.T) {
 	seedSimPrice(t, store, "600519", 10, 10)
 	acc, _ := svc.CreateAccount("r", 10000)
 
-	o, fill, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderBuy, trading.OrderMarket, 10000, 0, "")
+	o, fill, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderBuy, 10000, "")
 	if err == nil || fill != nil {
 		t.Fatalf("oversized buy = %v / %v, want error", fill, err)
 	}
@@ -149,43 +181,8 @@ func TestRejectsInsufficientFundsAndMissingMarket(t *testing.T) {
 		t.Fatalf("rejected order = %+v", o)
 	}
 
-	if _, _, err := svc.PlaceOrder(acc.ID, "000001", "", trading.OrderBuy, trading.OrderMarket, 100, 0, ""); err == nil || !strings.Contains(err.Error(), "缺少行情") {
+	if _, _, err := svc.PlaceOrder(acc.ID, "000001", "", trading.OrderBuy, 100, ""); err == nil || !strings.Contains(err.Error(), "缺少行情") {
 		t.Fatalf("missing price error = %v", err)
-	}
-}
-
-func TestLimitOrderTriggersOnRefresh(t *testing.T) {
-	svc, store := newTestService(t)
-	seedSimPrice(t, store, "600519", 10.5, 10.5)
-	acc, _ := svc.CreateAccount("limit", 100000)
-
-	o, fill, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderBuy, trading.OrderLimit, 100, 10.0, "wait")
-	if err != nil || fill != nil || o == nil || o.Status != "pending" {
-		t.Fatalf("limit order = %+v / %v / %v, want pending", o, fill, err)
-	}
-	executed, _, err := svc.RefreshPending(acc.ID)
-	if err != nil || executed != 0 {
-		t.Fatalf("refresh at 10.5 = %d / %v, want 0", executed, err)
-	}
-
-	seedSimPrice(t, store, "600519", 9.9, 9.9)
-	executed, rejected, err := svc.RefreshPending(acc.ID)
-	if err != nil || executed != 1 || rejected != 0 {
-		t.Fatalf("refresh at 9.9 = %d/%d/%v, want 1/0", executed, rejected, err)
-	}
-	positions, _ := svc.Positions(acc.ID)
-	if len(positions) != 1 || positions[0].Quantity != 100 {
-		t.Fatalf("positions after limit trigger = %+v", positions)
-	}
-	saved, _ := svc.Orders(acc.ID)
-	cancelled := false
-	for _, ord := range saved {
-		if ord.ID == o.ID && ord.Status == "cancelled" {
-			cancelled = true
-		}
-	}
-	if !cancelled {
-		t.Fatalf("original limit order not cancelled: %+v", saved)
 	}
 }
 
@@ -193,7 +190,7 @@ func TestResetAccountClearsEverything(t *testing.T) {
 	svc, store := newTestService(t)
 	seedSimPrice(t, store, "600519", 10, 10)
 	acc, _ := svc.CreateAccount("reset", 50000)
-	if _, _, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderBuy, trading.OrderMarket, 100, 0, ""); err != nil {
+	if _, _, err := svc.PlaceOrder(acc.ID, "600519", "", trading.OrderBuy, 100, ""); err != nil {
 		t.Fatalf("buy: %v", err)
 	}
 

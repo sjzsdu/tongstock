@@ -401,7 +401,6 @@ func commonRoutes(navs []shell.NavItem) []shell.NavItem {
 		shell.RouteHome:      true,
 		shell.RouteToday:     true,
 		shell.RoutePositions: true,
-		shell.RouteHoldings:  true,
 		shell.RouteSim:       true,
 		shell.RouteWatchlist: true,
 		shell.RouteChart:     true,

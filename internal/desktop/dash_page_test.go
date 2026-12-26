@@ -16,7 +16,6 @@ import (
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/internal/selection"
 	"github.com/sjzsdu/tongstock/pkg/stockpool"
-	"github.com/sjzsdu/tongstock/pkg/trading"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
@@ -67,8 +66,8 @@ func fullyMountedShell(t *testing.T) (*shell.Shell, *ui.Tester) {
 	MountHomePages(sh, svc)
 	MountDashboardPages(sh, svc, &fakeSync{})
 	MountResearchPages(sh, svc)
-	MountHoldingsPages(sh, svc)
 	MountReviewPages(sh, svc)
+	MountSimPages(sh, svc)
 	// The configuration page is editable, as cmd/tongstock-desktop
 	// registers it after the dashboard pages.
 	sh.Register(shell.RouteSettings, SettingsPage(&fakeSettings{view: sampleSettingsView()}))
@@ -678,10 +677,6 @@ func (f *fakeSellWrite) SellQueue(context.Context) (SellQueue, error) {
 	return f.queue, nil
 }
 
-func (f *fakeSellWrite) Holdings(context.Context) ([]Holding, error) { return nil, nil }
-
-func (f *fakeSellWrite) Trades(context.Context) ([]trading.Trade, error) { return nil, nil }
-
 func (f *fakeSellWrite) RecordTrade(_ context.Context, in TradeInput) error {
 	f.mu.Lock()
 	f.recorded = append(f.recorded, in)
@@ -694,8 +689,6 @@ func (f *fakeSellWrite) RecordTrade(_ context.Context, in TradeInput) error {
 	}
 	return f.recordErr
 }
-
-func (f *fakeSellWrite) DeleteTrade(context.Context, int64) error { return nil }
 
 func (f *fakeSellWrite) trades() []TradeInput {
 	f.mu.Lock()
@@ -736,8 +729,8 @@ func TestTheSellQueuePageRecordsTheTradeAndCloses(t *testing.T) {
 		t.Fatalf("the page wrote %+v, want one trade", trades)
 	}
 	got := trades[0]
-	if got.Code != "600519" || got.Action != "sell" || got.Quantity != 100 || got.Price != 1500 {
-		t.Fatalf("the page wrote %+v, want the decision's code, quantity and price", got)
+	if got.Code != "600519" || got.Action != "sell" || got.Quantity != 100 {
+		t.Fatalf("the page wrote %+v, want the decision's code and quantity", got)
 	}
 	if tt.HasText("确认") {
 		t.Fatalf("the dialog stays after a written trade; texts %q", tt.Texts())
@@ -795,14 +788,14 @@ func TestTheSellQueuePageSnapshotsTheConfirmationAndDisablesIt(t *testing.T) {
 	}
 	select {
 	case in := <-svc.started:
-		if in.Quantity != 100 || in.Price != 1500 {
-			t.Fatalf("the write got %+v, want the decision's quantity and price", in)
+		if in.Quantity != 100 {
+			t.Fatalf("the write got %+v, want the decision's quantity", in)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("the write never reached the service")
 	}
 
-	if err := tt.Focus("价格"); err != nil {
+	if err := tt.Focus("数量"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("9")
@@ -816,8 +809,8 @@ func TestTheSellQueuePageSnapshotsTheConfirmationAndDisablesIt(t *testing.T) {
 	settle(tt)
 
 	got := svc.trades()
-	if len(got) != 1 || got[0].Price != 1500 {
-		t.Fatalf("the write got %+v, want the price the confirmation held", got)
+	if len(got) != 1 || got[0].Quantity != 100 {
+		t.Fatalf("the write got %+v, want the quantity the confirmation held", got)
 	}
 	if tt.HasText("确认") {
 		t.Fatalf("the dialog stays after the write; texts %q", tt.Texts())

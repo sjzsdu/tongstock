@@ -133,7 +133,7 @@ func selectionRunDetail(run *selection.Run) string {
 // preparing that day's data first, which is what `tongstock position decide`
 // produces.
 func (f *Facade) RunPositionDecision(ctx context.Context) (ActionResult, error) {
-	engine, err := positiondecision.NewEngine(f.snapshots, f.holdings, f.methodRepo, f.positions)
+	engine, err := positiondecision.NewEngine(f.snapshots, f.sim, f.methodRepo, f.positions)
 	if err != nil {
 		return ActionResult{}, fmt.Errorf("初始化持仓判断引擎失败: %w", err)
 	}

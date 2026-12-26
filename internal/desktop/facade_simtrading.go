@@ -14,14 +14,13 @@ type SimTradingService interface {
 	SimListAccounts(ctx context.Context) ([]simtrading.Account, error)
 	SimGetAccount(ctx context.Context, id string) (*simtrading.Account, error)
 	SimResetAccount(ctx context.Context, id string) error
-	SimPlaceOrder(ctx context.Context, accountID, code, name string, side trading.OrderSide, orderType trading.OrderType, qty int, limitPrice float64, reason string) (*simtrading.Order, *simtrading.Fill, error)
+	SimPlaceOrder(ctx context.Context, accountID, code, name string, side trading.OrderSide, qty int, reason string) (*simtrading.Order, *simtrading.Fill, error)
 	SimCancelOrder(ctx context.Context, id string) error
 	SimPositions(ctx context.Context, accountID string) ([]simtrading.Position, error)
 	SimOrders(ctx context.Context, accountID string) ([]simtrading.Order, error)
 	SimFills(ctx context.Context, accountID string) ([]simtrading.Fill, error)
 	SimEquityCurve(ctx context.Context, accountID string) ([]simtrading.EquityPoint, error)
 	SimPerformance(ctx context.Context, accountID string) (*simtrading.Performance, error)
-	SimRefreshPending(ctx context.Context, accountID string) (int, int, error)
 }
 
 func (f *Facade) SimCreateAccount(ctx context.Context, name string, initialCash float64) (*simtrading.Account, error) {
@@ -58,7 +57,7 @@ func (f *Facade) SimResetAccount(ctx context.Context, id string) error {
 	return f.withWriteLock(ctx, func() error { return f.sim.ResetAccount(id) })
 }
 
-func (f *Facade) SimPlaceOrder(ctx context.Context, accountID, code, name string, side trading.OrderSide, orderType trading.OrderType, qty int, limitPrice float64, reason string) (*simtrading.Order, *simtrading.Fill, error) {
+func (f *Facade) SimPlaceOrder(ctx context.Context, accountID, code, name string, side trading.OrderSide, qty int, reason string) (*simtrading.Order, *simtrading.Fill, error) {
 	if f.sim == nil {
 		return nil, nil, fmt.Errorf("模拟交易不可用")
 	}
@@ -66,7 +65,7 @@ func (f *Facade) SimPlaceOrder(ctx context.Context, accountID, code, name string
 	var fill *simtrading.Fill
 	var err error
 	err = f.withWriteLock(ctx, func() error {
-		o, fill, err = f.sim.PlaceOrder(accountID, code, name, side, orderType, qty, limitPrice, reason)
+		o, fill, err = f.sim.PlaceOrder(accountID, code, name, side, qty, reason)
 		return err
 	})
 	return o, fill, err
@@ -112,17 +111,4 @@ func (f *Facade) SimPerformance(ctx context.Context, accountID string) (*simtrad
 		return nil, fmt.Errorf("模拟交易不可用")
 	}
 	return f.sim.Performance(accountID)
-}
-
-func (f *Facade) SimRefreshPending(ctx context.Context, accountID string) (int, int, error) {
-	if f.sim == nil {
-		return 0, 0, fmt.Errorf("模拟交易不可用")
-	}
-	var a, b int
-	var err error
-	err = f.withWriteLock(ctx, func() error {
-		a, b, err = f.sim.RefreshPending(accountID)
-		return err
-	})
-	return a, b, err
 }

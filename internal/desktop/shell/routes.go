@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The routes of the shell (desktop-shell flow.md). The sixteen navigation
+// The routes of the shell (desktop-shell flow.md). The eighteen navigation
 // entries are the sidebar's; /stock/{code} is a route page reached from the
 // search box or from a list row, not an entry of its own.
 const (
@@ -15,7 +15,6 @@ const (
 	RouteHome      = "/home"
 	RouteToday     = "/today"
 	RoutePositions = "/positions"
-	RouteHoldings  = "/holdings"
 	RouteSim       = "/sim"
 	RouteMethods   = "/methods"
 	// RouteMethodDetail is the route of one method's detail page. It is a
@@ -53,37 +52,41 @@ type NavItem struct {
 	Icon *ui.SVG
 }
 
-// NavGroup is one group of the sidebar: 决策 / 研究 / 行情 / 系统.
+// NavGroup is one group of the sidebar: 今日 / 行情 / 选股 / 交易 / 系统.
 type NavGroup struct {
 	Title string
 	Items []NavItem
 }
 
 // navGroups is the sidebar's information architecture (desktop-shell
-// flow.md): the ten functions of the old windows, with 个股详情 left out as
-// it is a route page, reach sixteen navigation entries.
+// flow.md), grouped by the order of the daily workflow: 今日 (看盘、决策、
+// 复盘), 行情 (看市场与跟踪标的), 选股 (方法与研究), 交易 (真实持仓与
+// 模拟交易) and 系统 (数据、快照、校验与配置), reach eighteen entries.
 var navGroups = []NavGroup{
-	{Title: "决策", Items: []NavItem{
+	{Title: "今日", Items: []NavItem{
 		{Path: RouteHome, Title: "首页", Icon: iconHome},
 		{Path: RouteToday, Title: "今日决策", Icon: iconToday},
-		{Path: RoutePositions, Title: "持仓卖出", Icon: iconPositions},
-		{Path: RouteHoldings, Title: "持仓与交易", Icon: iconHoldings},
-	}},
-	{Title: "研究", Items: []NavItem{
-		{Path: RouteMethods, Title: "我的选股方法", Icon: iconMethods},
-		{Path: RouteSelection, Title: "信号筛选", Icon: iconSelection},
 		{Path: RouteReview, Title: "每日复盘", Icon: iconReview},
-		{Path: RouteTopics, Title: "新闻热点", Icon: iconTopics},
-		{Path: RouteResearch, Title: "AI 研究工作台", Icon: iconResearch},
 	}},
 	{Title: "行情", Items: []NavItem{
 		{Path: RouteWatchlist, Title: "自选股", Icon: iconWatchlist},
 		{Path: RoutePools, Title: "股票池", Icon: iconPools},
 		{Path: RouteChart, Title: "K 线与指标", Icon: iconChart},
 		{Path: RouteBlocks, Title: "板块", Icon: iconBlocks},
-		{Path: RouteUniverse, Title: "证券主数据", Icon: iconUniverse},
+		{Path: RouteTopics, Title: "新闻热点", Icon: iconTopics},
+	}},
+	{Title: "选股", Items: []NavItem{
+		{Path: RouteMethods, Title: "我的选股方法", Icon: iconMethods},
+		{Path: RouteSelection, Title: "信号筛选", Icon: iconSelection},
+		{Path: RouteResearch, Title: "AI 研究工作台", Icon: iconResearch},
+	}},
+	{Title: "交易", Items: []NavItem{
+		{Path: RoutePositions, Title: "持仓卖出", Icon: iconPositions},
+		{Path: RouteSim, Title: "模拟炒股", Icon: iconSim},
 	}},
 	{Title: "系统", Items: []NavItem{
+		{Path: RouteMarket, Title: "市场快照", Icon: iconMarket},
+		{Path: RouteUniverse, Title: "证券主数据", Icon: iconUniverse},
 		{Path: RouteOps, Title: "质量与验收", Icon: iconOps},
 		{Path: RouteSettings, Title: "配置", Icon: iconSettings},
 	}},
@@ -125,7 +128,6 @@ var routeTitles = map[string]string{
 	RouteUniverse:     "证券主数据",
 	RouteTopics:       "新闻热点",
 	RouteResearch:     "AI 研究工作台",
-	RouteHoldings:     "持仓与交易",
 	RouteSim:          "模拟炒股",
 	RouteOps:          "质量与验收",
 	RouteSettings:     "配置",

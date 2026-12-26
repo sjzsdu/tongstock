@@ -974,7 +974,7 @@ func (a *candidateAdder) addChosenToWatchlist(t *dashboard.Today) {
 type candidateBuyer struct {
 	svc            HoldingsService
 	code, name     *ui.Signal[string]
-	price, qty     *ui.Signal[string]
+	qty            *ui.Signal[string]
 	reason         *ui.Signal[string]
 	open, busy     *ui.Signal[bool]
 	message, error *ui.Signal[string]
@@ -988,30 +988,19 @@ func newCandidateBuyer(svc any) *candidateBuyer {
 	return &candidateBuyer{
 		svc:  hs,
 		code: ui.NewSignal(""), name: ui.NewSignal(""),
-		price: ui.NewSignal(""), qty: ui.NewSignal(""), reason: ui.NewSignal(""),
+		qty: ui.NewSignal(""), reason: ui.NewSignal(""),
 		open: ui.NewSignal(false), busy: ui.NewSignal(false),
 		message: ui.NewSignal(""), error: ui.NewSignal(""),
 	}
 }
 
-// start opens the dialog for one candidate, with its last close as the price.
+// start opens the dialog for one candidate; the trade uses the current price.
 func (b *candidateBuyer) start(t *dashboard.Today, code string) {
 	if b == nil || t == nil || t.Selection == nil {
 		return
 	}
-	price := ""
-	for _, c := range t.Selection.Candidates {
-		if c.Code != code {
-			continue
-		}
-		if c.ReferencePrice != nil && c.ReferencePrice.Close > 0 {
-			price = fmt.Sprintf("%.2f", c.ReferencePrice.Close)
-		}
-		break
-	}
 	b.code.Set(code)
 	b.name.Set("")
-	b.price.Set(price)
 	b.qty.Set("100")
 	b.reason.Set("")
 	b.message.Set("")
@@ -1030,14 +1019,9 @@ func (b *candidateBuyer) submit() {
 		b.error.Set("数量必须是正整数")
 		return
 	}
-	price, err := strconv.ParseFloat(strings.TrimSpace(b.price.Peek()), 64)
-	if err != nil || price <= 0 {
-		b.error.Set("价格必须是正数")
-		return
-	}
 	in := TradeInput{
 		Code: strings.TrimSpace(b.code.Peek()), Name: strings.TrimSpace(b.name.Peek()),
-		Action: "buy", Price: price, Quantity: qty,
+		Action: "buy", Quantity: qty,
 		Reason: strings.TrimSpace(b.reason.Peek()),
 	}
 	b.busy.Set(true)
@@ -1063,7 +1047,7 @@ func (b *candidateBuyer) submit() {
 // dialog is the form of one buy: the code of the candidate, the price, the
 // quantity and an optional reason.
 func (b *candidateBuyer) dialog() {
-	FormDialog(b.open, "记录买入成交", "买入的一笔成交；写入本地交易流水后，持仓随之汇总。", func() {
+	FormDialog(b.open, "记录买入成交", "按当前价成交；写入模拟账户后，持仓随之汇总。", func() {
 		ui.Text(func() string {
 			name := strings.TrimSpace(b.name.Peek())
 			if name == "" {
@@ -1072,7 +1056,6 @@ func (b *candidateBuyer) dialog() {
 			return b.code.Peek() + " " + name
 		}).Style(style.Of(style.FontWeight(style.Bold), style.TextColor(shell.Text)))
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true), style.Align(style.Center))).Children(func() {
-			ui.TextInput(b.price).Placeholder("价格").Label("价格")
 			ui.TextInput(b.qty).Placeholder("数量").Label("数量")
 			ui.TextInput(b.reason).Placeholder("原因（可选）").Label("原因")
 		})
@@ -1423,7 +1406,6 @@ func sellTradeAction(d SellDecision, refresh func(), svc any) {
 	}
 	open := ui.NewSignal(false)
 	qtySig := ui.NewSignal(strconv.Itoa(d.Quantity))
-	priceSig := ui.NewSignal(fmt.Sprintf("%.2f", d.CurrentPrice))
 	message := ui.NewSignal("")
 	failure := ui.NewSignal("")
 	recording := ui.NewSignal(false)
@@ -1440,11 +1422,6 @@ func sellTradeAction(d SellDecision, refresh func(), svc any) {
 			failure.Set("数量必须是正整数")
 			return
 		}
-		price, err := strconv.ParseFloat(strings.TrimSpace(priceSig.Peek()), 64)
-		if err != nil || price <= 0 {
-			failure.Set("价格必须是正数")
-			return
-		}
 		hs, ok := svc.(HoldingsService)
 		if !ok {
 			failure.Set("内核不可用，无法记录成交")
@@ -1452,7 +1429,7 @@ func sellTradeAction(d SellDecision, refresh func(), svc any) {
 		}
 		in := TradeInput{
 			Code: d.Code, Name: d.Name, Action: "sell",
-			Price: price, Quantity: qty, Reason: "持仓卖出决策",
+			Quantity: qty, Reason: "持仓卖出决策",
 		}
 		recording.Set(true)
 		message.Set("正在写入成交…")
@@ -1481,8 +1458,8 @@ func sellTradeAction(d SellDecision, refresh func(), svc any) {
 	ui.Button("记录卖出成交").OnClick(func() { open.Set(true) })
 	ui.Dialog(open, func(panel ui.Element) {
 		ui.Text("记录卖出成交").Style(shellSectionTitle)
+		ui.Text(func() string { return fmt.Sprintf("按当前价 %.2f 成交", d.CurrentPrice) }).Style(shellMutedText)
 		ui.TextInput(qtySig).Label("数量")
-		ui.TextInput(priceSig).Label("价格")
 		ui.Show(func() bool { return message.Get() != "" }, func() {
 			ui.Text(func() string { return message.Get() }).Style(shellMutedText)
 		})

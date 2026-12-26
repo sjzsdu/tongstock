@@ -26,10 +26,10 @@ import (
 	"github.com/sjzsdu/tongstock/internal/paradigms"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/internal/selection"
+	"github.com/sjzsdu/tongstock/internal/simtrading"
 	"github.com/sjzsdu/tongstock/pkg/newsfeed"
 	"github.com/sjzsdu/tongstock/pkg/newsfeed/sources"
 	"github.com/sjzsdu/tongstock/pkg/storage"
-	"github.com/sjzsdu/tongstock/pkg/trading"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
@@ -67,10 +67,11 @@ func Start(engine *core.Engine) (*Services, error) {
 	if err != nil {
 		return nil, fmt.Errorf("初始化持仓仓库失败: %w", err)
 	}
-	holdings, err := trading.New(store)
+	simStore, err := simtrading.NewStore(store)
 	if err != nil {
-		return nil, fmt.Errorf("初始化交易记录失败: %w", err)
+		return nil, fmt.Errorf("初始化模拟交易存储失败: %w", err)
 	}
+	holdings := simtrading.NewService(simStore, store)
 	automationRuns, err := automationrepo.New(store)
 	if err != nil {
 		return nil, fmt.Errorf("初始化自动任务仓库失败: %w", err)

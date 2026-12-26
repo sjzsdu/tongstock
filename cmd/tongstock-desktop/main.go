@@ -106,12 +106,9 @@ func main() {
 	// list the dashboard pages mounted.
 	desktopShell.Register(shell.RouteSettings, desktop.SettingsPage(facade))
 
-	// The AI research workbench and the holdings and trading pages: the
-	// research page runs the method research, the holdings page records
-	// the trades.
+	// The AI research workbench: the research page runs the method research.
 	desktop.MountResearchPages(desktopShell, facade)
-	desktop.MountHoldingsPages(desktopShell, facade)
-	// 模拟炒股：虚拟账户按真实 A 股规则买卖。
+	// 模拟炒股：唯一的交易页，虚拟账户按真实 A 股规则买卖。
 	desktop.MountSimPages(desktopShell, facade)
 	// 每日复盘：每个交易日一条记录，可加股票、导入当天选股候选。
 	desktop.MountReviewPages(desktopShell, facade)

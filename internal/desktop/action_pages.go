@@ -1086,6 +1086,9 @@ func MethodsPageWithNavigate(svc ActionService, navigate func(string)) shell.Pag
 							// 时这里重做一次，页面才从「还没有方法」变成
 							// 真的有卡片。
 							methodLibrarySummaryCard(func() MethodLibraryView { return data.Get() }, statusFilter)
+							ui.Show(func() bool { return result.Get() != "" }, func() {
+								ui.Text(func() string { return result.Get() }).Style(shellMutedText)
+							})
 							ui.Dynamic(func() {
 								view := data.Get()
 								methodActiveSection(view, navigate, statusFilter.Get(), actions)
