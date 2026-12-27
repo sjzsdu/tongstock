@@ -4,7 +4,7 @@
     "klineTypes": 10,
     "indicatorFamilies": 6,
     "newsSources": 9,
-    "cliTopLevel": 28
+    "cliTopLevel": 29
   },
   "statRules": {
     "klineTypes": "pkg/tdx/service.go 的 ParseKlineType 分支数（每行首个字符串视为规范名）",

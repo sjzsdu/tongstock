@@ -6,7 +6,7 @@ description: 由 tongstock --help 实跑输出生成的命令与参数表，请�
 本页由 `site/scripts/gen-cli-docs.mjs` 调用二进制自身的 `--help` 生成，**不要手工编辑**。
 参数的事实源永远是二进制：任何一处不一致，都以 `tongstock <cmd> --help` 的输出为准。
 
-- 顶层命令：**28** 个（已省略 cobra 自动生成的 `completion` 与 `help`）
+- 顶层命令：**29** 个（已省略 cobra 自动生成的 `completion` 与 `help`）
 - 每个命令都有的 `-h, --help` 已省略，不重复列出
 - 想给 AI 助手用，见 [AI 助手集成](/docs/usage/skills/)；想看决策流水线怎么串，见 [决策流水线](/docs/usage/decision-pipeline/)。
 
@@ -45,6 +45,7 @@ description: 由 tongstock --help 实跑输出生成的命令与参数表，请�
 | [`tongstock reconcile`](#tongstock-reconcile) | 对账诊断命令（旁路，不写入正式结果） |
 | [`tongstock screen`](#tongstock-screen) | 批量筛选股票信号 |
 | [`tongstock select`](#tongstock-select) | 在冻结真实数据上生成可审计的每日买入候选 |
+| [`tongstock sim`](#tongstock-sim) | 管理模拟账户并按 A 股规则买卖股票，与真实交易流水完全分离。 |
 | [`tongstock stockinfo`](#tongstock-stockinfo) | 获取指定股票的基础信息，包括价格、市值、财务指标等。 |
 | [`tongstock sync`](#tongstock-sync) | 同步本地行情数据 |
 | [`tongstock topic`](#tongstock-topic) | 从各大新闻站点抓取指定日期的全局资讯，聚合出当日被新闻提及最多的热门股票。 |
@@ -379,6 +380,7 @@ tongstock discover run [flags]
 
 | Flag | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
+| `--candidate` | string | — | AI 生成的候选方法 JSON 文件（methods.Candidate 或数组） |
 | `--code` | strings | — | 股票代码，可重复或逗号分隔 |
 | `--hold-days` | int | — | 候选持有交易日 (0=自动 5) |
 | `--pool` | string | — | 股票池 ID：解析其过滤条件得到股票代码 |
@@ -674,6 +676,7 @@ tongstock method library seed [flags]
 | --- | --- | --- | --- |
 | `--candidate` | string | — | 自定义候选方法 JSON 文件（与内置种子同管线验证并注册） |
 | `--end` | string | — | 新建快照的截止日 YYYY-MM-DD |
+| `--force` | bool | — | 忽略「同内容方法已登记且证据仍可用」的幂等跳过，强制用当前数据重跑验证 |
 | `--keys` | strings | — | 只载入指定 key 的种子方法（可重复）；空=全部 |
 | `--max-codes` | int | — | 从快照解析股票池时的上限（<=0 表示不设上限） |
 | `--snapshot` | string | — | 已冻结的真实数据快照 ID（空=用 --universe/--start/--end 新建） |
@@ -722,7 +725,7 @@ tongstock method research [flags]
 | --- | --- | --- | --- |
 | `--code` | string | — | 可选真实股票代码；存在时自动创建验证交接 |
 | `--model` | string | — | 可选 AI 模型覆盖 |
-| `--name` | string | — | 方法名称，例如：杨永兴隔夜套利法 |
+| `--name` | string | — | 方法名称，例如：隔夜套利法 |
 | `--text` | string | — | 方法自然语言描述（AI 会查找来源） |
 | `--url` | string | — | 方法资料 URL（AI 会交叉核验） |
 
@@ -1063,6 +1066,169 @@ tongstock select show <run_id> [flags]
 **Flags**
 
 该命令没有自己的 flag。
+
+## `tongstock sim`
+
+管理模拟账户并按 A 股规则买卖股票，与真实交易流水完全分离。
+示例: tongstock sim account create --name 默认账户 --cash 1000000 tongstock sim account list tongstock sim buy 600519 --qty 100 --price 10.00 tongstock sim sell 600519 --qty 100 tongstock sim positions tongstock sim orders tongstock sim perf
+
+```bash
+tongstock sim [command]
+```
+
+**Flags**
+
+该命令没有自己的 flag。
+
+**子命令**
+
+| 子命令 | 作用 |
+| --- | --- |
+| [`tongstock sim account`](#tongstock-sim-account) | 管理模拟账户 |
+| [`tongstock sim buy`](#tongstock-sim-buy) | 模拟买入 |
+| [`tongstock sim orders`](#tongstock-sim-orders) | 查看模拟订单 |
+| [`tongstock sim perf`](#tongstock-sim-perf) | 查看模拟账户绩效 |
+| [`tongstock sim positions`](#tongstock-sim-positions) | 查看模拟持仓 |
+| [`tongstock sim sell`](#tongstock-sim-sell) | 模拟卖出 |
+
+## `tongstock sim account`
+
+管理模拟账户
+
+```bash
+tongstock sim account [flags]
+tongstock sim account [command]
+```
+
+**Flags**
+
+该命令没有自己的 flag。
+
+**子命令**
+
+| 子命令 | 作用 |
+| --- | --- |
+| [`tongstock sim account create`](#tongstock-sim-account-create) | 创建模拟账户 |
+| [`tongstock sim account list`](#tongstock-sim-account-list) | 列出模拟账户 |
+| [`tongstock sim account reset`](#tongstock-sim-account-reset) | 重置模拟账户（清空持仓、订单、成交与权益曲线） |
+
+## `tongstock sim account create`
+
+创建模拟账户
+
+```bash
+tongstock sim account create [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--cash` | float | 1e+06 | 初始资金 |
+| `--name` | string | "模拟账户" | 账户名称 |
+
+## `tongstock sim account list`
+
+列出模拟账户
+
+```bash
+tongstock sim account list [flags]
+```
+
+**Flags**
+
+该命令没有自己的 flag。
+
+## `tongstock sim account reset`
+
+重置模拟账户（清空持仓、订单、成交与权益曲线）
+
+```bash
+tongstock sim account reset <account-id> [flags]
+```
+
+**Flags**
+
+该命令没有自己的 flag。
+
+## `tongstock sim buy`
+
+模拟买入
+
+```bash
+tongstock sim buy <code> [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--account` | string | — | 账户 ID（默认取最新账户） |
+| `--price` | float | — | 限价（不填按市价成交） |
+| `--qty` | int | 100 | 数量 |
+| `--reason` | string | — | 下单原因 |
+
+## `tongstock sim orders`
+
+查看模拟订单
+
+```bash
+tongstock sim orders [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--account` | string | — | 账户 ID（默认取最新账户） |
+| `--json` | bool | — | 以 JSON 输出 |
+
+## `tongstock sim perf`
+
+查看模拟账户绩效
+
+```bash
+tongstock sim perf [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--account` | string | — | 账户 ID（默认取最新账户） |
+| `--json` | bool | — | 以 JSON 输出 |
+
+## `tongstock sim positions`
+
+查看模拟持仓
+
+```bash
+tongstock sim positions [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--account` | string | — | 账户 ID（默认取最新账户） |
+| `--json` | bool | — | 以 JSON 输出 |
+
+## `tongstock sim sell`
+
+模拟卖出
+
+```bash
+tongstock sim sell <code> [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--account` | string | — | 账户 ID（默认取最新账户） |
+| `--price` | float | — | 限价（不填按市价成交） |
+| `--qty` | int | 100 | 数量 |
+| `--reason` | string | — | 下单原因 |
 
 ## `tongstock stockinfo`
 
