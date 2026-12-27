@@ -60,9 +60,10 @@ const (
 	tabIndicators
 	tabAuction
 	tabBlocks
+	tabProjection
 )
 
-var stockTabLabels = []string{"概览", "财务", "除权除息", "F10 公司", "资讯", "技术指标", "集合竞价", "板块归属"}
+var stockTabLabels = []string{"概览", "财务", "除权除息", "F10 公司", "资讯", "技术指标", "集合竞价", "板块归属", "趋势外推"}
 
 // stockTabSources are the reactive keys of the page-scoped Asyncs. A gate is
 // empty until its tab is opened the first time, so a hidden tab never asks
@@ -80,6 +81,10 @@ type stockTabSources struct {
 	// whether the tab shows the chart or the table.
 	indicatorSub  *ui.Signal[int]
 	indicatorView *ui.Signal[int]
+	// projectionWindow is the window of bars the trend line of the
+	// projection is fitted over, projectionHorizon how far it reaches.
+	projectionWindow  *ui.Signal[int]
+	projectionHorizon *ui.Signal[int]
 	// companyScroll keeps where every F10 column was left: each column
 	// scrolls on its own, so one column does not move the other.
 	companyScroll companyScrollStates
@@ -91,8 +96,6 @@ type stockTabSources struct {
 	companyView companyViewModes
 	// companyFullscreen shows the F10 column alone, filling the page.
 	companyFullscreen *ui.Signal[bool]
-	// tabsOpen is whether the content under the tab strip shows.
-	tabsOpen *ui.Signal[bool]
 }
 
 func newStockTabSources(code string) *stockTabSources {
@@ -106,7 +109,8 @@ func newStockTabSources(code string) *stockTabSources {
 		block: ui.NewSignal(""), newsFilter: ui.NewSignal(0),
 		selectedNews: ui.NewSignal(0),
 		indicatorSub: ui.NewSignal(indicatorSubMACD), indicatorView: ui.NewSignal(indicatorViewChart),
-		companyFullscreen: ui.NewSignal(false), tabsOpen: ui.NewSignal(true),
+		projectionWindow: ui.NewSignal(1), projectionHorizon: ui.NewSignal(1),
+		companyFullscreen: ui.NewSignal(false),
 	}
 }
 
@@ -175,6 +179,9 @@ type stockTabData struct {
 	blocks     *ui.Async[[]BlockMemberRow]
 
 	companyCatalog companyCatalogCache
+	// projectionAccuracy keeps the answer of the walk-forward check of the
+	// projection, so that a repaint does not walk the history again.
+	projectionAccuracy projectionAccuracyCache
 }
 
 func newStockTabData(extra StockExtraService, beautifier F10BeautifyService, sources *stockTabSources, detail *ui.Async[StockDetail], bars *ui.Async[KlineSeries]) *stockTabData {
@@ -291,19 +298,8 @@ func stockDetailBody(data *stockTabData, actions stockHeaderActions) {
 		style.Width(style.Fill), style.Align(style.Center), style.Gap(8),
 	)).Children(func() {
 		ui.Tabs(data.sources.tab, stockTabLabels...)
-		ui.Spacer()
-		ui.Button(func() string {
-			if data.sources.tabsOpen.Get() {
-				return "收起内容"
-			}
-			return "展开内容"
-		}).Tooltip("折叠 / 展开标签页内容").OnClick(func() {
-			data.sources.tabsOpen.Set(!data.sources.tabsOpen.Peek())
-		})
 	})
-	ui.Show(func() bool { return data.sources.tabsOpen.Get() }, func() {
-		stockTabPanels(data, actions)
-	})
+	stockTabPanels(data, actions)
 }
 
 // stockTabPanels is the panel of the tab that is showing.
@@ -317,6 +313,7 @@ func stockTabPanels(data *stockTabData, actions stockHeaderActions) {
 		func() { stockIndicatorPanel(data) },
 		func() { stockAuctionPanel(data) },
 		func() { stockBlocksPanel(data, actions.navigate) },
+		func() { stockProjectionPanel(data) },
 	)
 }
 

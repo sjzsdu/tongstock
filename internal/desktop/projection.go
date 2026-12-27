@@ -1,0 +1,150 @@
+package desktop
+
+import (
+	"math"
+	"slices"
+)
+
+// The projection of the trend of a stock: the least squares line through
+// the closes of a window of bars, carried on into the room the future
+// takes beside them. It is an extrapolation — a function of the past
+// alone — and the tab that draws it says so where the reader sees it.
+
+// The bounds of what a projection is fitted over and how far it reaches.
+const (
+	projectionMinWindow = 5
+	projectionMaxWindow = 60
+	// projectionMaxHorizon is how far a projection reaches, in trading
+	// days.
+	projectionMaxHorizon = 40
+)
+
+// projectionFit is a least squares line through the closes of a window of
+// bars: the price it says at a step beyond the last bar of the window,
+// and how well it fits the bars it went through.
+type projectionFit struct {
+	Slope     float64
+	Intercept float64
+	R2        float64
+	Window    int
+}
+
+// fitProjection fits the closes of the last window bars of points. It says
+// false when there are not enough bars to fit a line through.
+func fitProjection(points []KlinePoint, window int) (projectionFit, bool) {
+	if window < 2 || len(points) < window {
+		return projectionFit{}, false
+	}
+	lo := len(points) - window
+	var sy, sxy, syy float64
+	for j := 0; j < window; j++ {
+		v := points[lo+j].Close
+		sy += v
+		sxy += float64(j) * v
+		syy += v * v
+	}
+	n := float64(window)
+	sx := n * (n - 1) / 2
+	sxx := n * (n - 1) * (2*n - 1) / 6
+	den := n*sxx - sx*sx
+	if den == 0 {
+		return projectionFit{}, false
+	}
+	slope := (n*sxy - sx*sy) / den
+	intercept := (sy - slope*sx) / n
+	fit := projectionFit{Slope: slope, Intercept: intercept, Window: window}
+	sst := syy - sy*sy/n
+	sse := syy - intercept*sy - slope*sxy
+	if sst > 0 {
+		fit.R2 = 1 - sse/sst
+	}
+	return fit, true
+}
+
+// projectAt is the price the fit says steps trading days beyond the last
+// bar of its window: zero is the bar itself.
+func (f projectionFit) projectAt(steps int) float64 {
+	return f.Intercept + f.Slope*float64(f.Window-1+steps)
+}
+
+// fittedAt is the price the fit says at the bar index of its window,
+// counted from the first of them.
+func (f projectionFit) fittedAt(index int) float64 {
+	return f.Intercept + f.Slope*float64(index)
+}
+
+// projectionFamily are the windows the range of a projection is drawn
+// over: the window itself and the ones around it, so that the reader sees
+// how much of the answer the window alone decides.
+func projectionFamily(window, available int) []int {
+	out := make([]int, 0, 3)
+	for _, w := range []int{
+		max(projectionMinWindow, window/2),
+		window,
+		min(projectionMaxWindow, window*2),
+	} {
+		if w < projectionMinWindow || w > projectionMaxWindow || w > available {
+			continue
+		}
+		if !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// projectionEnvelope is the range the family of windows gives at each step
+// beyond the last bar: the low and the high of their projections. It is
+// the honest width of the answer: the same history, other windows.
+func projectionEnvelope(points []KlinePoint, family []int, steps int) (lows, highs []float64) {
+	fits := make([]projectionFit, 0, len(family))
+	for _, w := range family {
+		if f, ok := fitProjection(points, w); ok {
+			fits = append(fits, f)
+		}
+	}
+	if len(fits) == 0 || steps < 0 {
+		return nil, nil
+	}
+	lows = make([]float64, steps+1)
+	highs = make([]float64, steps+1)
+	for s := 0; s <= steps; s++ {
+		lo, hi := math.Inf(1), math.Inf(-1)
+		for _, f := range fits {
+			v := f.projectAt(s)
+			lo = min(lo, v)
+			hi = max(hi, v)
+		}
+		lows[s], highs[s] = lo, hi
+	}
+	return lows, highs
+}
+
+// projectionReadings are the numbers the tab shows: where the line says
+// the price will be, the range the family of windows gives there, and how
+// well the line fits the window it went through.
+type projectionReadings struct {
+	End  float64
+	Low  float64
+	High float64
+	R2   float64
+	Ok   bool
+}
+
+// projectionReadingsOf reads the numbers of the projection of a series.
+func projectionReadingsOf(s KlineSeries, window, horizon int) projectionReadings {
+	out := projectionReadings{}
+	fit, ok := fitProjection(s.Points, window)
+	if !ok {
+		return out
+	}
+	out.End = fit.projectAt(horizon)
+	out.R2 = fit.R2
+	out.Ok = true
+	lows, highs := projectionEnvelope(s.Points, projectionFamily(window, len(s.Points)), horizon)
+	if len(lows) > horizon {
+		out.Low = lows[horizon]
+		out.High = highs[horizon]
+	}
+	return out
+}
