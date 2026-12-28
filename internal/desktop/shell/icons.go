@@ -55,4 +55,9 @@ var (
 	iconBrand = mustIcon(`<path d="M5 15.5V9M10 15.5V5M15 15.5v-4M20 15.5V7"/><path d="M3.5 19h17"/>`)
 	// iconSearch is the magnifier of the search box.
 	iconSearch = mustIcon(`<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>`)
+	// iconFullscreen is the four corners of a fullscreen view.
+	iconFullscreen = mustIcon(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>`)
 )
+
+// IconFullscreen is the exported handle of iconFullscreen for other packages.
+var IconFullscreen = iconFullscreen

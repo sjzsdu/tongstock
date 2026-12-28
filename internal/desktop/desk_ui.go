@@ -237,6 +237,32 @@ func ErrorState(err error, retry func()) {
 	})
 }
 
+// SkeletonRows draws n rows that stand in for content still loading: grey
+// bars without the "加载中" wording, so the page keeps its shape while the
+// data is on its way.
+func SkeletonRows(n int) {
+	if n < 0 {
+		n = 0
+	}
+	ui.Column().Style(style.Of(
+		style.Width(style.Fill),
+		style.Gap(shell.Space8),
+	)).Children(func() {
+		for i := 0; i < n; i++ {
+			ui.Row().Style(style.Of(
+				style.Width(style.Fill),
+				style.Height(16),
+				style.Radius(shell.Radius6),
+				style.Background(shell.Surface),
+				style.BorderColor(shell.Border),
+				style.BorderWidth(1),
+			)).Children(func() {
+				// An empty bar: no text, so it reads as a placeholder.
+			})
+		}
+	})
+}
+
 // LoadingRows draws n rows that stand in for content still loading.
 func LoadingRows(n int) {
 	if n < 0 {

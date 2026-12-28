@@ -102,7 +102,7 @@ func StockDetailPage(svc StockDetailService, navigate func(string), openers ...C
 				ErrorState(err, reset)
 			}, func() {
 				ui.Loading(func() {
-					LoadingRows(3)
+					SkeletonRows(3)
 				}, func() {
 					stockDetailTabs(data, actions)
 				})

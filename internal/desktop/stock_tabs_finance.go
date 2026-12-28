@@ -82,7 +82,7 @@ func stockFinanceSummary(data *stockTabData) {
 		}, func() {
 			ui.Loading(func() { LoadingRows(2) }, func() {
 				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
-					ui.For(func() []financeStat { return keyFinanceStats(data.finance.Get()) },
+					ui.For(func() []financeStat { return keyFinanceStats(data.finance.Get(), data.detail.Get().Price) },
 						func(stat financeStat) string { return stat.label },
 						func(stat financeStat) {
 							miniStatColored(stat.label, func() string { return stat.value }, financeTone(stat.warn))
@@ -114,9 +114,9 @@ func stockFinancePanel(data *stockTabData) {
 						style.Width(style.Fill), style.Grow(1), style.MinHeight(0),
 					)).Children(func() {
 						ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12))).Children(func() {
-							financeHero(financeHighlights(data.finance.Get()))
+							financeHero(financeHighlights(data.finance.Get(), data.detail.Get().Price))
 							ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12), style.Wrap(true))).Children(func() {
-								for _, group := range financeGroups(data.finance.Get()) {
+								for _, group := range financeGroups(data.finance.Get(), data.detail.Get().Price) {
 									financeCard(group)
 								}
 							})
@@ -131,11 +131,11 @@ func stockFinancePanel(data *stockTabData) {
 }
 
 // financeHighlights are the four headline figures of the tab.
-func financeHighlights(v FinanceView) []financeHeroItem {
+func financeHighlights(v FinanceView, price float64) []financeHeroItem {
 	if v.Code == "" {
 		return nil
 	}
-	d := financeDerivedOf(v)
+	d := financeDerivedOf(v, price)
 	return []financeHeroItem{
 		{label: "净资产", value: formatYi(v.JingZiChan), note: "每股 " + formatYuan(v.MeiGuJingZiChan), warn: v.JingZiChan < 0},
 		{label: "净利润", value: formatYi(v.JingLiRun), note: "每股收益 " + d.eps()},
@@ -146,7 +146,7 @@ func financeHighlights(v FinanceView) []financeHeroItem {
 
 // financeDerived holds the ratios the tab works out of one snapshot.
 type financeDerived struct {
-	debtRatio, netMargin, epsValue, floatRatio float64
+	debtRatio, netMargin, epsValue, floatRatio, price, meiGuJingZiChan float64
 }
 
 func (d financeDerived) ratio(v float64) string {
@@ -165,10 +165,11 @@ func (d financeDerived) eps() string {
 
 // financeDerivedOf works the ratios out; a missing denominator becomes
 // MaxFloat64 so the reader sees a dash, not a wrong zero.
-func financeDerivedOf(v FinanceView) financeDerived {
+func financeDerivedOf(v FinanceView, price float64) financeDerived {
 	d := financeDerived{
 		debtRatio: math.MaxFloat64, netMargin: math.MaxFloat64,
 		epsValue: math.MaxFloat64, floatRatio: math.MaxFloat64,
+		price: price, meiGuJingZiChan: v.MeiGuJingZiChan,
 	}
 	if v.ZongZiChan != 0 {
 		d.debtRatio = (v.ZongZiChan - v.JingZiChan) / v.ZongZiChan * 100
@@ -185,13 +186,29 @@ func financeDerivedOf(v FinanceView) financeDerived {
 	return d
 }
 
+// pe writes the 市盈率 (price to earnings) of the snapshot.
+func (d financeDerived) pe() string {
+	if d.price <= 0 || d.epsValue <= 0 || math.IsInf(d.epsValue, 0) || math.IsNaN(d.epsValue) || d.epsValue == math.MaxFloat64 {
+		return "—"
+	}
+	return fmt.Sprintf("%.2f", d.price/d.epsValue)
+}
+
+// pb writes the 市净率 (price to book) of the snapshot.
+func (d financeDerived) pb() string {
+	if d.price <= 0 || d.meiGuJingZiChan <= 0 || math.IsInf(d.meiGuJingZiChan, 0) || math.IsNaN(d.meiGuJingZiChan) {
+		return "—"
+	}
+	return fmt.Sprintf("%.2f", d.price/d.meiGuJingZiChan)
+}
+
 // financeGroups are the three cards of the tab, in reading order: the
 // shares, the balance sheet and the profit.
-func financeGroups(v FinanceView) []financeGroup {
+func financeGroups(v FinanceView, price float64) []financeGroup {
 	if v.Code == "" {
 		return nil
 	}
-	d := financeDerivedOf(v)
+	d := financeDerivedOf(v, price)
 	negEquity := v.JingZiChan < 0
 	highDebt := v.ZongZiChan > 0 && d.debtRatio > 100
 	return []financeGroup{
@@ -206,12 +223,14 @@ func financeGroups(v FinanceView) []financeGroup {
 			{label: "净资产", value: formatYi(v.JingZiChan), warn: negEquity},
 			{label: "资产负债率", value: d.ratio(d.debtRatio), warn: highDebt},
 			{label: "每股净资产", value: formatYuan(v.MeiGuJingZiChan)},
+			{label: "市净率", value: d.pb()},
 		}},
 		{title: "经营盈利", rows: []financeStat{
 			{label: "主营收入", value: formatYi(v.ZhuYingShouRu)},
 			{label: "净利润", value: formatYi(v.JingLiRun)},
 			{label: "净利率", value: d.ratio(d.netMargin)},
 			{label: "每股收益", value: d.eps()},
+			{label: "市盈率", value: d.pe()},
 		}},
 	}
 }
@@ -292,14 +311,17 @@ func formatYuan(v float64) string {
 }
 
 // keyFinanceStats are the four figures of the 概览 summary.
-func keyFinanceStats(v FinanceView) []financeStat {
+func keyFinanceStats(v FinanceView, price float64) []financeStat {
 	if v.Code == "" {
 		return nil
 	}
+	d := financeDerivedOf(v, price)
 	return []financeStat{
 		{label: "净资产", value: formatYi(v.JingZiChan), warn: v.JingZiChan < 0},
 		{label: "净利润", value: formatYi(v.JingLiRun)},
 		{label: "每股净资产", value: formatYuan(v.MeiGuJingZiChan)},
+		{label: "市盈率", value: d.pe()},
+		{label: "市净率", value: d.pb()},
 		{label: "总股本", value: fmt.Sprintf("%.2f 万股", v.ZongGuBen)},
 	}
 }

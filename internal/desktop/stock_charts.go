@@ -258,41 +258,9 @@ func drawMacdBars(p *ui.Painter, r ui.Rect, rows []IndicatorRow, y chart.Linear)
 	}
 }
 
-// auctionTimeTicks are the prints' times along the bottom of the auction
-// chart: at most chartTickMax of them, the clock without its seconds.
-func auctionTimeTicks(rows []AuctionRow) []chart.Tick {
-	n := len(rows)
-	if n == 0 {
-		return nil
-	}
-	k := min(chartTickMax, n)
-	ticks := make([]chart.Tick, 0, k)
-	for j := 0; j < k; j++ {
-		i := (2*j + 1) * n / (2 * k)
-		if i >= n {
-			i = n - 1
-		}
-		ticks = append(ticks, chart.Tick{
-			At:    indicatorX(i, n),
-			Value: float64(i),
-			Label: auctionClock(rows[i].Time),
-		})
-	}
-	return ticks
-}
-
-// auctionClock is the time of a print as the chart labels it: the clock
-// without its seconds.
-func auctionClock(t string) string {
-	if len(t) >= 5 {
-		return t[:5]
-	}
-	return t
-}
-
 // auctionPlot draws the path of the call auction: the price line over
-// the prints, the last close as a level, and the matched volume under
-// the line as an underlay.
+// the prints on their own clock, the last close as a level, and the matched
+// volume under the line as an underlay.
 func auctionPlot(rows []AuctionRow, lastClose float64, height int) {
 	if len(rows) == 0 {
 		return
@@ -312,47 +280,76 @@ func auctionPlot(rows []AuctionRow, lastClose float64, height int) {
 		return
 	}
 	y := linearOf(prices)
-	bottom := auctionTimeTicks(rows)
+	axis := newAuctionAxis(rows)
+	bottom := axis.ticks()
 	n := len(rows)
 	color := priceColorOf(rows[n-1].Price - lastClose)
-	chart.Plot(chart.Axes{
-		Label:  chartAxisLabel,
-		Right:  y.Ticks(chartTickCount),
-		Bottom: bottom,
-	}, func(area ui.Element) {
-		area.Style(style.Height(height)).Label("集合竞价走势")
-		area.Draw(func(p *ui.Painter, r ui.Rect) {
-			indicatorGrid(p, r, y, bottom)
-			if lastClose > 0 {
-				ly := chart.Y(r, y.At(lastClose))
-				p.Line(r.X, ly, r.X+r.W, ly, 1, shell.PriceFlat)
-			}
-			if maxMatch > 0 {
-				band := r.W / float32(n)
-				bodyW := max(band*0.5, 1)
-				for i, row := range rows {
-					if row.Match <= 0 {
-						continue
-					}
-					h := float32(row.Match) / float32(maxMatch) * r.H * 0.22
-					cx := chart.X(r, indicatorX(i, n))
-					p.Fill(ui.Rect{X: cx - bodyW/2, Y: r.Y + r.H - h, W: bodyW, H: h},
-						style.Palette.SurfaceHover, 1)
+	ui.Column().Style(style.Of(
+		style.Width(style.Fill), style.MinWidth(chartMinWidth), style.Gap(shell.Space8),
+	)).Children(func() {
+		chart.Plot(chart.Axes{
+			Label:  chartAxisLabel,
+			Right:  y.Ticks(chartTickCount),
+			Bottom: bottom,
+		}, func(area ui.Element) {
+			area.Style(style.Height(height)).Label("集合竞价走势")
+			area.Draw(func(p *ui.Painter, r ui.Rect) {
+				indicatorGrid(p, r, y, bottom)
+				if lastClose > 0 {
+					ly := chart.Y(r, y.At(lastClose))
+					p.Line(r.X, ly, r.X+r.W, ly, 1, shell.PriceFlat)
 				}
-			}
-			xs := make([]float32, n)
-			ys := make([]float32, n)
-			for i, row := range rows {
-				xs[i] = indicatorX(i, n)
-				ys[i] = y.At(row.Price)
-			}
-			p.StrokePath(chart.Line(r, xs, ys, chart.CurveLinear), 2, color)
-			// The last print is the one the open price comes from.
-			last := n - 1
-			px, py := chart.X(r, xs[last]), chart.Y(r, ys[last])
-			p.Fill(ui.Rect{X: px - 3, Y: py - 3, W: 6, H: 6}, color, 3)
-		})
-	}).Style(style.MinWidth(chartMinWidth))
+				drawAuctionBreaks(p, r, axis)
+				if maxMatch > 0 {
+					for i, row := range rows {
+						if row.Match <= 0 {
+							continue
+						}
+						cx := chart.X(r, axis.xs[i])
+						if math.IsNaN(float64(cx)) {
+							continue
+						}
+						h := float32(row.Match) / float32(maxMatch) * r.H * 0.22
+						bodyW := axis.barWidth(i, r.W)
+						p.Fill(ui.Rect{X: cx - bodyW/2, Y: r.Y + r.H - h, W: bodyW, H: h},
+							style.Palette.SurfaceHover, 1)
+					}
+				}
+				xs, ys := axis.line(rows, y)
+				p.StrokePath(chart.Line(r, xs, ys, chart.CurveLinear), 2, color)
+				// The last print is the one the price settles on.
+				last := lastPrint(xs, ys)
+				if last >= 0 {
+					px, py := chart.X(r, xs[last]), chart.Y(r, ys[last])
+					p.Fill(ui.Rect{X: px - 3, Y: py - 3, W: 6, H: 6}, color, 3)
+				}
+			})
+		}).Style(style.MinWidth(chartMinWidth))
+		auctionSessionCaption(axis)
+	})
+}
+
+// drawAuctionBreaks marks the breaks between the sessions with the two
+// slashes of a broken axis, so that the pause between the auctions reads
+// as a pause and not as a stretch of time.
+func drawAuctionBreaks(p *ui.Painter, r ui.Rect, axis auctionAxis) {
+	for _, bx := range axis.breaks {
+		x := chart.X(r, bx)
+		y0, y1 := r.Y+r.H*0.40, r.Y+r.H*0.60
+		for _, off := range []float32{-8, 6} {
+			p.Line(x+off, y1, x+off+6, y0, 2, shell.TextMuted)
+		}
+	}
+}
+
+// lastPrint is where the line ends: the last print that stands on the plot.
+func lastPrint(xs, ys []float32) int {
+	for i := min(len(xs), len(ys)) - 1; i >= 0; i-- {
+		if !math.IsNaN(float64(xs[i])) && !math.IsNaN(float64(ys[i])) {
+			return i
+		}
+	}
+	return -1
 }
 
 // priceColorOf is the color of a move: 涨红跌绿, and neither for one

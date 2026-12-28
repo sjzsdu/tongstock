@@ -173,8 +173,10 @@ func stockCompanyPanel(data *stockTabData) {
 					})
 					ui.Show(func() bool { return strings.TrimSpace(data.company.Get().Block) != "" }, func() {
 						f10BeautifyButton(data)
-						ui.Button("全屏查看").OnClick(func() {
+						ui.Button("").OnClick(func() {
 							data.sources.companyFullscreen.Set(true)
+						}).Children(func() {
+							ui.Icon(shell.IconFullscreen)
 						})
 					})
 				})

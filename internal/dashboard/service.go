@@ -225,18 +225,31 @@ func (s *Service) selectionStatus(ctx context.Context, latestSnapshotID string) 
 	if len(runs) == 0 {
 		return nil, nil
 	}
-	// 优先选与最新快照匹配的运行；否则退回最近一次运行。
+	// 优先选与最新快照匹配的运行；没有匹配的运行时，不把旧运行当成
+	// 今天的候选——数据已经更新而选股还没重跑时，首屏应提示去跑选股，
+	// 而不是继续显示上一次运行的候选。
 	var chosen *selection.Run
-	for _, r := range runs {
-		if r == nil {
-			continue
-		}
-		if latestSnapshotID != "" && r.SnapshotID == latestSnapshotID {
-			chosen = r
+	if latestSnapshotID == "" {
+		// 没有最新快照时（离线或尚未同步），退回最近一次运行，保持
+		// 旧的只读行为。
+		for _, r := range runs {
+			if r == nil {
+				continue
+			}
+			if chosen == nil {
+				chosen = r
+			}
 			break
 		}
-		if chosen == nil {
-			chosen = r
+	} else {
+		for _, r := range runs {
+			if r == nil {
+				continue
+			}
+			if r.SnapshotID == latestSnapshotID {
+				chosen = r
+				break
+			}
 		}
 	}
 	if chosen == nil {
