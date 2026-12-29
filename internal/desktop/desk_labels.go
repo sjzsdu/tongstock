@@ -141,10 +141,24 @@ func deskExclusionReasonLabel(code string) string {
 
 // deskSignalLabels are the technical signals a page may show.
 var deskSignalLabels = map[string]string{
-	"golden_cross": "金叉",
-	"death_cross":  "死叉",
-	"overbought":   "超买",
-	"oversold":     "超卖",
+	"golden_cross":      "金叉",
+	"macd_golden_cross": "MACD金叉",
+	"kdj_golden_cross":  "KDJ金叉",
+	"ma_golden_cross":   "均线金叉",
+	"death_cross":       "死叉",
+	"macd_death_cross":  "MACD死叉",
+	"kdj_death_cross":   "KDJ死叉",
+	"ma_death_cross":    "均线死叉",
+	"overbought":        "超买",
+	"rsi_overbought":    "RSI超买",
+	"kdj_overbought":    "KDJ超买",
+	"oversold":          "超卖",
+	"rsi_oversold":      "RSI超卖",
+	"kdj_oversold":      "KDJ超卖",
+	"break_upper":       "突破上轨",
+	"break_lower":       "跌破下轨",
+	"bull_align":        "多头排列",
+	"bear_align":        "空头排列",
 }
 
 // deskFreshnessLabels are the states of a data freshness check.

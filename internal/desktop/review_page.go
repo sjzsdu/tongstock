@@ -307,18 +307,26 @@ func ReviewPage(svc ReviewService, navigate func(string)) shell.Page {
 											func(r dailyreview.Record) string { return r.Date },
 											func(r dailyreview.Record) {
 												date := r.Date
-												ui.Button(func() string {
-													count := r.StockCount
-													for _, cur := range view.Get().Dates {
-														if cur.Date == date {
-															count = cur.StockCount
-															break
-														}
+												count := r.StockCount
+												for _, cur := range view.Get().Dates {
+													if cur.Date == date {
+														count = cur.StockCount
+														break
 													}
-													return fmt.Sprintf("%s（%d）", date, count)
-												}).
-													Label("记录 " + date).
-													OnClick(func() { pickDate(date) })
+												}
+												label := fmt.Sprintf("%s（%d）", date, count)
+												// The record that is open now is lit, so the
+												// user can see which day they are looking at.
+												ui.Show(func() bool { return view.Get().Date == date }, func() {
+													ui.PrimaryButton(label).
+														Label("记录 " + date).
+														OnClick(func() { pickDate(date) })
+												})
+												ui.Show(func() bool { return view.Get().Date != date }, func() {
+													ui.Button(label).
+														Label("记录 " + date).
+														OnClick(func() { pickDate(date) })
+												})
 											},
 										)
 									})

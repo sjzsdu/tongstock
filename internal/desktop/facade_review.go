@@ -187,7 +187,7 @@ func (f *Facade) ReviewRecord(ctx context.Context, date string) (ReviewView, err
 	case len(stocks) == 0:
 		view.Note = "该交易日还没有股票。点「添加股票」手动加入，或点「导入当天选股候选」从当天的选股结果导入。"
 	case forwarded == 0:
-		view.Note = "还没有后续行情：最新价、最新涨跌和最高涨幅取最新行情（盘中为实时价），第 1 日等后续统计要等下一个交易日的日K线。"
+		view.Note = "还没有后续行情：最新价、最新涨跌和最高涨幅/最大回撤取最新行情（盘中为实时价），第 1 日等后续统计要等下一个交易日的日K线。"
 	case forwarded < len(eval.Rows):
 		view.Note = fmt.Sprintf("有 %d 只还没有后续行情（等待新的日K线）。", len(eval.Rows)-forwarded)
 	}

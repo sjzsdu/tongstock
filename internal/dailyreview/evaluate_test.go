@@ -86,7 +86,9 @@ func TestEvaluateHasNoQualityWithoutForwardData(t *testing.T) {
 }
 
 // A record added on the newest trading day has no forward bar yet; the record
-// day's own bar still gives the latest price, return and the extremes.
+// day's own bar still gives the latest price and return, and the extremes are
+// zero because the record day's intraday high/low do not count as post-entry
+// movement.
 func TestEvaluateShowsTheRecordDayBarWithoutForwardBars(t *testing.T) {
 	stocks := []Stock{{Date: "2026-12-23", Code: "000155", AddedPrice: 8.61}}
 	bars := map[string][]Bar{
@@ -99,8 +101,8 @@ func TestEvaluateShowsTheRecordDayBarWithoutForwardBars(t *testing.T) {
 	}
 	approx(t, "latest price", row.LatestPrice, 8.61)
 	approx(t, "latest return", row.LatestReturn, 0)
-	approx(t, "max gain", row.MaxGain, (8.8-8.61)/8.61*100)
-	approx(t, "max drawdown", row.MaxDrawdown, (8.5-8.61)/8.61*100)
+	approx(t, "max gain", row.MaxGain, 0)
+	approx(t, "max drawdown", row.MaxDrawdown, 0)
 	if row.Returns[1] != nil || row.Returns[3] != nil {
 		t.Fatalf("horizons without forward bars must stay nil: %+v", row.Returns)
 	}

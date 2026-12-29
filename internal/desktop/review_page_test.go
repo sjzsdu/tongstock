@@ -182,7 +182,7 @@ func TestReviewRecordOfTheNewestTradingDayShowsTheLatestBar(t *testing.T) {
 	reviewApprox(t, "latest price", row.LatestPrice, 14)
 	reviewApprox(t, "latest return", row.LatestReturn, 0)
 	reviewApprox(t, "max gain", row.MaxGain, 0)
-	reviewApprox(t, "max drawdown", row.MaxDrawdown, (12.5-14.0)/14.0*100)
+	reviewApprox(t, "max drawdown", row.MaxDrawdown, 0)
 	if row.Returns[1] != nil {
 		t.Fatalf("d1 = %+v, want nil without a forward bar", row.Returns[1])
 	}

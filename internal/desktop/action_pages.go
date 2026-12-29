@@ -327,7 +327,22 @@ const (
 	signalDeathCross  = "death_cross"
 	signalOverbought  = "overbought"
 	signalOversold    = "oversold"
+	signalBreakUpper  = "break_upper"
+	signalBreakLower  = "break_lower"
+	signalBullAlign   = "bull_align"
+	signalBearAlign   = "bear_align"
 )
+
+// signalScreenKeys are the signals the code screen may filter by, in the
+// order they are shown. They are the kernel's names; the page shows the
+// Chinese the shared word table gives them.
+var signalScreenKeys = []string{
+	"golden_cross", "macd_golden_cross", "kdj_golden_cross", "ma_golden_cross",
+	"death_cross", "macd_death_cross", "kdj_death_cross", "ma_death_cross",
+	"overbought", "rsi_overbought", "kdj_overbought",
+	"oversold", "rsi_oversold", "kdj_oversold",
+	"break_upper", "break_lower", "bull_align", "bear_align",
+}
 
 // screenPeriodChoices are the periods the batch screen checks, as the
 // kernel names them.
@@ -408,56 +423,48 @@ func screenCardWithNavigate(svc ScreenService, navigate func(string)) {
 type signalScreenState struct {
 	codes *ui.Signal[string]
 	// pool 是这次筛选的股票池：screenPoolManual = 只筛选输入框里的代码。
-	pool       *ui.Signal[string]
-	period     *ui.Signal[string]
-	golden     *ui.Signal[bool]
-	death      *ui.Signal[bool]
-	overbought *ui.Signal[bool]
-	oversold   *ui.Signal[bool]
-	revision   *ui.Signal[int]
-	running    *ui.Signal[bool]
-	ran        *ui.Signal[bool]
-	message    *ui.Signal[string]
-	adding     *ui.Signal[bool]
-	addResult  *ui.Signal[string]
-	addSvc     ScreenAddService
-	rows       []ScreenRow
+	pool   *ui.Signal[string]
+	period *ui.Signal[string]
+	// checks are the signals the user picked, keyed by the kernel's name.
+	checks    map[string]*ui.Signal[bool]
+	revision  *ui.Signal[int]
+	running   *ui.Signal[bool]
+	ran       *ui.Signal[bool]
+	message   *ui.Signal[string]
+	adding    *ui.Signal[bool]
+	addResult *ui.Signal[string]
+	addSvc    ScreenAddService
+	rows      []ScreenRow
 }
 
 func newSignalScreenState(addSvc ScreenAddService) *signalScreenState {
-	return &signalScreenState{
-		codes:      ui.NewSignal(""),
-		pool:       ui.NewSignal(screenPoolManual),
-		period:     ui.NewSignal("day"),
-		golden:     ui.NewSignal(false),
-		death:      ui.NewSignal(false),
-		overbought: ui.NewSignal(false),
-		oversold:   ui.NewSignal(false),
-		revision:   ui.NewSignal(0),
-		running:    ui.NewSignal(false),
-		ran:        ui.NewSignal(false),
-		message:    ui.NewSignal(""),
-		adding:     ui.NewSignal(false),
-		addResult:  ui.NewSignal(""),
-		addSvc:     addSvc,
+	s := &signalScreenState{
+		codes:     ui.NewSignal(""),
+		pool:      ui.NewSignal(screenPoolManual),
+		period:    ui.NewSignal("day"),
+		checks:    make(map[string]*ui.Signal[bool], len(signalScreenKeys)),
+		revision:  ui.NewSignal(0),
+		running:   ui.NewSignal(false),
+		ran:       ui.NewSignal(false),
+		message:   ui.NewSignal(""),
+		adding:    ui.NewSignal(false),
+		addResult: ui.NewSignal(""),
+		addSvc:    addSvc,
 	}
+	for _, key := range signalScreenKeys {
+		s.checks[key] = ui.NewSignal(false)
+	}
+	return s
 }
 
 // selectedSignals are the signals the user picked, in the order of the
 // table, as the kernel names them.
 func (s *signalScreenState) selectedSignals() []string {
 	var out []string
-	if s.golden.Get() {
-		out = append(out, signalGoldenCross)
-	}
-	if s.death.Get() {
-		out = append(out, signalDeathCross)
-	}
-	if s.overbought.Get() {
-		out = append(out, signalOverbought)
-	}
-	if s.oversold.Get() {
-		out = append(out, signalOversold)
+	for _, key := range signalScreenKeys {
+		if s.checks[key] != nil && s.checks[key].Get() {
+			out = append(out, key)
+		}
 	}
 	return out
 }
@@ -561,10 +568,11 @@ func (s *signalScreenState) copyHits() {
 func (s *signalScreenState) clear() {
 	s.codes.Set("")
 	s.pool.Set(screenPoolManual)
-	s.golden.Set(false)
-	s.death.Set(false)
-	s.overbought.Set(false)
-	s.oversold.Set(false)
+	for _, key := range signalScreenKeys {
+		if s.checks[key] != nil {
+			s.checks[key].Set(false)
+		}
+	}
 	s.rows = nil
 	s.ran.Set(false)
 	s.message.Set("")
@@ -577,20 +585,20 @@ func (s *signalScreenState) formCard(svc ScreenService) {
 	ui.Column().Style(shellCardStyle).Children(func() {
 		cardTitleRow("批量检查代码或股票池", signalFormHint, nil)
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
-			ui.TextInput(s.codes).Placeholder("600519,000001").Label("股票代码").Style(style.Width(320))
-			ui.SelectNamed(s.period, screenPeriodChoices, screenPeriodLabel).Label("周期")
 			if poolSvc, ok := svc.(ScreenPoolService); ok {
 				s.poolPicker(poolSvc)
+			} else {
+				ui.TextInput(s.codes).Placeholder("600519,000001").Label("股票代码").Style(style.Width(320))
+				ui.SelectNamed(s.period, screenPeriodChoices, screenPeriodLabel).Label("周期")
 			}
 			ui.PrimaryButton("筛选").Disabled(func() bool { return s.running.Get() }).OnClick(func() { s.run(svc) })
 			ui.Button("清空").Disabled(func() bool { return s.running.Get() }).OnClick(s.clear)
 		})
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center))).Children(func() {
 			ui.Text("技术信号").Style(shellBodyText)
-			ui.Checkbox(s.golden, deskSignalLabel(signalGoldenCross))
-			ui.Checkbox(s.death, deskSignalLabel(signalDeathCross))
-			ui.Checkbox(s.overbought, deskSignalLabel(signalOverbought))
-			ui.Checkbox(s.oversold, deskSignalLabel(signalOversold))
+			for _, key := range signalScreenKeys {
+				ui.Checkbox(s.checks[key], deskSignalLabel(key))
+			}
 			ui.Text("多选表示同时满足").Style(shellMutedText)
 		})
 		ui.Show(func() bool { return s.message.Get() != "" }, func() {

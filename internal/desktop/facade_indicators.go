@@ -130,17 +130,77 @@ type ScreenRow struct {
 	Err     string  `json:"err,omitempty"`
 }
 
-// signalKinds are the signal filters the screen accepts, the CLI's names.
-var signalKinds = map[string]signal.SignalType{
-	"golden_cross": signal.SignalGoldenCross,
-	"death_cross":  signal.SignalDeathCross,
-	"overbought":   signal.SignalOverbought,
-	"oversold":     signal.SignalOversold,
+// signalScreenKinds are the signal filters the screen accepts: the generic
+// ones it always had, plus the common ones that name the indicator they
+// come from, so that a cross or an extreme can be told apart by source.
+var signalScreenKinds = []string{
+	"golden_cross", "macd_golden_cross", "kdj_golden_cross", "ma_golden_cross",
+	"death_cross", "macd_death_cross", "kdj_death_cross", "ma_death_cross",
+	"overbought", "rsi_overbought", "kdj_overbought",
+	"oversold", "rsi_oversold", "kdj_oversold",
+	"break_upper", "break_lower", "bull_align", "bear_align",
 }
 
 // SignalKinds lists the screen filters.
 func SignalKinds() []string {
-	return []string{"", "golden_cross", "death_cross", "overbought", "oversold"}
+	out := []string{""}
+	out = append(out, signalScreenKinds...)
+	return out
+}
+
+// knownSignalKind reports whether the screen accepts the signal filter.
+func knownSignalKind(kind string) bool {
+	for _, k := range signalScreenKinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// signalMatches reports whether the latest bar of a stock carries the
+// signal named by the filter. The generic filters match any source, the
+// specific ones match the indicator that produced the signal.
+func signalMatches(kind, signals string) bool {
+	switch kind {
+	case "golden_cross":
+		return strings.Contains(signals, "金叉")
+	case "macd_golden_cross":
+		return strings.Contains(signals, "MACD金叉")
+	case "kdj_golden_cross":
+		return strings.Contains(signals, "KDJ金叉")
+	case "ma_golden_cross":
+		return strings.Contains(signals, "金叉") && strings.Contains(signals, "MA")
+	case "death_cross":
+		return strings.Contains(signals, "死叉")
+	case "macd_death_cross":
+		return strings.Contains(signals, "MACD死叉")
+	case "kdj_death_cross":
+		return strings.Contains(signals, "KDJ死叉")
+	case "ma_death_cross":
+		return strings.Contains(signals, "死叉") && strings.Contains(signals, "MA")
+	case "overbought":
+		return strings.Contains(signals, "超买")
+	case "rsi_overbought":
+		return strings.Contains(signals, "超买") && strings.Contains(signals, "RSI")
+	case "kdj_overbought":
+		return strings.Contains(signals, "超买") && strings.Contains(signals, "KDJ")
+	case "oversold":
+		return strings.Contains(signals, "超卖")
+	case "rsi_oversold":
+		return strings.Contains(signals, "超卖") && strings.Contains(signals, "RSI")
+	case "kdj_oversold":
+		return strings.Contains(signals, "超卖") && strings.Contains(signals, "KDJ")
+	case "break_upper":
+		return strings.Contains(signals, "突破上轨")
+	case "break_lower":
+		return strings.Contains(signals, "跌破下轨")
+	case "bull_align":
+		return strings.Contains(signals, "多头排列")
+	case "bear_align":
+		return strings.Contains(signals, "空头排列")
+	}
+	return false
 }
 
 // Screen computes the indicators of the given codes and keeps those whose
@@ -151,13 +211,8 @@ func (f *Facade) Screen(ctx context.Context, codes []string, period, kind string
 		period = "day"
 	}
 	kind = strings.ToLower(strings.TrimSpace(kind))
-	var want signal.SignalType
-	if kind != "" {
-		t, ok := signalKinds[kind]
-		if !ok {
-			return nil, fmt.Errorf("未知的信号类型 %q", kind)
-		}
-		want = t
+	if kind != "" && !knownSignalKind(kind) {
+		return nil, fmt.Errorf("未知的信号类型 %q", kind)
 	}
 	out := make([]ScreenRow, 0, len(codes))
 	for _, code := range codes {
@@ -182,7 +237,7 @@ func (f *Facade) Screen(ctx context.Context, codes []string, period, kind string
 		row.DIF, row.K, row.J, row.Signals = last.DIF, last.K, last.J, last.Signals
 		// 信号只看最新一根 K 线：日期与收盘价都是这一根的，信号也必须
 		// 出现在同一根上，否则「金叉」会放进三个月前金叉过的股票。
-		if want != "" && !strings.Contains(last.Signals, string(want)) {
+		if kind != "" && !signalMatches(kind, last.Signals) {
 			continue
 		}
 		out = append(out, row)

@@ -185,9 +185,12 @@ func NormalizeDate(raw string) (string, error) {
 // on; live holds today's quote of a stock the daily bars do not have yet (the
 // market is still open, or today's close is not downloaded), dated today. The
 // added price is the base. The horizon returns only use daily bars strictly
-// after the record day, while the latest price and the extremes use every bar
-// from the record day on plus the live quote, so a record opened today shows
-// the live price instead of the close of an older day.
+// after the record day, the latest price uses every bar from the record day on
+// plus the live quote, and the extremes (max gain / max drawdown) only use bars
+// strictly after the record day, so the record day's own intraday high/low do
+// not count. When no later bar exists yet the extreme is zero (the entry
+// price itself), so a record opened today shows its live price with a zero
+// extreme instead of an intraday wick.
 func Evaluate(stocks []Stock, barsByCode map[string][]Bar, live map[string]Bar, horizons []int) Evaluation {
 	hs := append([]int(nil), horizons...)
 	sort.Ints(hs)
@@ -231,19 +234,58 @@ func Evaluate(stocks []Stock, barsByCode map[string][]Bar, live map[string]Bar, 
 			last := pct(bars[len(bars)-1].Close, base)
 			row.LatestPrice = ptr(bars[len(bars)-1].Close)
 			row.LatestReturn = &last
-			high, low := bars[0].High, bars[0].Low
-			for _, bar := range bars[1:] {
-				if bar.High > high {
-					high = bar.High
+			// Extremes only count bars strictly after the record day: the
+			// record day's own intraday high/low happened before the entry
+			// price (the added price is the record day's close), so they must
+			// not count as post-entry extremes. When there is no later bar
+			// (a record opened on the newest trading day) the extreme is the
+			// entry price itself (zero movement). The live quote counts only
+			// when it is itself a later trading day.
+			postEntry := append([]Bar(nil), forward...)
+			if quote, ok := live[stock.Code]; ok && quote.Date > stock.Date {
+				hasQuoteDate := false
+				for _, b := range daily {
+					if b.Date == quote.Date {
+						hasQuoteDate = true
+						break
+					}
 				}
-				if bar.Low < low {
-					low = bar.Low
+				if !hasQuoteDate {
+					postEntry = append(postEntry, quote)
 				}
 			}
-			gain := pct(high, base)
-			dd := pct(low, base)
-			row.MaxGain = &gain
-			row.MaxDrawdown = &dd
+			// When there is no later bar (a record opened on the newest
+			// trading day), the only observed price is the entry price
+			// itself, so the extreme is zero movement rather than the
+			// record day's intraday high/low.
+			var high, low float64
+			hasExtreme := false
+			if len(postEntry) > 0 {
+				high, low = postEntry[0].High, postEntry[0].Low
+				hasExtreme = true
+				for _, bar := range postEntry[1:] {
+					if bar.High > high {
+						high = bar.High
+					}
+					if bar.Low < low {
+						low = bar.Low
+					}
+				}
+			} else {
+				c := bars[len(bars)-1].Close
+				high, low = c, c
+				hasExtreme = true
+			}
+			if hasExtreme {
+				gain := pct(high, base)
+				dd := pct(low, base)
+				row.MaxGain = &gain
+				row.MaxDrawdown = &dd
+				gainSum += gain
+				gainN++
+				ddSum += dd
+				ddN++
+			}
 			sum.WithData++
 			switch {
 			case last > 0:
@@ -255,16 +297,12 @@ func Evaluate(stocks []Stock, barsByCode map[string][]Bar, live map[string]Bar, 
 			}
 			latestSum += last
 			latestN++
-			gainSum += gain
-			gainN++
-			ddSum += dd
-			ddN++
 			if row.ForwardDays > 0 {
 				if last > 0 {
 					qUp++
 				}
 				qLatestSum += last
-				qDDSum += dd
+				qDDSum += *row.MaxDrawdown
 				qN++
 			}
 		}
