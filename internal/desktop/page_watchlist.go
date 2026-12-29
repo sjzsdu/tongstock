@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sjzsdu/tongstock/pkg/stockinfo"
+	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
 
 // watchlistColumns are the columns of the 自选股 table: the ones the user
@@ -21,10 +22,12 @@ var watchlistColumns = []PageColumn{
 	{"added", "加入时间"}, {"op", "操作"},
 }
 
-// watchlistPage is the 自选股 read model: the stocks the user keeps, with
-// the figures the local securities master has of them. The master is read
-// from the local store, never from the network.
-func (f *Facade) watchlistPage(context.Context) (PageData, error) {
+// watchlistPage is the 自选股 read model: the stocks the user keeps, with the
+// figures the local securities master has of them, and — where a live quote has
+// been recorded — the figures the market last gave. Neither is read from the
+// network: the quote is what the page's own refresh wrote into the local
+// snapshot, so the rows are a store read like any other.
+func (f *Facade) watchlistPage(ctx context.Context) (PageData, error) {
 	items, err := f.watchlist.GetAll()
 	if err != nil {
 		return PageData{}, fmt.Errorf("读取自选股失败: %w", err)
@@ -43,16 +46,20 @@ func (f *Facade) watchlistPage(context.Context) (PageData, error) {
 	if err != nil {
 		return PageData{}, fmt.Errorf("读取自选股分组失败: %w", err)
 	}
+	// The quotes the last refresh recorded: the market's own figures, so a
+	// page that stays open shows the price of now rather than the price of
+	// the last full sync.
+	quotes := f.watchlistQuotes(ctx, watchlistCodes(items))
 	dataDate := ""
 	missing := 0
 	notInMaster := 0
 	for _, s := range items {
-		info, ok := master[s.Code]
-		if !ok {
-			// The code may be kept with its market prefix.
-			if norm, err := normalizeStockCode(s.Code); err == nil {
-				info, ok = master[norm]
-			}
+		// The code may be kept with its market prefix; the master and the
+		// quote snapshot both key on the bare one.
+		norm, _ := normalizeStockCode(s.Code)
+		info, inMaster := master[s.Code]
+		if !inMaster && norm != "" {
+			info, inMaster = master[norm]
 		}
 		cells := map[string]string{
 			"code": s.Code, "name": s.Name, "group": s.Group,
@@ -60,20 +67,44 @@ func (f *Facade) watchlistPage(context.Context) (PageData, error) {
 			"price": "—", "change": "—", "amount": "—",
 			"cap": "—",
 		}
-		if !ok {
-			missing++
-			notInMaster++
-		} else {
-			// A quote of zero is a missing quote, not a price of 0.00.
-			// The change is only shown when the price is there.
+		// The live quote is the market's answer and stands over the master,
+		// whose figures the last full sync wrote. A quote of zero is a
+		// missing quote, not a price of 0.00, so the master's figures stand
+		// in then.
+		if quote := quotes[norm].Quote; quote != nil && quote.Price > 0 {
+			cells["price"] = fmt.Sprintf("%.2f", quote.Price)
+			change := 0.0
+			if quote.LastClose > 0 {
+				change = (quote.Price - quote.LastClose) / quote.LastClose * 100
+			}
+			cells["change"] = fmt.Sprintf("%+.2f%%", change)
+			cells["amount"] = fmt.Sprintf("%.2f", quote.Amount)
+			// The cap follows the price: the shares come from the master,
+			// the price from the market.
+			switch cap, ok := marketCapOf(info, quote.Price); {
+			case ok:
+				cells["cap"] = fmt.Sprintf("%.2f", cap)
+			case info.MarketCap > 0:
+				cells["cap"] = fmt.Sprintf("%.2f", info.MarketCap)
+			}
+			if d := pageDate(quotes[norm].AsOf); d > dataDate {
+				dataDate = d
+			}
+		} else if inMaster {
+			// A quote of zero is a missing quote, not a price of 0.00: the
+			// other figures the master has are still shown.
 			if info.Price > 0 {
 				cells["price"] = fmt.Sprintf("%.2f", info.Price)
 				cells["change"] = fmt.Sprintf("%+.2f%%", info.ChangePct)
-			} else {
-				missing++
 			}
 			cells["amount"] = fmt.Sprintf("%.2f", info.Amount)
 			cells["cap"] = fmt.Sprintf("%.2f", info.MarketCap)
+		}
+		if cells["price"] == "—" {
+			missing++
+			if !inMaster {
+				notInMaster++
+			}
 		}
 		p.Rows = append(p.Rows, pageRow(cells))
 	}
@@ -95,6 +126,29 @@ func (f *Facade) watchlistPage(context.Context) (PageData, error) {
 		p.Note = fmt.Sprintf("%d 只缺少行情（%s），现价与涨跌幅显示 —。", missing, why)
 	}
 	return p, nil
+}
+
+// watchlistCodes is the bare codes of the rows, in their order, for the one
+// read of the quote snapshot the page makes.
+func watchlistCodes(items []watchlist.WatchlistStock) []string {
+	codes := make([]string, 0, len(items))
+	for _, item := range items {
+		if code, err := normalizeStockCode(item.Code); err == nil {
+			codes = append(codes, code)
+		}
+	}
+	return codes
+}
+
+// marketCapOf is the float market cap of a stock at price, in 亿元: the shares
+// come from the master, the price from the market, so the cap moves with the
+// price instead of keeping the cap of the last sync. A master without the
+// shares has no answer.
+func marketCapOf(info stockinfo.StockInfo, price float64) (float64, bool) {
+	if info.LiuTongGuBen <= 0 || price <= 0 {
+		return 0, false
+	}
+	return info.LiuTongGuBen * price / 10000, true
 }
 
 // stockMaster is the local securities master, by code: the prices and the

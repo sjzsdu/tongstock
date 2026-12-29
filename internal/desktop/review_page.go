@@ -161,6 +161,10 @@ func ReviewPage(svc ReviewService, navigate func(string)) shell.Page {
 		horizonOpen := ui.NewSignal(false)
 		horizonInput := ui.NewSignal("")
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
+		// The AI reading of the record: the page asks about the stocks
+		// the user kept that day. Without a model there is no button.
+		interpreter, _ := svc.(AIInterpretService)
+		reads := &aiReadStates{}
 
 		c := currentContext()
 		post := func(fn func()) {
@@ -332,6 +336,20 @@ func ReviewPage(svc ReviewService, navigate func(string)) shell.Page {
 									})
 								})
 							})
+							aiInterpretButton(interpreter, aiReadRequest{
+								Tab:   "每日复盘",
+								Label: "解读这次复盘",
+								Title: func() string {
+									return "解读 · 复盘 " + strings.TrimSpace(view.Get().Date)
+								},
+								Navigate: navigate,
+								Subject: func() string {
+									return reviewSubject(view.Get())
+								},
+								Instruction: func() string {
+									return "这次复盘说明什么？这些选股的质量如何，用户最该注意什么？"
+								},
+							}, reads)
 							SectionCard("选股质量", "评分 0-100：胜率占 40 分，平均涨跌占 30 分（±10% 封顶），平均最大回撤占 30 分（-20% 封底）；没有后续行情时不评价。", func() {
 								ui.Text(func() string {
 									q := view.Get().Summary.Quality

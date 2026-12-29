@@ -15,6 +15,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/adapter/dashboardrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/marketsnapshotrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/methodregistryrepo"
+	"github.com/sjzsdu/tongstock/internal/aisession"
 
 	"github.com/sjzsdu/tongstock/internal/adapter/positiondecisionrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/selectionrepo"
@@ -111,10 +112,16 @@ type Facade struct {
 	reviews *dailyreview.Store
 	// f10beauty keeps the beautification of the F10 columns, so that the
 	// reader finds it again after the app is closed.
-	f10beauty  *f10beautify.Store
-	pools      *stockpool.Store
-	mode       stockdata.ConsistencyMode
-	offline    bool
+	f10beauty *f10beautify.Store
+	pools     *stockpool.Store
+	mode      stockdata.ConsistencyMode
+	offline   bool
+	// quotesMu serializes the live quote refresh of the pages and holds the
+	// time and the answer of the last call, so pages opened together ask the
+	// market once.
+	quotesMu   sync.Mutex
+	quotesAt   time.Time
+	quotesLast QuotesRefresh
 	background *background.Services
 	newsOnce   sync.Once
 	newsSvc    *newsfeed.Service
@@ -123,10 +130,16 @@ type Facade struct {
 	bgErr      error
 	closeOnce  sync.Once
 	closeErr   error
+	// aiApproverHolder holds the page's approver: the assistant asks it
+	// before a destructive call, and the page is what asks the user.
+	aiApproverHolder aiPendingHolder
 	// llmProvider is the model the AI features ask. It is nil in the app:
 	// the provider is built from the configuration when a feature needs it.
 	// A test injects one to answer without a network.
 	llmProvider llm.Provider
+	// aiSessionOverride keeps the conversations somewhere else than the
+	// app's own database. A test injects one to read them back.
+	aiSessionOverride aisession.Store
 }
 
 // NewFacade assembles the kernel plus the read models the CLI/server use. When

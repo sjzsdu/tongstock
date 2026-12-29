@@ -68,9 +68,9 @@ func TestSidebarHasFiveGroupsAndSeventeenEntries(t *testing.T) {
 		{"选股", RouteMethods, "我的选股方法"},
 		{"选股", RouteSelection, "信号筛选"},
 		{"选股", RouteResearch, "AI 研究工作台"},
+		{"选股", RouteAI, "AI 助手"},
 		{"交易", RoutePositions, "持仓卖出"},
 		{"交易", RouteSim, "模拟炒股"},
-		{"系统", RouteMarket, "市场快照"},
 		{"系统", RouteUniverse, "证券主数据"},
 		{"系统", RouteOps, "质量与验收"},
 		{"系统", RouteSettings, "配置"},
@@ -127,6 +127,14 @@ func TestNavPathForKeepsTheChartEntryChosen(t *testing.T) {
 	}
 	if got := navPathFor("/stock/600519"); got != "" {
 		t.Errorf("navPathFor of a stock = %q, want none", got)
+	}
+}
+
+// The market snapshot page is not an entry of the sidebar: the entry that
+// owns it is 质量与验收, where the page is entered from.
+func TestNavPathForKeepsTheOpsEntryChosenForTheMarketSnapshot(t *testing.T) {
+	if got := navPathFor(RouteMarket); got != RouteOps {
+		t.Errorf("navPathFor(%q) = %q, want %q", RouteMarket, got, RouteOps)
 	}
 }
 

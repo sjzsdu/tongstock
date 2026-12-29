@@ -100,7 +100,7 @@ func (s *Service) Today(ctx context.Context) (*Today, error) {
 	out.WorkLog = buildWorkLog(sel, methods)
 	out.Empty = decideEmptyState(data, methods, sel)
 	out.Health = buildHealth(data, methods, sel, pos)
-	out.Brief = buildBrief(sel, out.Empty)
+	out.Brief = buildBrief(data, sel, out.Empty)
 	return out, nil
 }
 
@@ -120,7 +120,7 @@ func inOpenSession(now time.Time, date string) bool {
 		return false
 	}
 	clock := t.Format("15:04")
-	return clock >= "09:15" && clock < "15:15"
+	return clock >= "09:15" && clock <= "15:15"
 }
 
 func (s *Service) dataStatus() (DataStatus, error) {
@@ -447,14 +447,19 @@ const (
 
 // buildBrief 把今天的事实说清楚：今天是什么状态、下一步做什么。它的口径与
 // 空榜分诊一致，不产生新的事实。
-func buildBrief(sel *SelectionStatus, empty EmptyState) Brief {
+func buildBrief(data DataStatus, sel *SelectionStatus, empty EmptyState) Brief {
 	c := Brief{Tone: BriefNeutral, Actions: empty.Actions}
 	switch {
 	case sel != nil && sel.CandidateCount > 0:
 		c.Tone = BriefOK
 		c.Title = fmt.Sprintf("今天有 %d 个候选，其中 %d 个可买入", sel.CandidateCount, sel.BuyCount)
-		c.Detail = fmt.Sprintf("数据日期 %s：扫描 %d 只股票，%d 个方法通过资格检查。",
-			sel.SnapshotDate, sel.ScannedStocks, sel.EligibleMethods)
+		if data.Intraday && data.LatestKlineDate != "" && data.LatestKlineDate != sel.SnapshotDate {
+			c.Detail = fmt.Sprintf("盘中数据：%s 尚未收盘，选股仍基于 %s 收盘快照：扫描 %d 只股票，%d 个方法通过资格检查。",
+				data.LatestKlineDate, sel.SnapshotDate, sel.ScannedStocks, sel.EligibleMethods)
+		} else {
+			c.Detail = fmt.Sprintf("数据日期 %s：扫描 %d 只股票，%d 个方法通过资格检查。",
+				sel.SnapshotDate, sel.ScannedStocks, sel.EligibleMethods)
+		}
 	case empty.Reason == ReasonDataNotSynced:
 		c.Tone = BriefBlocked
 		c.Title = "行情数据未就绪"

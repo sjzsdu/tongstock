@@ -119,6 +119,9 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 		posRunner := todayPositionRunner(svc)
 		buyer := newCandidateBuyer(svc)
 		adder := newCandidateAdder(svc)
+		// The AI reading of the day: the page asks what the day means.
+		// Without a model there is no button.
+		interpreter, _ := svc.(AIInterpretService)
 
 		// seedMethods loads the built-in example methods: it backtests them
 		// on the real tables, so it is a long task that runs in the
@@ -186,6 +189,10 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 			runSelection:        runSelection,
 			runPositionDecision: runPositionDecision,
 			openExclusions:      func() { exclusionsOpen.Set(true) },
+			// The AI reading of the day: the page asks what the day
+			// means. Without a model there is no button.
+			interpreter: interpreter,
+			reads:       &aiReadStates{},
 		}
 		// The block that names the methods of the last run: the candidates
 		// on this page come from those methods, and a name opens the page
@@ -234,6 +241,18 @@ func todayBody(today func() *dashboard.Today, h todayHandlers, task *ui.Signal[s
 	codes *ui.Signal[string], running *ui.Signal[bool], exclusionsOpen *ui.Signal[bool], buyer *candidateBuyer, adder *candidateAdder) {
 	ui.Show(func() bool { return today() != nil }, func() {
 		todayBrief(today, h, task)
+		aiInterpretButton(h.interpreter, aiReadRequest{
+			Tab:      "今日决策",
+			Label:    "解读今天的决策",
+			Title:    func() string { return "解读 · 今日决策" },
+			Navigate: h.navigate,
+			Subject: func() string {
+				return todaySubject(today())
+			},
+			Instruction: func() string {
+				return "今天该做什么？候选和持仓里最该注意什么，为什么？"
+			},
+		}, h.reads)
 		todayTodo(today, h)
 		todayCandidates(today, h.navigate, buyer, adder)
 		if h.selectionMethods != nil {
@@ -266,6 +285,11 @@ type todayHandlers struct {
 	// selectionMethods 是「本次用了哪些方法」那一块；服务不支持读它时
 	// 它是 nil，页面不画这一块。
 	selectionMethods func()
+	// interpreter 是页面请 AI 解读今日决策的入口；没有模型时它是 nil，
+	// 页面就不画那个按钮。
+	interpreter AIInterpretService
+	// reads 保存这一天的解读。
+	reads *aiReadStates
 }
 
 // todayActionService 是页面上那些一次性动作的服务：内核没有它们时，页面只读。
@@ -511,6 +535,10 @@ func todayChip(label string, value func() string, tone func() string) {
 func todayDataValue(t *dashboard.Today) string {
 	if t == nil || t.Data.LatestSnapshotDate == "" {
 		return "无快照"
+	}
+	if t.Data.Intraday && t.Data.LatestKlineDate != "" &&
+		t.Data.LatestKlineDate != t.Data.LatestSnapshotDate {
+		return t.Data.LatestSnapshotDate + "（盘中 " + t.Data.LatestKlineDate + "）"
 	}
 	return t.Data.LatestSnapshotDate
 }

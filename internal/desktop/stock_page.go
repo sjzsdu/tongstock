@@ -82,6 +82,10 @@ func StockDetailPage(svc StockDetailService, navigate func(string), openers ...C
 		extra, _ := svc.(StockExtraService)
 		beautifier, _ := svc.(F10BeautifyService)
 		data := newStockTabData(extra, beautifier, sources, detail, bars)
+		// The AI reading of a tab needs a model. When the app has none,
+		// the tabs show no button rather than a button that cannot work.
+		data.interpreter, _ = svc.(AIInterpretService)
+		data.navigate = navigate
 		actions := newStockHeaderActions(svc, code, navigate, detail, openers...)
 
 		// The page takes the window: the tabs below share what is

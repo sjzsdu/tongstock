@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 )
 
 // fakeOps is the service of the 质量与验收 page: it holds the gates, the
@@ -114,7 +115,7 @@ func clickAfterScroll(t *testing.T, tt *ui.Tester, label string, height float32)
 // watermarks, the counts, the paradigm alerts and the background tasks.
 func TestTheOpsPageShowsTheDiagnosis(t *testing.T) {
 	svc := &fakeOps{diagnostics: sampleDiagnostics()}
-	tt := ui.NewTester(func() { OpsPage(svc)("") }, 1280, 1800)
+	tt := ui.NewTester(func() { OpsPage(svc, nil)("") }, 1280, 1800)
 	settle(tt)
 
 	for _, want := range []string{
@@ -129,11 +130,32 @@ func TestTheOpsPageShowsTheDiagnosis(t *testing.T) {
 	}
 }
 
+// TestTheOpsPageOpensTheMarketSnapshot checks that the diagnosis leads to
+// the snapshot page: the page is not an entry of the sidebar any more, so
+// this is where it is entered from.
+func TestTheOpsPageOpensTheMarketSnapshot(t *testing.T) {
+	svc := &fakeOps{diagnostics: sampleDiagnostics()}
+	var opened string
+	tt := ui.NewTester(func() { OpsPage(svc, func(path string) { opened = path })("") }, 1280, 1800)
+	settle(tt)
+
+	if !tt.HasText("查看快照详情") {
+		t.Fatalf("the page does not offer the snapshot page; texts %q", tt.Texts())
+	}
+	if err := tt.Click("查看快照详情"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if opened != shell.RouteMarket {
+		t.Fatalf("the page opened %q, want %q", opened, shell.RouteMarket)
+	}
+}
+
 // TestTheOpsPageAsksBeforeItUnlocksTheTaskLock checks that the unlock of a
 // stuck job asks first.
 func TestTheOpsPageAsksBeforeItUnlocksTheTaskLock(t *testing.T) {
 	svc := &fakeOps{diagnostics: sampleDiagnostics()}
-	tt := ui.NewTester(func() { OpsPage(svc)("") }, 1280, 1800)
+	tt := ui.NewTester(func() { OpsPage(svc, nil)("") }, 1280, 1800)
 	settle(tt)
 
 	// The unlock lives in the group of automation, which the page keeps
@@ -167,7 +189,7 @@ func TestTheOpsPageAsksBeforeItUnlocksTheTaskLock(t *testing.T) {
 // asks first.
 func TestTheOpsPageAsksBeforeItRerunsTheAcceptance(t *testing.T) {
 	svc := &fakeOps{diagnostics: sampleDiagnostics()}
-	tt := ui.NewTester(func() { OpsPage(svc)("") }, 1280, 1800)
+	tt := ui.NewTester(func() { OpsPage(svc, nil)("") }, 1280, 1800)
 	settle(tt)
 
 	// The rerun lives in the group of data quality, which the page keeps
@@ -204,7 +226,7 @@ func TestTheOpsPageKeepsTheQuickVerification(t *testing.T) {
 			{Name: "回测黄金集门", Status: "failed", Score: 60, Message: "黄金集偏离"},
 		},
 	}
-	tt := ui.NewTester(func() { OpsPage(svc)("") }, 1280, 1800)
+	tt := ui.NewTester(func() { OpsPage(svc, nil)("") }, 1280, 1800)
 	settle(tt)
 
 	// The quick verification lives in the group of data quality, which
@@ -254,7 +276,7 @@ func TestTheDiagnosticsAlwaysListTheFourSchedulers(t *testing.T) {
 // four waiting for the click that asks for them.
 func TestTheOpsPageOpensOnTheDiagnosisOnly(t *testing.T) {
 	svc := &fakeOps{diagnostics: sampleDiagnostics()}
-	tt := ui.NewTester(func() { OpsPage(svc)("") }, 1280, 1800)
+	tt := ui.NewTester(func() { OpsPage(svc, nil)("") }, 1280, 1800)
 	settle(tt)
 
 	if !tt.HasText("收起运行诊断") {
@@ -276,7 +298,7 @@ func TestTheOpsPageOpensOnTheDiagnosisOnly(t *testing.T) {
 // news maintenance opens on its own button and runs the work it holds.
 func TestTheOpsPageOpensTheNewsGroupForItsOwnWork(t *testing.T) {
 	svc := &fakeOps{diagnostics: sampleDiagnostics()}
-	tt := ui.NewTester(func() { OpsPage(svc)("") }, 1280, 1800)
+	tt := ui.NewTester(func() { OpsPage(svc, nil)("") }, 1280, 1800)
 	settle(tt)
 
 	expandGroup(t, tt, "资讯维护", 1800)
@@ -298,7 +320,7 @@ func TestTheOpsPageOpensTheNewsGroupForItsOwnWork(t *testing.T) {
 // the last group is reachable in a short window.
 func TestTheOpsPageScrollsAtNarrowHeight(t *testing.T) {
 	svc := &fakeOps{diagnostics: sampleDiagnostics()}
-	tt := ui.NewTester(func() { OpsPage(svc)("") }, 960, 640)
+	tt := ui.NewTester(func() { OpsPage(svc, nil)("") }, 960, 640)
 	settle(tt)
 
 	headerBefore, ok := tt.Find("质量与验收")

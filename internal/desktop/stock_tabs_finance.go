@@ -97,6 +97,16 @@ func stockFinanceSummary(data *stockTabData) {
 // figures grouped the way they are read — shares, balance sheet, profit.
 func stockFinancePanel(data *stockTabData) {
 	tabColumn(func() {
+		aiInterpretButton(data.interpreter, aiReadRequest{
+			Tab:      "财务",
+			Label:    "解读这些财务数据",
+			Title:    func() string { return aiReadSessionTitle(data.sources.code, "财务") },
+			Navigate: data.navigate,
+			Subject:  func() string { return financeSubject(data.finance.Get()) },
+			Instruction: func() string {
+				return "这些财务数据说明公司什么状况？用户最该关注哪一项，为什么？"
+			},
+		}, &data.aiReads)
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Align(style.Center), style.Gap(8))).Children(func() {
 			ui.Text("财务摘要").Style(shellSectionTitle)
 			ui.Spacer()

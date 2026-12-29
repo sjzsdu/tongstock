@@ -68,8 +68,35 @@ func fullyMountedShell(t *testing.T) (*shell.Shell, *ui.Tester) {
 	MountResearchPages(sh, svc)
 	MountReviewPages(sh, svc)
 	MountSimPages(sh, svc)
+	MountAIPages(sh, &fakeAI{avail: true})
 	// The configuration page is editable, as cmd/tongstock-desktop
 	// registers it after the dashboard pages.
+	sh.Register(shell.RouteSettings, SettingsPage(&fakeSettings{view: sampleSettingsView()}))
+	tt := ui.NewTester(sh.View(), 1280, 800)
+	settle(tt)
+	return sh, tt
+}
+
+// fullyMountedShellWithAI mounts every page, including the AI’s, with
+// the assistant the caller supplies.
+func fullyMountedShellWithAI(t *testing.T, ai AIService) (*shell.Shell, *ui.Tester) {
+	t.Helper()
+	svc := &fakeExtra{fakeDashboardService: &fakeDashboardService{
+		fakeShellService: &fakeShellService{stock: sampleStock(), pages: &fakePages{page: samplePage()}},
+		today:            sampleToday(),
+		queue:            sampleQueue(),
+	}}
+	sh := shell.New(shell.Options{})
+	MountShellPages(sh, svc, &fakeOpener{})
+	MountListPages(sh, svc)
+	MountExtraPages(sh, svc)
+	MountActionPages(sh, svc)
+	MountHomePages(sh, svc)
+	MountDashboardPages(sh, svc, &fakeSync{})
+	MountResearchPages(sh, svc)
+	MountReviewPages(sh, svc)
+	MountSimPages(sh, svc)
+	MountAIPages(sh, ai)
 	sh.Register(shell.RouteSettings, SettingsPage(&fakeSettings{view: sampleSettingsView()}))
 	tt := ui.NewTester(sh.View(), 1280, 800)
 	settle(tt)

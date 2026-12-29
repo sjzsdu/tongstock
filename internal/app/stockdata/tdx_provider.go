@@ -72,3 +72,31 @@ func (p *TDXProvider) Sync(ctx context.Context, request SyncRequest) (Dataset, S
 		return Dataset{}, SyncMetadata{}, errors.New("unsupported TDX data type")
 	}
 }
+
+// SyncQuotes fetches the quotes of many securities in one upstream call. The
+// server answers one frame for the whole list, so a page of rows is one
+// round trip rather than one per row. The quotes are keyed by the bare code, so
+// that a caller looking up what it asked for finds it however it wrote it.
+func (p *TDXProvider) SyncQuotes(ctx context.Context, codes []string) (map[string]*protocol.QuoteItem, SyncMetadata, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, SyncMetadata{}, err
+	}
+	if len(codes) == 0 {
+		return nil, SyncMetadata{}, errors.New("no codes to quote")
+	}
+	items, err := p.service.FetchQuoteUpstream(ctx, codes...)
+	if err != nil {
+		return nil, SyncMetadata{}, err
+	}
+	out := make(map[string]*protocol.QuoteItem, len(items))
+	for _, item := range items {
+		if item == nil || item.Code == "" {
+			continue
+		}
+		out[normalizeSecurityCode(item.Code)] = item
+	}
+	if len(out) == 0 {
+		return nil, SyncMetadata{}, errors.New("TDX returned no quote")
+	}
+	return out, SyncMetadata{SourceUpdatedAt: time.Now(), Quality: "validated"}, nil
+}

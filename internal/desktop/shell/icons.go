@@ -33,8 +33,6 @@ var (
 	iconPools = mustIcon(`<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>`)
 	// iconChart is a candlestick chart.
 	iconChart = mustIcon(`<rect x="5" y="9" width="4" height="8" rx="1"/><path d="M7 4v5M7 17v3"/><rect x="15" y="6" width="4" height="11" rx="1"/><path d="M17 3v3M17 17v4"/>`)
-	// iconMarket is a snapshot: bars under a clock hand.
-	iconMarket = mustIcon(`<path d="M4 20h16"/><path d="M6 20v-5M11 20v-9M16 20v-3M21 20v-7"/><circle cx="12" cy="7" r="3.5"/><path d="M12 3.5V7l2 1.5"/>`)
 	// iconBlocks are boxes grouped together.
 	iconBlocks = mustIcon(`<rect x="3" y="4" width="8" height="7" rx="1.4"/><rect x="13" y="4" width="8" height="7" rx="1.4"/><rect x="3" y="13" width="8" height="7" rx="1.4"/><rect x="13" y="13" width="8" height="7" rx="1.4"/>`)
 	// iconUniverse is a list of securities.
@@ -47,6 +45,9 @@ var (
 	iconSettings = mustIcon(`<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M18.8 5.2l-2.1 2.1M7.3 16.7l-2.1 2.1"/>`)
 	// iconResearch is a magnifier over a document: the AI research workbench.
 	iconResearch = mustIcon(`<path d="M4 4h11v16H4z"/><path d="M7 8h5M7 12h5M7 16h3"/><circle cx="17" cy="17" r="3.5"/><path d="M19.5 19.5l2 2"/>`)
+	// iconAI is a chat bubble with a spark: the AI assistant that acts
+	// in the app on the user’s behalf.
+	iconAI = mustIcon(`<path d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z"/><path d="M12 8.5l1.2 2.4 2.4 1.1-2.4 1.1L12 15.5l-1.2-2.4-2.4-1.1 2.4-1.1z"/>`)
 	// iconSim is a flask: the simulated trading account.
 	iconSim = mustIcon(`<path d="M9 3h6M10 3v6l-5 8.5A2 2 0 0 0 6.7 21h10.6a2 2 0 0 0 1.7-3.5L14 9V3"/><path d="M7.5 15h9"/>`)
 	// iconHoldings is a wallet of positions and trades.

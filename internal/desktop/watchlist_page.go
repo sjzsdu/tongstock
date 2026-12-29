@@ -73,6 +73,13 @@ func WatchlistPageWithNavigate(svc WatchlistFormService, navigate func(string)) 
 		rowConfirmOpen := ui.NewSignal(false)
 		busy := ui.NewSignal(false)
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
+		// quoteNote is the line under the title: when the market gave the
+		// figures of the rows, and why they are old when they are.
+		quoteNote := ui.NewSignal("")
+		// The AI reading of the list: the page asks about the stocks the
+		// user follows. Without a model there is no button.
+		interpreter, _ := svc.(AIInterpretService)
+		reads := &aiReadStates{}
 
 		toast := func(text string, isErr bool) { Toast(ui.Current(), text, isErr) }
 		c := currentContext()
@@ -647,7 +654,13 @@ func WatchlistPageWithNavigate(svc WatchlistFormService, navigate func(string)) 
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			followData(refresh)
-			PageHeader("自选股", nil, func() {
+			// The figures are the market's while the page is open: one ask as
+			// it opens, then one per tick. A store without a quote source — a
+			// test's fake, an offline kernel — simply renders what it has.
+			if live, ok := svc.(QuoteRefreshService); ok {
+				startLiveQuotes(live, quoteNote, refresh)
+			}
+			PageHeader("自选股", func() string { return quoteNote.Get() }, func() {
 				ui.PrimaryButton("添加自选股").
 					Disabled(func() bool { return busy.Get() }).
 					OnClick(func() { addOpen.Set(true) })
@@ -662,6 +675,18 @@ func WatchlistPageWithNavigate(svc WatchlistFormService, navigate func(string)) 
 							LoadingRows(3)
 						}, func() {
 							filterCard()
+							aiInterpretButton(interpreter, aiReadRequest{
+								Tab:      "自选股",
+								Label:    "解读我的自选股",
+								Title:    func() string { return "解读 · 自选股" },
+								Navigate: navigate,
+								Subject: func() string {
+									return watchlistSubject(rows(), data.Get().DataDate)
+								},
+								Instruction: func() string {
+									return "我的自选股现在是什么状态？最该注意哪几只，为什么？"
+								},
+							}, reads)
 							ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(320))).Children(func() {
 								deskTableOf(data, DeskTableOptions{
 									PageID: PageWatchlist,

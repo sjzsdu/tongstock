@@ -248,7 +248,7 @@ func TestBuildBrief(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := buildBrief(tc.sel, tc.empty)
+			got := buildBrief(DataStatus{}, tc.sel, tc.empty)
 			if got.Tone != tc.wantTone {
 				t.Fatalf("tone = %q, want %q", got.Tone, tc.wantTone)
 			}
@@ -270,7 +270,7 @@ func TestBuildBriefKeepsTheNextStepOfTheEmptyState(t *testing.T) {
 		Message: "库里没有快照",
 		Actions: []Action{{Kind: ActionSync, Label: "现在同步行情", Primary: true}},
 	}
-	got := buildBrief(nil, empty)
+	got := buildBrief(DataStatus{}, nil, empty)
 	if len(got.Actions) != 1 || got.Actions[0].Kind != ActionSync || !got.Actions[0].Primary {
 		t.Fatalf("the brief lost the next step: %+v", got.Actions)
 	}

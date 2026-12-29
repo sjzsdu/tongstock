@@ -178,6 +178,16 @@ type stockTabData struct {
 	auction    *ui.Async[[]AuctionRow]
 	blocks     *ui.Async[[]BlockMemberRow]
 
+	// aiReads keeps the AI reading of every tab: each tab keeps its
+	// own, so that reading one does not disturb another.
+	aiReads aiReadStates
+	// interpreter is what the tabs ask for a reading. It is nil when
+	// the app has no model: the tabs then show no button at all.
+	interpreter AIInterpretService
+	// navigate goes to another page of the app: a reading offers to open
+	// its own conversation in the AI 助手.
+	navigate func(string)
+
 	companyCatalog companyCatalogCache
 	// projectionAccuracy keeps the answer of the walk-forward check of the
 	// projection, so that a repaint does not walk the history again.
@@ -384,6 +394,16 @@ func stockOverviewPanel(data *stockTabData) {
 		)).Children(func() {
 			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(12))).Children(func() {
 				stockDailyChart(data.detail, data.bars)
+				aiInterpretButton(data.interpreter, aiReadRequest{
+					Tab:      "概览",
+					Label:    "解读这只股票",
+					Title:    func() string { return aiReadSessionTitle(data.sources.code, "概览") },
+					Navigate: data.navigate,
+					Subject:  func() string { return overviewSubject(data.detail.Get()) },
+					Instruction: func() string {
+						return "这只股票当前是什么状态？用户最该注意什么？"
+					},
+				}, &data.aiReads)
 				stockFinanceSummary(data)
 				ui.Show(func() bool { return stockNeedsDataNote(data.detail.Get()) }, func() {
 					ui.Text(func() string { return "数据说明：" + data.detail.Get().Reason }).Style(shellMutedText)
@@ -570,6 +590,16 @@ func stockNewsPanel(data *stockTabData) {
 						ui.Spacer()
 						ui.Segmented(data.sources.newsFilter, "全部", "仅强关联")
 					})
+					aiInterpretButton(data.interpreter, aiReadRequest{
+						Tab:      "资讯",
+						Label:    "解读这些资讯",
+						Title:    func() string { return aiReadSessionTitle(data.sources.code, "资讯") },
+						Navigate: data.navigate,
+						Subject:  func() string { return newsSubject(data.news.Get()) },
+						Instruction: func() string {
+							return "这些资讯里有什么值得注意的？哪些可能真的会影响股价？"
+						},
+					}, &data.aiReads)
 					ui.Show(func() bool { return newsUsesVerticalLayout(windowWidth()) }, func() {
 						ui.Column().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Gap(10))).Children(func() {
 							newsListCard(data, rowsOf)
@@ -737,6 +767,16 @@ func stockIndicatorPanel(data *stockTabData) {
 			ui.Spacer()
 			ui.Segmented(data.sources.indicatorView, "图表", "明细")
 		})
+		aiInterpretButton(data.interpreter, aiReadRequest{
+			Tab:      "技术指标",
+			Label:    "解读这些指标",
+			Title:    func() string { return aiReadSessionTitle(data.sources.code, "技术指标") },
+			Navigate: data.navigate,
+			Subject:  func() string { return indicatorSubject(data.indicators.Get()) },
+			Instruction: func() string {
+				return "这些技术指标说明什么？当前的趋势和超买超卖状态如何？"
+			},
+		}, &data.aiReads)
 		ui.Errored(func(err error, reset func()) {
 			ErrorState(err, reset)
 		}, func() {
@@ -1201,6 +1241,19 @@ func stockAuctionPanel(data *stockTabData) {
 						rows := data.auction.Get()
 						summary := summarizeAuction(rows, lastClose)
 						auctionVerdictCard(summary)
+						// The reading of the auction: the reader sees the path
+						// and the unmatched orders, and asks what they mean.
+						aiInterpretButton(data.interpreter, aiReadRequest{
+							Tab:      "集合竞价",
+							Label:    "解读这次竞价",
+							Title:    func() string { return aiReadSessionTitle(data.sources.code, "集合竞价") },
+							Navigate: data.navigate,
+							Subject:  func() string { return auctionSubject(rows, lastClose) },
+							Instruction: func() string {
+								return "这次集合竞价说明什么？开盘的强弱来自哪里，" +
+									"买盘还是卖盘更主动，用户最该注意什么？"
+							},
+						}, &data.aiReads)
 						ui.Column().Style(shellCardStyle).Children(func() {
 							ui.Row().Style(style.Of(
 								style.Width(style.Fill), style.Gap(shell.Space8),
@@ -1493,6 +1546,16 @@ func stockBlocksPanel(data *stockTabData, navigate func(string)) {
 					rows := data.blocks.Get()
 					groups := groupBlocks(rows)
 					blockSummary(data, groups, navigate)
+					aiInterpretButton(data.interpreter, aiReadRequest{
+						Tab:      "板块归属",
+						Label:    "解读板块归属",
+						Title:    func() string { return aiReadSessionTitle(data.sources.code, "板块归属") },
+						Navigate: data.navigate,
+						Subject:  func() string { return blocksSubject(data.sources.code, rows) },
+						Instruction: func() string {
+							return "这只股票属于哪些板块，这些板块说明它的什么特征？"
+						},
+					}, &data.aiReads)
 					ui.Show(func() bool { return len(groups) > 0 }, func() {
 						ui.ScrollView().Style(style.Of(
 							style.Width(style.Fill), style.Grow(1), style.MinHeight(0),

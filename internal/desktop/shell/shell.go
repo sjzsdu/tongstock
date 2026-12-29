@@ -463,6 +463,10 @@ func (s *Shell) page(r *ui.Route) {
 		s.show(r, RouteTopics, "")
 	case r.Match(RouteResearch):
 		s.show(r, RouteResearch, "")
+	case r.Match(RouteAI):
+		s.show(r, RouteAI, "")
+	case r.Match(RouteAISession):
+		s.show(r, RouteAISession, r.Param("id"))
 	case r.Match(RouteMethodDetail):
 		s.show(r, RouteMethodDetail, r.Param("id"))
 	case r.Match(RouteResearchDetail):

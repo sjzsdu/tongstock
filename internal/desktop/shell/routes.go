@@ -19,17 +19,23 @@ const (
 	RouteMethods   = "/methods"
 	// RouteMethodDetail is the route of one method's detail page. It is a
 	// route page of its own, so it can be reloaded and shared.
-	RouteMethodDetail   = "/methods/{id}"
-	RouteSelection      = "/selection"
-	RouteReview         = "/review"
-	RouteWatchlist      = "/watchlist"
-	RoutePools          = "/pools"
-	RouteChart          = "/chart"
-	RouteMarket         = "/market"
-	RouteBlocks         = "/blocks"
-	RouteUniverse       = "/universe"
-	RouteTopics         = "/topics"
-	RouteResearch       = "/research"
+	RouteMethodDetail = "/methods/{id}"
+	RouteSelection    = "/selection"
+	RouteReview       = "/review"
+	RouteWatchlist    = "/watchlist"
+	RoutePools        = "/pools"
+	RouteChart        = "/chart"
+	RouteMarket       = "/market"
+	RouteBlocks       = "/blocks"
+	RouteUniverse     = "/universe"
+	RouteTopics       = "/topics"
+	RouteResearch     = "/research"
+	// RouteAI is the AI 助手: a conversation in which the assistant
+	// acts in the app on the user’s behalf.
+	RouteAI = "/ai"
+	// RouteAISession is one conversation of the AI 助手, opened by the
+	// reader who wants to go on asking about a reading.
+	RouteAISession      = "/ai/session/{id}"
 	RouteResearchDetail = "/research/{id}"
 	RouteOps            = "/ops"
 	RouteSettings       = "/settings"
@@ -61,7 +67,9 @@ type NavGroup struct {
 // navGroups is the sidebar's information architecture (desktop-shell
 // flow.md), grouped by the order of the daily workflow: 今日 (看盘、决策、
 // 复盘), 行情 (看市场与跟踪标的), 选股 (方法与研究), 交易 (真实持仓与
-// 模拟交易) and 系统 (数据、快照、校验与配置), reach eighteen entries.
+// 模拟交易) and 系统 (数据、校验与配置), reach seventeen entries. The
+// 市场快照 page is not one of them: it is the troubleshooting page of the
+// snapshots, and it is entered from 质量与验收.
 var navGroups = []NavGroup{
 	{Title: "今日", Items: []NavItem{
 		{Path: RouteHome, Title: "首页", Icon: iconHome},
@@ -79,13 +87,13 @@ var navGroups = []NavGroup{
 		{Path: RouteMethods, Title: "我的选股方法", Icon: iconMethods},
 		{Path: RouteSelection, Title: "信号筛选", Icon: iconSelection},
 		{Path: RouteResearch, Title: "AI 研究工作台", Icon: iconResearch},
+		{Path: RouteAI, Title: "AI 助手", Icon: iconAI},
 	}},
 	{Title: "交易", Items: []NavItem{
 		{Path: RoutePositions, Title: "持仓卖出", Icon: iconPositions},
 		{Path: RouteSim, Title: "模拟炒股", Icon: iconSim},
 	}},
 	{Title: "系统", Items: []NavItem{
-		{Path: RouteMarket, Title: "市场快照", Icon: iconMarket},
 		{Path: RouteUniverse, Title: "证券主数据", Icon: iconUniverse},
 		{Path: RouteOps, Title: "质量与验收", Icon: iconOps},
 		{Path: RouteSettings, Title: "配置", Icon: iconSettings},
@@ -128,6 +136,8 @@ var routeTitles = map[string]string{
 	RouteUniverse:     "证券主数据",
 	RouteTopics:       "新闻热点",
 	RouteResearch:     "AI 研究工作台",
+	RouteAI:           "AI 助手",
+	RouteAISession:    "AI 助手",
 	RouteSim:          "模拟炒股",
 	RouteOps:          "质量与验收",
 	RouteSettings:     "配置",
@@ -160,6 +170,8 @@ func routeTitle(path string) string {
 			return routeTitles[RouteResearch]
 		}
 		return routeTitles[RouteResearch] + " · " + code
+	case strings.HasPrefix(path, "/ai/session/"):
+		return routeTitles[RouteAISession]
 	}
 	if t, ok := routeTitles[path]; ok {
 		return t
@@ -185,6 +197,11 @@ func navPathFor(path string) string {
 			return it.Path
 		}
 	}
+	// The market snapshot page is not an entry of the sidebar: it
+	// belongs to 质量与验收, which is where the page is entered from.
+	if path == RouteMarket {
+		return RouteOps
+	}
 	if strings.HasPrefix(path, "/chart/") {
 		return RouteChart
 	}
@@ -197,6 +214,9 @@ func navPathFor(path string) string {
 	if strings.HasPrefix(path, "/research/") {
 		return RouteResearch
 	}
+	if strings.HasPrefix(path, "/ai/session/") {
+		return RouteAI
+	}
 	return ""
 }
 
@@ -207,6 +227,9 @@ func methodPath(id string) string {
 
 // MethodPath returns the route of one method's detail page.
 func MethodPath(id string) string { return methodPath(id) }
+
+// AISessionPath returns the route of one conversation of the AI 助手.
+func AISessionPath(id string) string { return "/ai/session/" + id }
 
 // stockPath returns the route of one stock's detail page.
 func stockPath(code string) string {

@@ -38,7 +38,13 @@ type OpsDiagnostics interface {
 // OpsPage is 质量与验收: the diagnosis of the system, the gate
 // configuration, the quick verification, the daily closed loop, the
 // reconciliation and the lineage of the formal database.
-func OpsPage(svc OpsService) shell.Page {
+//
+// navigate goes to another route of the shell. The market snapshot page
+// is not an entry of the sidebar: it is the troubleshooting page of the
+// snapshots, and the diagnosis links to it, so that the reason a
+// snapshot is not ready is one click away. navigate may be nil: the page
+// then shows everything but the link.
+func OpsPage(svc OpsService, navigate func(string)) shell.Page {
 	return func(string) {
 		revision := ui.NewSignal(0)
 		var gateRows []GateRow
@@ -141,7 +147,7 @@ func OpsPage(svc OpsService) shell.Page {
 						LoadingRows(2)
 					})
 					ui.Show(func() bool { return diagnosticsReady.Get() > 0 }, func() {
-						opsDiagnostics(diagnostics)
+						opsDiagnostics(diagnostics, navigate)
 					})
 				})
 				collapsibleCard("数据质量", "配置来自质量门默认配置；快速验证只跑数据质量与回测黄金集两个门。", openQuality, func() {
@@ -238,7 +244,7 @@ func OpsPage(svc OpsService) shell.Page {
 // opsDiagnostics is the diagnosis section: the watermarks of the data, the
 // counts of what the user keeps, the paradigm alerts and the background
 // tasks.
-func opsDiagnostics(view DiagnosticsView) {
+func opsDiagnostics(view DiagnosticsView, navigate func(string)) {
 	DeskTable(DeskTableOptions{
 		Columns: []PageColumn{{"item", "项目"}, {"value", "值"}},
 		Rows: func() []PageRow {
@@ -253,6 +259,14 @@ func opsDiagnostics(view DiagnosticsView) {
 			}
 		},
 		EmptyTitle: "没有诊断数据",
+	})
+	// The snapshot page itself is not an entry of the sidebar: the
+	// diagnosis is where it is entered from, right below the rows that
+	// say how the newest snapshot stands.
+	ui.Show(func() bool { return navigate != nil }, func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+			ui.Button("查看快照详情").OnClick(func() { navigate(shell.RouteMarket) })
+		})
 	})
 	DeskTable(DeskTableOptions{
 		Columns: []PageColumn{{"time", "时间"}, {"title", "标题"}, {"detail", "说明"}, {"severity", "级别"}},
