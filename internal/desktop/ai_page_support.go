@@ -26,22 +26,6 @@ func aiMessagesEqual(a, b []aiMessage) bool {
 	return true
 }
 
-// aiCallsEqual says whether two lists of tool calls are the same.
-func aiCallsEqual(a, b []aiCallState) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i].Call != b[i].Call {
-			return false
-		}
-		if a[i].Pending != b[i].Pending {
-			return false
-		}
-	}
-	return true
-}
-
 // aiSessionsEqual says whether two lists of conversations are the same.
 func aiSessionsEqual(a, b []AISessionView) bool {
 	if len(a) != len(b) {

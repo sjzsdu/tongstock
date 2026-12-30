@@ -37,12 +37,6 @@ type aiMessage struct {
 	Calls   []AISessionCall
 }
 
-// aiCallState is one tool call as the page draws it.
-type aiCallState struct {
-	Call    AISessionCall
-	Pending bool
-}
-
 // aiApprover is the page's half of the destructive-call handshake: the
 // assistant asks, the page shows a card and waits for the user's word.
 type aiApprover struct {
@@ -105,7 +99,6 @@ func AIPage(svc AIService) shell.Page {
 
 		revision := ui.NewSignal(0)
 		messages := ui.NewSignalFunc([]aiMessage{}, aiMessagesEqual)
-		calls := ui.NewSignalFunc([]aiCallState{}, aiCallsEqual)
 		streaming := ui.NewSignal("")
 		busy := ui.NewSignal(false)
 		input := ui.NewSignal("")
@@ -155,7 +148,6 @@ func AIPage(svc AIService) shell.Page {
 				post(func() {
 					currentID.Set(session.ID)
 					messages.Set(aiMessagesOf(session))
-					calls.Set(nil)
 					streaming.Set("")
 					pendingID.Set("")
 				})
@@ -173,7 +165,6 @@ func AIPage(svc AIService) shell.Page {
 				post(func() {
 					currentID.Set(session.ID)
 					messages.Set(nil)
-					calls.Set(nil)
 					streaming.Set("")
 					pendingID.Set("")
 					loadSessions()
@@ -196,6 +187,25 @@ func AIPage(svc AIService) shell.Page {
 					loadSessions()
 				})
 			}()
+		}
+
+		// pending is what the assistant has said in this answer: it is
+		// shown as it comes, and it joins the conversation when the turn
+		// moves on. Without that, the words vanish with the stream and
+		// the reader is left with a question that was never answered.
+		pending := ""
+		// flushPending puts what the assistant said into the
+		// conversation, so that the words stay on the page.
+		flushPending := func() {
+			text := strings.TrimSpace(pending)
+			pending = ""
+			streaming.Set("")
+			if text == "" {
+				return
+			}
+			messages.Update(func(list []aiMessage) []aiMessage {
+				return append(list, aiMessage{Role: "assistant", Content: text})
+			})
 		}
 
 		// send runs one turn of the conversation and follows it.
@@ -246,8 +256,13 @@ func AIPage(svc AIService) shell.Page {
 						switch event.Kind {
 						case AIEventText:
 							streaming.Set(event.Text)
+							pending += event.Text
 						case AIEventTool, AIEventConfirm:
-							applyAICall(calls, event.Call)
+							// The assistant said something before it
+							// acted: those words belong to the
+							// conversation too.
+							flushPending()
+							applyAICall(messages, event.Call)
 							if event.Kind == AIEventConfirm {
 								pendingID.Set(event.Call.ID)
 							}
@@ -258,9 +273,14 @@ func AIPage(svc AIService) shell.Page {
 							}
 						case AIEventErr:
 							status.Set(event.Err)
-							streaming.Set("")
+							flushPending()
 						case AIEventDone:
-							streaming.Set("")
+							// The turn is over: its answer joins the
+							// conversation and stays on the page.
+							if answer := strings.TrimSpace(event.Text); answer != "" {
+								pending = answer
+							}
+							flushPending()
 						}
 					})
 				}
@@ -278,19 +298,21 @@ func AIPage(svc AIService) shell.Page {
 				return
 			}
 			pendingID.Set("")
-			calls.Update(func(list []aiCallState) []aiCallState {
-				out := make([]aiCallState, 0, len(list))
-				for _, item := range list {
-					if item.Call.ID == id {
-						item.Pending = false
+			messages.Update(func(list []aiMessage) []aiMessage {
+				out := make([]aiMessage, len(list))
+				copy(out, list)
+				for i := range out {
+					for j := range out[i].Calls {
+						if out[i].Calls[j].ID != id {
+							continue
+						}
 						if approved {
-							item.Call.Status = string(aisession.ToolStatusRunning)
+							out[i].Calls[j].Status = string(aisession.ToolStatusRunning)
 						} else {
-							item.Call.Status = string(aisession.ToolStatusRejected)
-							item.Call.Result = "你拒绝了这次操作，已跳过。"
+							out[i].Calls[j].Status = string(aisession.ToolStatusRejected)
+							out[i].Calls[j].Result = "你拒绝了这次操作，已跳过。"
 						}
 					}
-					out = append(out, item)
 				}
 				return out
 			})
@@ -304,66 +326,37 @@ func AIPage(svc AIService) shell.Page {
 			})
 			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(16), style.Align(style.Start), style.Grow(1), style.MinHeight(0))).Children(func() {
 				// The conversation.
-				ui.Column().Style(style.Of(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Gap(12))).Children(func() {
+				// The column fills the window: the conversation takes
+				// the room above, and the input stays at the bottom.
+				ui.Column().Style(style.Of(
+					style.Grow(1), style.Width(style.Fill), style.Height(style.Fill),
+					style.MinHeight(0), style.Gap(12),
+				)).Children(func() {
 					aiStatusBanner(svc, status)
 					ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))).Children(func() {
 						ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(12))).Children(func() {
-							aiEmptyState(svc, currentID, newSession)
 							ui.For(func() []aiMessage { return messages.Get() },
 								func(m aiMessage) string { return m.Role + "-" + m.Content },
 								func(m aiMessage) {
 									aiMessageBubble(m)
-								})
-							ui.For(func() []aiCallState { return calls.Get() },
-								func(c aiCallState) string { return c.Call.ID },
-								func(c aiCallState) {
-									aiCallCard(c, answerCall)
+									// The work the assistant did belongs to the
+									// words that asked for it, so the page
+									// shows them in the order they happened.
+									ui.For(func() []AISessionCall { return m.Calls },
+										func(c AISessionCall) string { return c.ID },
+										func(c AISessionCall) {
+											aiCallCard(c, pendingID, answerCall)
+										})
 								})
 							ui.Show(func() bool { return streaming.Get() != "" }, func() {
-								ui.Text(func() string { return streaming.Get() }).Style(shellBodyText)
+								markdownView(streaming.Get())
 							})
 						})
 					})
 					aiComposer(input, busy, send)
 				})
 				// The list of conversations.
-				ui.Column().Style(style.Of(style.Width(240), style.NoShrink(true), style.Gap(8))).Children(func() {
-					SectionCard("历史会话", "会话保存在本地，关掉软件也在。", func() {
-						ui.Show(func() bool { return len(sessions.Get()) == 0 }, func() {
-							ui.Text("还没有历史会话").Style(shellMutedText)
-						})
-						ui.For(func() []AISessionView { return sessions.Get() },
-							func(s AISessionView) string { return s.ID },
-							func(s AISessionView) {
-								ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(4), style.Align(style.Center))).Children(func() {
-									selected := func() bool { return currentID.Get() == s.ID }
-									label := s.Title
-									if strings.TrimSpace(label) == "" {
-										label = "未命名会话"
-									}
-									ui.Column().Style(style.Of(style.Gap(2), style.Grow(1))).Children(func() {
-										ui.Text(label).
-											Style(style.Of(
-												style.FontSize(shell.FontSizeBody),
-												style.TextColor(func() style.Color {
-													if selected() {
-														return shell.Primary
-													}
-													return shell.TextMuted
-												}),
-												style.Cursor(style.CursorPointer),
-											)).
-											OnClick(func() { openSession(s.ID) })
-										ui.Text(func() string { return aiSessionAge(s) }).Style(style.Of(
-											style.FontSize(shell.FontSizeMuted),
-											style.TextColor(shell.TextMuted),
-										))
-									})
-									ui.Button("删").Label("删除会话 " + label).OnClick(func() { deleteSession(s.ID) })
-								})
-							})
-					})
-				})
+				aiSessionsPanel(sessions, currentID, openSession, deleteSession)
 			})
 		})
 		// The conversations are read as the page opens, and the route may
@@ -376,27 +369,37 @@ func AIPage(svc AIService) shell.Page {
 	}
 }
 
-// applyAICall records a tool call in the page: a call that starts shows
-// as running, and the call that ends replaces it.
-func applyAICall(signal *ui.Signal[[]aiCallState], call AISessionCall) {
-	signal.Update(func(list []aiCallState) []aiCallState {
-		out := make([]aiCallState, 0, len(list)+1)
-		found := false
-		for _, item := range list {
-			if item.Call.ID == call.ID {
-				item.Call = call
-				// A call that stops waiting for the user
-				// no longer waits: it ran, or it’s refused.
-				if call.Status != string(aisession.ToolStatusNeedsConfirm) {
-					item.Pending = false
+// applyAICall records a tool call in the conversation: a call that starts
+// shows as running, and the call that ends replaces it.
+//
+// The call belongs to the assistant's message that asked for it, so the
+// page shows the words and the work in the order they happened, and a
+// conversation that is opened again shows its work too.
+func applyAICall(messages *ui.Signal[[]aiMessage], call AISessionCall) {
+	messages.Update(func(list []aiMessage) []aiMessage {
+		out := make([]aiMessage, len(list))
+		copy(out, list)
+		for i := range out {
+			for j := range out[i].Calls {
+				if out[i].Calls[j].ID != call.ID {
+					continue
 				}
-				found = true
+				calls := make([]AISessionCall, len(out[i].Calls))
+				copy(calls, out[i].Calls)
+				calls[j] = call
+				out[i].Calls = calls
+				return out
 			}
-			out = append(out, item)
 		}
-		if !found {
-			out = append(out, aiCallState{Call: call, Pending: call.Status == string(aisession.ToolStatusNeedsConfirm)})
+		// A call nobody asked for in words still belongs to the
+		// assistant: it gets a message of its own.
+		if len(out) == 0 || out[len(out)-1].Role != "assistant" {
+			out = append(out, aiMessage{Role: "assistant"})
 		}
+		last := len(out) - 1
+		calls := make([]AISessionCall, 0, len(out[last].Calls)+1)
+		calls = append(calls, out[last].Calls...)
+		out[last].Calls = append(calls, call)
 		return out
 	})
 }
@@ -461,17 +464,16 @@ func aiMessageBubble(message aiMessage) {
 					return shell.Primary
 				}),
 			))
-			ui.Text(message.Content).Style(style.Of(
-				style.FontSize(shell.FontSizeBody),
-				style.TextColor(shell.Text),
-			))
+			// The words of a message are Markdown: the assistant
+			// writes them that way, so they are drawn that way too.
+			markdownView(message.Content)
 		})
 	})
 }
 
 // aiCallCard draws one tool call: what the assistant did, and what came
 // of it. A call that removes something waits here for the user's word.
-func aiCallCard(item aiCallState, answer func(string, bool)) {
+func aiCallCard(call AISessionCall, pending *ui.Signal[string], answer func(string, bool)) {
 	ui.Column().Style(style.Of(
 		style.Width(style.Fill),
 		style.Padding(12),
@@ -479,7 +481,7 @@ func aiCallCard(item aiCallState, answer func(string, bool)) {
 		style.Radius(shell.Radius10),
 		style.Background(shell.Surface),
 		style.BorderColor(func() style.Color {
-			switch item.Call.Status {
+			switch call.Status {
 			case string(aisession.ToolStatusFailed):
 				return shell.StatusBlocked
 			case string(aisession.ToolStatusDone):
@@ -492,16 +494,16 @@ func aiCallCard(item aiCallState, answer func(string, bool)) {
 	)).Children(func() {
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
 			ui.Text(func() string {
-				if item.Call.Title != "" {
-					return item.Call.Title
+				if call.Title != "" {
+					return call.Title
 				}
-				return item.Call.Name
+				return call.Name
 			}).Style(shellSectionTitle)
 			ui.Spacer()
-			ui.Badge(func() string { return aiCallStatusText(item.Call.Status) }).Style(style.Of(
+			ui.Badge(func() string { return aiCallStatusText(call.Status) }).Style(style.Of(
 				style.FontSize(shell.FontSizeMuted),
 				style.TextColor(func() style.Color {
-					switch item.Call.Status {
+					switch call.Status {
 					case string(aisession.ToolStatusFailed):
 						return shell.StatusBlocked
 					case string(aisession.ToolStatusDone):
@@ -512,20 +514,20 @@ func aiCallCard(item aiCallState, answer func(string, bool)) {
 				}),
 			))
 		})
-		if detail := strings.TrimSpace(item.Call.Detail); detail != "" {
+		if detail := strings.TrimSpace(call.Detail); detail != "" {
 			ui.Text(detail).Style(shellMutedText)
 		}
-		if result := strings.TrimSpace(item.Call.Result); result != "" {
+		if result := strings.TrimSpace(call.Result); result != "" {
 			ui.Text(result).Style(shellBodyText)
 		}
-		if errText := strings.TrimSpace(item.Call.Error); errText != "" {
+		if errText := strings.TrimSpace(call.Error); errText != "" {
 			ui.Text(errText).Style(shellErrorText)
 		}
-		ui.Show(func() bool { return item.Pending }, func() {
+		ui.Show(func() bool { return pending.Get() == call.ID }, func() {
 			ui.Row().Style(style.Of(style.Gap(8), style.Align(style.Center))).Children(func() {
 				ui.Text("这个操作会改动你已有的数据，确认后助手才会执行。").Style(shellMutedText)
-				ui.Button("取消").OnClick(func() { answer(item.Call.ID, false) })
-				ui.PrimaryButton("确认执行").OnClick(func() { answer(item.Call.ID, true) })
+				ui.Button("取消").OnClick(func() { answer(call.ID, false) })
+				ui.PrimaryButton("确认执行").OnClick(func() { answer(call.ID, true) })
 			})
 		})
 	})
@@ -547,26 +549,6 @@ func aiCallStatusText(status string) string {
 	default:
 		return status
 	}
-}
-
-// aiEmptyState is what the page shows before the first message: what the
-// assistant can do, and a button that starts the conversation.
-func aiEmptyState(svc AIService, currentID *ui.Signal[string], newSession func()) {
-	ui.Show(func() bool { return currentID.Get() == "" }, func() {
-		SectionCard("让 AI 替你动手", "它会用软件里真实的功能去做事，做完在对话里告诉你结果。", func() {
-			ui.For(func() []string {
-				return []string{
-					"把 600519 贵州茅台加入自选股，放到「核心池」",
-					"把今天选出来的票都加入今日复盘",
-					"创建一个股票池：流通市值大于 50 亿、排除 ST",
-					"我的自选股现在有哪些？",
-				}
-			}, func(text string) string { return text }, func(text string) {
-				ui.Text("· " + text).Style(shellBodyText)
-			})
-			ui.Button("开始新会话").OnClick(newSession)
-		})
-	})
 }
 
 // aiStatusBanner says why the assistant may not run, when it may not.
@@ -597,6 +579,17 @@ func aiComposer(input *ui.Signal[string], busy *ui.Signal[bool], send func()) {
 		ui.TextArea(input).
 			Placeholder("告诉助手你想做什么，例如：把 600519 加入今日复盘").
 			Lines(1, 4).
+			// Enter sends, Shift+Enter keeps writing. The area would
+			// otherwise take Enter for a new line, and the task would
+			// never be sent: the reader would only see the cursor move
+			// to the next line. Cmd+Enter sends too, as the area does.
+			OnTextKey(func(key ui.TextKey) bool {
+				if key.Key != ui.KeyEnter || key.Mods&ui.Shift != 0 {
+					return false
+				}
+				send()
+				return true
+			}).
 			OnSubmit(send).
 			Label("AI 助手的输入框")
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
@@ -605,13 +598,4 @@ func aiComposer(input *ui.Signal[string], busy *ui.Signal[bool], send func()) {
 			ui.PrimaryButton("发送").Disabled(func() bool { return busy.Get() }).OnClick(send)
 		})
 	})
-}
-
-// aiSessionAge says when the session was last used, in the words a
-// reader scans a list with.
-func aiSessionAge(session AISessionView) string {
-	if session.UpdatedAt.IsZero() {
-		return ""
-	}
-	return session.UpdatedAt.Format("01-02 15:04")
 }

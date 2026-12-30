@@ -33,7 +33,7 @@ func reviewColumns(horizons []int) []PageColumn {
 	cols := []PageColumn{
 		{"code", "代码"}, {"name", "名称"}, {"note", "来源 / 备注"},
 		{"added_price", "加入价"},
-		{"latest", "最新价"}, {"latest_pct", "最新涨跌"},
+		{"latest", "最新价"}, {"latest_pct", "最新涨跌"}, {"today_pct", "今日涨跌"},
 	}
 	for _, h := range horizons {
 		cols = append(cols, PageColumn{fmt.Sprintf("d%d", h), fmt.Sprintf("第%d日", h)})
@@ -89,6 +89,7 @@ func reviewRows(view ReviewView) []PageRow {
 			"added_price": fmt.Sprintf("%.2f", r.AddedPrice),
 			"latest":      reviewPriceText(r.LatestPrice),
 			"latest_pct":  reviewPctText(r.LatestReturn),
+			"today_pct":   reviewPctText(r.TodayReturn),
 			"maxgain":     reviewPctText(r.MaxGain),
 			"maxdd":       reviewPctText(r.MaxDrawdown),
 			"op":          "",

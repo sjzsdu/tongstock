@@ -61,8 +61,17 @@ func (a *autoSyncer) tick() bool {
 }
 
 // run ticks until stop is closed. One goroutine owns the tick, so last is
-// never written from two places.
+// never written from two places. The first tick happens at start-up, so that
+// opening the app syncs the watched codes right away instead of waiting a
+// whole interval for the first one — the same "run once on boot" behaviour
+// the other schedulers have.
 func (a *autoSyncer) run(every time.Duration, stop <-chan struct{}) {
+	select {
+	case <-stop:
+		return
+	default:
+	}
+	a.tick()
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {

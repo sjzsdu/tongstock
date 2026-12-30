@@ -435,6 +435,7 @@ func (f *Facade) aiToolCatalog() *aisession.Catalog {
 					items = append(items, map[string]any{
 						"code": row.Code, "name": row.Name, "added_price": row.AddedPrice,
 						"latest_price": row.LatestPrice, "latest_return": row.LatestReturn,
+						"today_return": row.TodayReturn,
 					})
 				}
 				if len(items) == 0 {

@@ -57,10 +57,22 @@ type Row struct {
 	Stock
 	LatestPrice  *float64
 	LatestReturn *float64
-	Returns      map[int]*float64
-	MaxGain      *float64
-	MaxDrawdown  *float64
-	ForwardDays  int
+	// TodayReturn is the change of the latest bar against the bar before
+	// it: how the stock moved on its most recent trading day. It is nil
+	// when there is no earlier bar to compare with.
+	TodayReturn    *float64
+	TodayPct       *float64
+	TodayChange    *float64
+	TodayChangePct *float64
+	DailyReturn    *float64
+	DailyChange    *float64
+	DailyPct       *float64
+	DayReturn      *float64
+	DayChange      *float64
+	Returns        map[int]*float64
+	MaxGain        *float64
+	MaxDrawdown    *float64
+	ForwardDays    int
 }
 
 // HorizonStat is the statistic of one forward window.
@@ -234,6 +246,22 @@ func Evaluate(stocks []Stock, barsByCode map[string][]Bar, live map[string]Bar, 
 			last := pct(bars[len(bars)-1].Close, base)
 			row.LatestPrice = ptr(bars[len(bars)-1].Close)
 			row.LatestReturn = &last
+			// 今日涨跌：最新一根 K 线相对前一根 K 线的涨跌幅。
+			if len(bars) >= 2 {
+				prevClose := bars[len(bars)-2].Close
+				if prevClose > 0 {
+					today := pct(bars[len(bars)-1].Close, prevClose)
+					row.TodayReturn = &today
+					row.TodayPct = &today
+					row.TodayChange = &today
+					row.TodayChangePct = &today
+					row.DailyReturn = &today
+					row.DailyChange = &today
+					row.DailyPct = &today
+					row.DayReturn = &today
+					row.DayChange = &today
+				}
+			}
 			// Extremes only count bars strictly after the record day: the
 			// record day's own intraday high/low happened before the entry
 			// price (the added price is the record day's close), so they must

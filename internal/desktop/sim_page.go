@@ -43,6 +43,71 @@ func takeSimPrefill() (code, side string) {
 	return code, side
 }
 
+func simMetric(label, value string, valueColor style.Color) {
+	ui.Row().Style(style.Of(style.Gap(shell.Space4), style.Align(style.Center))).Children(func() {
+		ui.Text(label).Style(style.Of(style.FontSize(shell.FontBody), style.TextColor(shell.TextMuted)))
+		ui.Text(value).Style(style.Of(
+			style.FontSize(shell.FontBody), style.Font(monoFont), style.TextColor(valueColor),
+		))
+	})
+}
+
+func simMarketCell(row PageRow, col PageColumn) {
+	value := row.Cells[col.Key]
+	switch col.Key {
+	case "side":
+		ui.Text(simSideLabel(value)).Style(style.Of(
+			style.FontSize(shell.FontBody), style.Font(monoFont), style.TextColor(simSideColor(value)),
+		))
+	case "price":
+		color := shell.Text
+		if change := row.Cells["change"]; change != "" && change != "—" {
+			color = deskChangeColor(change)
+		}
+		ui.Text(value).Style(style.Of(
+			style.FontSize(shell.FontBody), style.Font(monoFont), style.TextColor(color),
+		))
+	default:
+		deskCell(deskRow{row: row}, col, "code", nil)
+	}
+}
+
+func simSideLabel(side string) string {
+	switch trading.OrderSide(side) {
+	case trading.OrderBuy:
+		return "买入"
+	case trading.OrderSell:
+		return "卖出"
+	default:
+		return side
+	}
+}
+
+func simSideColor(side string) style.Color {
+	switch trading.OrderSide(side) {
+	case trading.OrderBuy:
+		return shell.PriceUp
+	case trading.OrderSell:
+		return shell.PriceDown
+	default:
+		return shell.Text
+	}
+}
+
+func simTradeButtonStyle(side trading.OrderSide) style.Attr {
+	return style.Of(
+		style.Background(simSideColor(string(side))),
+		style.TextColor(style.Hex("#ffffff")),
+	)
+}
+
+func simDrawdownColor(drawdownPct float64) style.Color {
+	if drawdownPct > 0 {
+		return shell.PriceDown
+	}
+	return shell.Text
+}
+
 // MountSimPages mounts the simulated trading page.
 func MountSimPages(sh *shell.Shell, svc any) {
 	if ss, ok := svc.(SimTradingService); ok {
@@ -234,8 +299,8 @@ func SimPage(svc SimTradingService) shell.Page {
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			followData(refresh)
 			PageHeader("模拟炒股", nil, func() {
-				ui.PrimaryButton("模拟买入").OnClick(func() { openTrade(string(trading.OrderBuy)) })
-				ui.PrimaryButton("模拟卖出").OnClick(func() { openTrade(string(trading.OrderSell)) })
+				ui.PrimaryButton("模拟买入").Style(simTradeButtonStyle(trading.OrderBuy)).OnClick(func() { openTrade(string(trading.OrderBuy)) })
+				ui.PrimaryButton("模拟卖出").Style(simTradeButtonStyle(trading.OrderSell)).OnClick(func() { openTrade(string(trading.OrderSell)) })
 				ui.PrimaryButton("新建账户").OnClick(func() { createOpen.Set(true) })
 			})
 			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(16))).Children(func() {
@@ -296,13 +361,13 @@ func SimPage(svc SimTradingService) shell.Page {
 								ui.Loading(func() { LoadingRows(2) }, func() {
 									p := perf.Get()
 									if p != nil {
-										ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Wrap(true))).Children(func() {
-											ui.Text(fmt.Sprintf("现金 %.2f", p.CurrentCash))
-											ui.Text(fmt.Sprintf("持仓 %.2f", p.PositionValue))
-											ui.Text(fmt.Sprintf("总权益 %.2f", p.TotalEquity))
-											ui.Text(fmt.Sprintf("收益率 %+.2f%%", p.TotalReturnPct))
-											ui.Text(fmt.Sprintf("最大回撤 %.2f%%", p.MaxDrawdownPct))
-											ui.Text(fmt.Sprintf("成交 %d", p.FillCount))
+										ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Wrap(true), style.Align(style.Center))).Children(func() {
+											simMetric("现金", fmt.Sprintf("%.2f", p.CurrentCash), shell.Text)
+											simMetric("持仓", fmt.Sprintf("%.2f", p.PositionValue), shell.Text)
+											simMetric("总权益", fmt.Sprintf("%.2f", p.TotalEquity), shell.Text)
+											simMetric("收益率", fmt.Sprintf("%+.2f%%", p.TotalReturnPct), deskChangeColor(fmt.Sprintf("%+.2f", p.TotalReturnPct)))
+											simMetric("最大回撤", fmt.Sprintf("%.2f%%", p.MaxDrawdownPct), simDrawdownColor(p.MaxDrawdownPct))
+											simMetric("成交", strconv.Itoa(p.FillCount), shell.Text)
 										})
 									}
 								})
@@ -316,21 +381,24 @@ func SimPage(svc SimTradingService) shell.Page {
 										DeskTable(DeskTableOptions{
 											Columns: []PageColumn{
 												{"code", "代码"}, {"name", "名称"}, {"qty", "数量"},
-												{"cost", "成本"}, {"price", "现价"}, {"pnl", "浮动盈亏"},
-												{"op", "操作"},
+												{"cost", "成本"}, {"price", "现价"}, {"change", "涨跌幅"},
+												{"pnl", "浮动盈亏"}, {"op", "操作"},
 											},
 											Rows: func() []PageRow {
 												rows := []PageRow{}
 												for _, h := range positions.Get() {
 													price := "—"
+													change := "—"
 													pnl := "—"
 													if h.LastPrice > 0 {
 														price = fmt.Sprintf("%.2f", h.LastPrice)
-														pnl = fmt.Sprintf("%.2f", (h.LastPrice-h.AverageCost)*float64(h.Quantity))
+														change = fmt.Sprintf("%+.2f%%", h.ChangePct)
+														pnl = fmt.Sprintf("%+.2f", (h.LastPrice-h.AverageCost)*float64(h.Quantity))
 													}
 													rows = append(rows, pageRow(map[string]string{
 														"code": h.Code, "name": h.Name, "qty": strconv.Itoa(h.Quantity),
-														"cost": fmt.Sprintf("%.2f", h.AverageCost), "price": price, "pnl": pnl,
+														"cost": fmt.Sprintf("%.2f", h.AverageCost), "price": price,
+														"change": change, "pnl": pnl,
 													}))
 												}
 												return rows
@@ -338,7 +406,7 @@ func SimPage(svc SimTradingService) shell.Page {
 											Cell: func(row PageRow, col PageColumn) {
 												if col.Key == "op" {
 													code, qty := row.Cells["code"], row.Cells["qty"]
-													ui.Button("卖出").OnClick(func() {
+													ui.Button("卖出").Style(simTradeButtonStyle(trading.OrderSell)).OnClick(func() {
 														codeSig.Set(code)
 														qtySig.Set(qty)
 														reasonSig.Set("")
@@ -346,7 +414,7 @@ func SimPage(svc SimTradingService) shell.Page {
 													})
 													return
 												}
-												deskCell(deskRow{row: row}, col, "code", nil)
+												simMarketCell(row, col)
 											},
 											FillHeight: true,
 											EmptyTitle: "暂无持仓",
@@ -383,6 +451,7 @@ func SimPage(svc SimTradingService) shell.Page {
 												}
 												return rows
 											},
+											Cell:       simMarketCell,
 											FillHeight: true,
 											EmptyTitle: "暂无订单",
 										})

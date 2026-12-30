@@ -29,6 +29,7 @@ type Position struct {
 	AccruedFees float64   `json:"accrued_fees"`
 	BuyDate     time.Time `json:"buy_date"`
 	LastPrice   float64   `json:"last_price"`
+	ChangePct   float64   `json:"change_pct"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 

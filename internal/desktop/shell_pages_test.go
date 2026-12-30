@@ -3,9 +3,12 @@ package desktop
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
+	"github.com/sjzsdu/tongstock/internal/simtrading"
+	"github.com/sjzsdu/tongstock/internal/trading"
 )
 
 // fakeShellService is what the pages of the shell read: the stock, and
@@ -260,5 +263,66 @@ func TestTheChartRouteShowsTheChartPage(t *testing.T) {
 	}
 	if tt.HasText("页面内容尚未接入。") {
 		t.Fatalf("the placeholder is still there; texts %q", tt.Texts())
+	}
+}
+
+type fakeSimPageService struct {
+	SimTradingService
+}
+
+func (f *fakeSimPageService) SimListAccounts(context.Context) ([]simtrading.Account, error) {
+	return []simtrading.Account{{ID: "acc-1", Name: "测试账户"}}, nil
+}
+
+func (f *fakeSimPageService) SimPositions(context.Context, string) ([]simtrading.Position, error) {
+	return []simtrading.Position{{
+		AccountID: "acc-1", Code: "600519", Name: "贵州茅台", Quantity: 100,
+		AverageCost: 10, LastPrice: 10.5, ChangePct: 5,
+	}}, nil
+}
+
+func (f *fakeSimPageService) SimOrders(context.Context, string) ([]simtrading.Order, error) {
+	return []simtrading.Order{{
+		ID: "order-1", AccountID: "acc-1", Code: "600519", Side: trading.OrderBuy,
+		Quantity: 100, Status: "filled", CreatedAt: time.Date(2026, 12, 30, 10, 0, 0, 0, time.Local),
+	}}, nil
+}
+
+func (f *fakeSimPageService) SimPerformance(context.Context, string) (*simtrading.Performance, error) {
+	return &simtrading.Performance{
+		CurrentCash: 900000, PositionValue: 1050, TotalEquity: 901050,
+		TotalReturnPct: 1.25, MaxDrawdownPct: 2.5, FillCount: 1,
+	}, nil
+}
+
+func TestTheSimPageShowsPositionChangeAndColoredDirectionLabels(t *testing.T) {
+	sh := shell.New(shell.Options{})
+	sh.Register(shell.RouteSim, SimPage(&fakeSimPageService{}))
+	tt := ui.NewTester(sh.View(), 1280, 800)
+
+	sh.Navigate(shell.RouteSim)
+	settle(tt)
+
+	for _, want := range []string{
+		"当前持仓", "涨跌幅", "+5.00%", "+50.00", "买入",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("the sim page does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("buy") {
+		t.Fatalf("the order side still shows the raw enum; texts %q", tt.Texts())
+	}
+	if simSideColor(string(trading.OrderBuy)) != shell.PriceUp {
+		t.Fatal("buy side should use the rising/red color")
+	}
+	if simSideColor(string(trading.OrderSell)) != shell.PriceDown {
+		t.Fatal("sell side should use the falling/green color")
+	}
+	if simDrawdownColor(2.5) != shell.PriceDown {
+		t.Fatal("a drawdown should use the falling/green color")
+	}
+	if deskChangeColor("+1.25%") != shell.PriceUp || deskChangeColor("-1.25%") != shell.PriceDown {
+		t.Fatal("change values should use the market direction colors")
 	}
 }

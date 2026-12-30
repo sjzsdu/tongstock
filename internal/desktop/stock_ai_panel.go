@@ -264,13 +264,8 @@ func aiReadCard(state *aiReadState, req aiReadRequest) {
 				ui.Text(func() string { return state.modelOf() }).Style(shellMutedText)
 			})
 		})
-		ui.For(func() []string {
-			return aiParagraphs(state.textOf())
-		},
-			func(p string) string { return p },
-			func(p string) {
-				ui.Text(p).Style(shellBodyText)
-			})
+		// The reading is Markdown, as the assistant writes it.
+		markdownView(state.textOf())
 		// The reading is a conversation: the reader may want to ask more
 		// about the same data.
 		ui.Show(func() bool {
@@ -283,25 +278,6 @@ func aiReadCard(state *aiReadState, req aiReadRequest) {
 			})
 		})
 	})
-}
-
-// aiParagraphs splits a reading into the paragraphs it is made of, so
-// that each one is a line of its own.
-func aiParagraphs(text string) []string {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return nil
-	}
-	parts := strings.Split(text, "\n")
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		out = append(out, part)
-	}
-	return out
 }
 
 // startAIRead asks the model to read what the tab shows.

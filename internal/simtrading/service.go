@@ -365,8 +365,11 @@ func (s *Service) Positions(accountID string) ([]Position, error) {
 	}
 	for i := range positions {
 		p := &positions[i]
-		if price, _, _, _, _, ok, _ := s.quote(p.Code); ok && price > 0 {
-			p.LastPrice = price
+		if snapshot, err := s.loadMarket(p.Code); err == nil && snapshot.Close > 0 {
+			p.LastPrice = snapshot.Close
+			if snapshot.PreClose > 0 {
+				p.ChangePct = (snapshot.Close - snapshot.PreClose) / snapshot.PreClose * 100
+			}
 			_ = s.store.UpsertPosition(p)
 		}
 	}
@@ -558,14 +561,6 @@ func (s *Service) loadMarket(code string) (trading.MarketSnapshot, error) {
 		LimitDown:      limitDown,
 		Board:          board,
 	}, nil
-}
-
-func (s *Service) quote(code string) (float64, float64, float64, bool, trading.Board, bool, error) {
-	snap, err := s.loadMarket(code)
-	if err != nil {
-		return 0, 0, 0, false, trading.BoardMain, false, err
-	}
-	return snap.Close, snap.LimitUp, snap.LimitDown, snap.Suspended, snap.Board, true, nil
 }
 
 func (s *Service) nameOf(code string) string {

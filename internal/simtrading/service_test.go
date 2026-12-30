@@ -74,7 +74,7 @@ func TestAccountAndMarketBuy(t *testing.T) {
 	svc, store := newTestService(t)
 	base := time.Date(2026, 3, 2, 10, 0, 0, 0, time.Local)
 	svc.now = func() time.Time { return base }
-	seedSimPrice(t, store, "600519", 10, 10)
+	seedSimPrice(t, store, "600519", 10, 9.8)
 
 	acc, err := svc.CreateAccount("", 0)
 	if err != nil {
@@ -117,6 +117,9 @@ func TestAccountAndMarketBuy(t *testing.T) {
 	}
 	if len(positions) != 1 || positions[0].Quantity != 100 || !approx(positions[0].AverageCost, fill.Price) {
 		t.Fatalf("positions = %+v", positions)
+	}
+	if !approx(positions[0].ChangePct, (10-9.8)/9.8*100) {
+		t.Fatalf("change pct = %.4f, want %.4f", positions[0].ChangePct, (10-9.8)/9.8*100)
 	}
 
 	perf, err := svc.Performance(acc.ID)

@@ -679,10 +679,10 @@ func TestTheChromeAsksAgainWhenASyncEnds(t *testing.T) {
 	}
 }
 
-// TestTheTopBarShowsTheRefreshProgressAndWhenItEnds checks that a running
-// refresh says how far it got, and that its end leaves the time it finished
-// under the bar — the question the button raises is 「什么时候同步完」.
-func TestTheTopBarShowsTheRefreshProgressAndWhenItEnds(t *testing.T) {
+// TestTheTopBarClearsTheRefreshLineWhenItEnds checks that a finished refresh
+// does not leave a second "刷新完成" banner under the bar; the refreshed-at
+// time remains in the compact data status line.
+func TestTheTopBarClearsTheRefreshLineWhenItEnds(t *testing.T) {
 	backend := newFakeBackend()
 	backend.status = Status{DataDate: "2026-12-23", Freshness: FreshnessOK, RefreshedAt: "12:14"}
 	backend.refreshSteps = []Progress{
@@ -698,13 +698,16 @@ func TestTheTopBarShowsTheRefreshProgressAndWhenItEnds(t *testing.T) {
 	}
 	settle(tt)
 
-	// The last step has already ended, so the bar says when it did, with what
-	// the last sync did.
-	if !tt.HasText("刷新完成") || !tt.HasText("初始化完成：行情基准已是最新（2026-12-23）") {
-		t.Fatalf("the top bar does not say when the refresh finished; texts %q", tt.Texts())
+	// A successful refresh gives the status line back to the data date and
+	// refreshed-at time instead of leaving a completion message below it.
+	if tt.HasText("刷新完成") || tt.HasText("初始化完成：行情基准已是最新（2026-12-23）") {
+		t.Fatalf("the top bar keeps a completion banner after refresh; texts %q", tt.Texts())
 	}
 	if tt.HasText("同步中 300/1200（25%）") {
 		t.Fatalf("the top bar keeps a progress of a refresh that ended; texts %q", tt.Texts())
+	}
+	if !tt.HasText("数据日期 2026-12-23 · 刷新 12:14") {
+		t.Fatalf("the top bar loses the compact data status after refresh; texts %q", tt.Texts())
 	}
 }
 

@@ -90,8 +90,9 @@ func (s *Shell) topBar(c *ui.Context) {
 				style.Background(style.Hex("#1c1917")),
 			))
 		})
-		// The same line carries the running refresh and what it ended with, so
-		// the answer to 「什么时候同步完」 is on screen and not only in a log.
+		// The same line carries the detailed step while a refresh runs. A
+		// successful end is already represented by the refreshed-at time in
+		// the status line, so it does not leave a second completion banner.
 		ui.Show(func() bool { return s.refreshLine() != "" }, func() {
 			ui.Text(func() string { return s.refreshLine() }).Style(style.Of(
 				style.Width(style.Fill),
@@ -178,9 +179,9 @@ func dataProgressText(done, total int) string {
 	return fmt.Sprintf("同步中 %d/%d（%d%%）", done, total, pct)
 }
 
-// refreshLine is what the line under the bar says about the refresh: the step
-// it is on while it runs, and how it ended when it is over. "" keeps the line
-// out of the way.
+// refreshLine is the detailed step shown under the bar while a refresh runs.
+// It is empty before and after a successful refresh so completed syncs do not
+// leave an extra transient message in the interface.
 func (s *Shell) refreshLine() string {
 	if s.refreshError != nil && s.refreshError.Get() != "" {
 		return ""
@@ -190,9 +191,6 @@ func (s *Shell) refreshLine() string {
 			return "正在刷新数据…"
 		}
 		return "正在刷新数据：" + p.Message
-	}
-	if s.refreshDone != nil {
-		return s.refreshDone.Get()
 	}
 	return ""
 }

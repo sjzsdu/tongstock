@@ -350,6 +350,9 @@ func reviewRowText(row dailyreview.Row, horizons []int) string {
 	if row.LatestReturn != nil {
 		parts = append(parts, fmt.Sprintf("最新涨跌 %+.2f%%", *row.LatestReturn))
 	}
+	if row.TodayReturn != nil {
+		parts = append(parts, fmt.Sprintf("今日涨跌 %+.2f%%", *row.TodayReturn))
+	}
 	for _, horizon := range horizons {
 		value, ok := row.Returns[horizon]
 		if !ok || value == nil {

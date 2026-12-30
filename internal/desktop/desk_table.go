@@ -162,6 +162,7 @@ var listColumnSpecs = map[string]listColumnSpec{
 	"added_price": {width: 96},
 	"latest":      {width: 96},
 	"latest_pct":  {width: 96},
+	"today_pct":   {width: 96},
 	"maxgain":     {width: 96},
 	"maxdd":       {width: 96},
 }
@@ -229,6 +230,7 @@ var columnSortKinds = map[string]SortKind{
 	"added_price": SortNumber,
 	"latest":      SortNumber,
 	"latest_pct":  SortNumber,
+	"today_pct":   SortNumber,
 	"maxgain":     SortNumber,
 	"maxdd":       SortNumber,
 }
@@ -737,6 +739,7 @@ var directionColumnKeys = map[string]bool{
 	"pnl":        true,
 	"pct":        true,
 	"latest_pct": true,
+	"today_pct":  true,
 	"maxgain":    true,
 	"maxdd":      true,
 }

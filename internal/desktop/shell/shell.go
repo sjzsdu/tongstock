@@ -3,7 +3,6 @@ package shell
 import (
 	"context"
 	"sync"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -123,10 +122,9 @@ type Shell struct {
 	// until the next attempt so a failed refresh is said under the bar.
 	refreshError *ui.Signal[string]
 	// refresh is the newest step of the refresh the bar is following, empty
-	// when none runs; refreshDone is what the last finished one said, kept
-	// until the next attempt so the bar can tell when it ended.
-	refresh     *ui.Signal[Progress]
-	refreshDone *ui.Signal[string]
+	// when none runs. Completion time stays in the data status line instead
+	// of adding a second transient "刷新完成" line.
+	refresh *ui.Signal[Progress]
 	// mainCtx is the window's main thread, kept so that work started from
 	// a goroutine — the periodic sync — can come back to it. The shell's
 	// signals may only be written there.
@@ -163,7 +161,6 @@ func New(opts Options) *Shell {
 		sidebarOpen:   ui.NewSignal(true),
 		refreshError:  ui.NewSignal(""),
 		refresh:       ui.NewSignal(Progress{}),
-		refreshDone:   ui.NewSignal(""),
 		navElements:   map[string]ui.Element{},
 		stockSearcher: stockSearcher,
 	}
@@ -281,12 +278,11 @@ func (s *Shell) Refresh() {
 // the header of every page used to do by hand.
 func (s *Shell) DataVersion() ui.Reader[int] { return s.revision }
 
-// startRefresh asks the backend for the full refresh, follows the progress it
-// reports, and keeps what it answered for the top bar to show under itself
-// until the next attempt.
+// startRefresh asks the backend for the full refresh and follows the progress
+// it reports. Failures stay visible under the top bar; a successful completion
+// is reflected by the refreshed-at time in the status line.
 func (s *Shell) startRefresh() {
 	s.refreshError.Set("")
-	s.refreshDone.Set("")
 	s.refresh.Set(Progress{Message: "正在同步数据…"})
 	ch, err := s.backend.Refresh()
 	if err != nil {
@@ -308,13 +304,7 @@ func (s *Shell) startRefresh() {
 			// really finished.
 			if last.Error != "" && last.Error != "canceled" {
 				s.refreshError.Set(last.Error)
-				return
 			}
-			done := "刷新完成 " + time.Now().Format("15:04")
-			if last.Message != "" {
-				done += " · " + last.Message
-			}
-			s.refreshDone.Set(done)
 		})
 	}()
 }
