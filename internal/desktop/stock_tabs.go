@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -61,9 +62,10 @@ const (
 	tabAuction
 	tabBlocks
 	tabProjection
+	tabFourier
 )
 
-var stockTabLabels = []string{"概览", "财务", "除权除息", "F10 公司", "资讯", "技术指标", "集合竞价", "板块归属", "趋势外推"}
+var stockTabLabels = []string{"概览", "财务", "除权除息", "F10 公司", "资讯", "技术指标", "集合竞价", "板块归属", "趋势外推", "周期分析"}
 
 // stockTabSources are the reactive keys of the page-scoped Asyncs. A gate is
 // empty until its tab is opened the first time, so a hidden tab never asks
@@ -85,6 +87,9 @@ type stockTabSources struct {
 	// projection is fitted over, projectionHorizon how far it reaches.
 	projectionWindow  *ui.Signal[int]
 	projectionHorizon *ui.Signal[int]
+	// fourierComponents picks how many sinusoidal components the 周期分析
+	// tab keeps in its reconstruction.
+	fourierComponents *ui.Signal[int]
 	// companyScroll keeps where every F10 column was left: each column
 	// scrolls on its own, so one column does not move the other.
 	companyScroll companyScrollStates
@@ -96,6 +101,9 @@ type stockTabSources struct {
 	companyView companyViewModes
 	// companyFullscreen shows the F10 column alone, filling the page.
 	companyFullscreen *ui.Signal[bool]
+	// headerCollapsed hides the tags and the six cells of the basic
+	// information, so that the tab under it takes the room.
+	headerCollapsed *ui.Signal[bool]
 }
 
 func newStockTabSources(code string) *stockTabSources {
@@ -110,7 +118,9 @@ func newStockTabSources(code string) *stockTabSources {
 		selectedNews: ui.NewSignal(0),
 		indicatorSub: ui.NewSignal(indicatorSubMACD), indicatorView: ui.NewSignal(indicatorViewChart),
 		projectionWindow: ui.NewSignal(1), projectionHorizon: ui.NewSignal(1),
+		fourierComponents: ui.NewSignal(1),
 		companyFullscreen: ui.NewSignal(false),
+		headerCollapsed:   ui.NewSignal(false),
 	}
 }
 
@@ -177,6 +187,7 @@ type stockTabData struct {
 	indicators *ui.Async[IndicatorView]
 	auction    *ui.Async[[]AuctionRow]
 	blocks     *ui.Async[[]BlockMemberRow]
+	fourier    *ui.Async[FourierView]
 
 	// aiReads keeps the AI reading of every tab: each tab keeps its
 	// own, so that reading one does not disturb another.
@@ -274,6 +285,33 @@ func newStockTabData(extra StockExtraService, beautifier F10BeautifyService, sou
 			}
 			return rows, nil
 		})
+	d.fourier = ui.NewAsync(func() string {
+		return sources.gate(tabFourier) + "|" +
+			strconv.Itoa(sources.fourierComponents.Get()) + "|" +
+			strconv.Itoa(len(d.bars.Peek().Points))
+	}, func(ctx context.Context, key string) (FourierView, error) {
+		parts := strings.Split(key, "|")
+		gate := ""
+		if len(parts) > 0 {
+			gate = parts[0]
+		}
+		if gate == "" {
+			return FourierView{}, nil
+		}
+		idx := 1
+		if len(parts) > 1 {
+			if v, err := strconv.Atoi(parts[1]); err == nil {
+				idx = v
+			}
+		}
+		k := 5
+		if idx >= 0 && idx < len(fourierComponentCounts) {
+			k = fourierComponentCounts[idx]
+		}
+		series := d.bars.Peek()
+		view := computeFourier(series.Points, k)
+		return view, nil
+	})
 	return d
 }
 
@@ -324,6 +362,7 @@ func stockTabPanels(data *stockTabData, actions stockHeaderActions) {
 		func() { stockAuctionPanel(data) },
 		func() { stockBlocksPanel(data, actions.navigate) },
 		func() { stockProjectionPanel(data) },
+		func() { stockFourierPanel(data) },
 	)
 }
 

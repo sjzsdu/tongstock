@@ -150,6 +150,11 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 	if cfg == nil {
 		return nil, fmt.Errorf("nil config")
 	}
+	// The model's key is read from an environment variable. A process
+	// that did not inherit the user's environment would say the
+	// assistant is not configured, although it is: the login session
+	// has the key, so it is taken from there.
+	ensureAgentKeyEnv(cfg.Agent.APIKeyEnv)
 	if mode == "" {
 		mode = stockdata.RequireFresh
 	}

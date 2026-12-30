@@ -34,8 +34,9 @@ type AIService interface {
 	// AIDeleteSession removes a conversation.
 	AIDeleteSession(ctx context.Context, id string) error
 	// AISend runs one turn of a conversation and reports what happens as
-	// it happens.
-	AISend(ctx context.Context, id, text string) (<-chan AIEvent, error)
+	// it happens. The images are the pictures the user gave with the
+	// text, as the paths they were saved in.
+	AISend(ctx context.Context, id, text string, images []string) (<-chan AIEvent, error)
 	// AIAvailable says whether the assistant may act on the user's data
 	// right now: the model must be configured, and the kernel must be
 	// able to write.
@@ -77,7 +78,10 @@ type AISessionMessage struct {
 	ID      string
 	Role    string
 	Content string
-	Calls   []AISessionCall
+	// Images are the pictures the user gave with this message, as the
+	// paths they were saved in.
+	Images []string
+	Calls  []AISessionCall
 }
 
 // AISessionCall is one tool call of a conversation as the page shows it.

@@ -25,6 +25,9 @@ type Manager struct {
 	Model string
 	// Agent is the agent definition that serves the sessions.
 	Agent string
+	// ImageLoader reads the bytes of a picture a message carries, so that
+	// the model sees what the user gave it.
+	ImageLoader func(path string) (llm.Image, error)
 
 	mu      sync.Mutex
 	counter int
@@ -88,7 +91,7 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 // reads as a list of what the user asked. The turn's messages are written
 // back to the store before the turn returns, so a session that is closed
 // and opened again still holds the conversation.
-func (m *Manager) Turn(ctx context.Context, session Session, userText string, emit func(Event)) (TurnResult, error) {
+func (m *Manager) Turn(ctx context.Context, session Session, userText string, emit func(Event), images ...string) (TurnResult, error) {
 	if m == nil {
 		return TurnResult{}, fmt.Errorf("AI 助手未初始化")
 	}
@@ -100,13 +103,14 @@ func (m *Manager) Turn(ctx context.Context, session Session, userText string, em
 		return TurnResult{}, fmt.Errorf("请先输入内容")
 	}
 	agent := &Agent{
-		Provider: m.Provider,
-		Catalog:  m.Catalog,
-		Approver: m.Approver,
-		Model:    m.Model,
-		Session:  session,
+		Provider:    m.Provider,
+		Catalog:     m.Catalog,
+		Approver:    m.Approver,
+		Model:       m.Model,
+		Session:     session,
+		ImageLoader: m.ImageLoader,
 	}
-	result, err := agent.Run(ctx, userText, emit)
+	result, err := agent.Run(ctx, userText, emit, images...)
 	if err != nil {
 		return result, err
 	}

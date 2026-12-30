@@ -69,6 +69,10 @@ type Message struct {
 	// Content is the text of the message: what the user typed, what the
 	// model answered, or what the tool returned.
 	Content string `json:"content"`
+	// Images are the pictures the user gave with this message: the paths
+	// of the files they were saved in, so that a conversation opened
+	// again still shows them and the model still sees them.
+	Images []string `json:"images,omitempty"`
 	// ToolCalls are the tool calls the assistant made inside this
 	// message. They are set on the assistant's messages only.
 	ToolCalls []ToolCall `json:"tool_calls,omitempty"`

@@ -11,10 +11,13 @@ package desktop
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/sjzsdu/tongstock/internal/aisession"
 	"github.com/sjzsdu/tongstock/internal/desktop/shell"
@@ -34,7 +37,10 @@ func MountAIPages(sh *shell.Shell, svc any) {
 type aiMessage struct {
 	Role    string
 	Content string
-	Calls   []AISessionCall
+	// Images are the pictures the user gave with this message, as the
+	// paths they were saved in.
+	Images []string
+	Calls  []AISessionCall
 }
 
 // aiApprover is the page's half of the destructive-call handshake: the
@@ -106,6 +112,9 @@ func AIPage(svc AIService) shell.Page {
 		sessions := ui.NewSignalFunc([]AISessionView{}, aiSessionsEqual)
 		pendingID := ui.NewSignal("")
 		status := ui.NewSignal("")
+		// The pictures the user gave with the message that is being
+		// written.
+		attachments := ui.NewSignalFunc([]aiAttachment{}, aiAttachmentsEqual)
 
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 		// The window's context is taken while the page is made: the
@@ -117,6 +126,66 @@ func AIPage(svc AIService) shell.Page {
 				return
 			}
 			c.Post(fn)
+		}
+
+		// attach keeps a picture the user gave with the message: it is
+		// saved under the app's folder and shown as a thumbnail.
+		attach := func(data []byte, name string) {
+			item, err := newAIAttachment(data, name)
+			if err != nil {
+				post(func() { status.Set(err.Error()) })
+				return
+			}
+			post(func() {
+				attachments.Update(func(list []aiAttachment) []aiAttachment {
+					return append(list, item)
+				})
+			})
+		}
+
+		// pasteImage takes a picture from the clipboard: the user copied
+		// a screenshot and pasted it into the conversation.
+		pasteImage := func() bool {
+			if c == nil {
+				return false
+			}
+			data := c.Clipboard().Data(transfer.PNG)
+			if len(data.Formats()) == 0 {
+				return false
+			}
+			bytes, err := data.Read(transfer.PNG)
+			if err != nil || len(bytes) == 0 {
+				return false
+			}
+			attach(bytes, "剪贴板.png")
+			return true
+		}
+
+		// dropFiles takes the pictures the user dragged onto the page.
+		dropFiles := func(files []string) {
+			for _, file := range files {
+				if !isImageFile(file) {
+					continue
+				}
+				data, err := os.ReadFile(file)
+				if err != nil {
+					continue
+				}
+				attach(data, filepath.Base(file))
+			}
+		}
+
+		// removeAttachment takes one picture back off the message.
+		removeAttachment := func(path string) {
+			attachments.Update(func(list []aiAttachment) []aiAttachment {
+				out := make([]aiAttachment, 0, len(list))
+				for _, item := range list {
+					if item.Path != path {
+						out = append(out, item)
+					}
+				}
+				return out
+			})
 		}
 
 		// loadSessions reads the list of conversations into the page.
@@ -212,8 +281,14 @@ func AIPage(svc AIService) shell.Page {
 		var send func()
 		send = func() {
 			text := strings.TrimSpace(input.Peek())
-			if text == "" {
+			images := attachmentPaths(attachments.Peek())
+			if text == "" && len(images) == 0 {
 				return
+			}
+			if text == "" {
+				// A picture without words is a question of its own: what is
+				// in it, and how does that stock look now.
+				text = aiImageQuestion
 			}
 			id := strings.TrimSpace(currentID.Peek())
 			if id == "" {
@@ -238,11 +313,12 @@ func AIPage(svc AIService) shell.Page {
 			// The user's own message shows right away; the assistant's
 			// answer follows as it arrives.
 			messages.Update(func(list []aiMessage) []aiMessage {
-				return append(list, aiMessage{Role: "user", Content: text})
+				return append(list, aiMessage{Role: "user", Content: text, Images: images})
 			})
 			input.Set("")
+			attachments.Set(nil)
 			go func() {
-				events, err := svc.AISend(context.Background(), id, text)
+				events, err := svc.AISend(context.Background(), id, text, images)
 				if err != nil {
 					post(func() {
 						busy.Set(false)
@@ -318,7 +394,9 @@ func AIPage(svc AIService) shell.Page {
 			})
 		}
 
-		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
+		// The pictures the user dragged onto the page are given to the
+		// assistant with the message.
+		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).OnFileDrop(dropFiles).Children(func() {
 			PageHeader("AI 助手", func() string {
 				return "用一句话让它替你动手：加入自选、加入今日复盘、创建股票池"
 			}, func() {
@@ -353,7 +431,7 @@ func AIPage(svc AIService) shell.Page {
 							})
 						})
 					})
-					aiComposer(input, busy, send)
+					aiComposer(input, busy, send, attachments, pasteImage, removeAttachment)
 				})
 				// The list of conversations.
 				aiSessionsPanel(sessions, currentID, openSession, deleteSession)
@@ -417,6 +495,7 @@ func aiMessagesOf(session AISessionView) []aiMessage {
 		out = append(out, aiMessage{
 			Role:    message.Role,
 			Content: message.Content,
+			Images:  message.Images,
 			Calls:   message.Calls,
 		})
 	}
@@ -464,6 +543,22 @@ func aiMessageBubble(message aiMessage) {
 					return shell.Primary
 				}),
 			))
+			// The pictures the user gave are shown as pictures: the model
+			// was shown them, so the reader is shown them too.
+			if len(message.Images) > 0 {
+				ui.Row().Style(style.Of(
+					style.Width(style.Fill),
+					style.Gap(6),
+					style.Align(style.Start),
+					style.Wrap(true),
+				)).Children(func() {
+					ui.For(func() []string { return message.Images },
+						func(path string) string { return path },
+						func(path string) {
+							aiImageThumb(path, 140)
+						})
+				})
+			}
 			// The words of a message are Markdown: the assistant
 			// writes them that way, so they are drawn that way too.
 			markdownView(message.Content)
@@ -564,9 +659,9 @@ func aiStatusBanner(svc AIService, status *ui.Signal[string]) {
 	})
 }
 
-// aiComposer is the input of the conversation: what the user writes and
-// the button that sends it.
-func aiComposer(input *ui.Signal[string], busy *ui.Signal[bool], send func()) {
+// aiComposer is the input of the conversation: what the user writes, the
+// pictures they give with it, and the button that sends it.
+func aiComposer(input *ui.Signal[string], busy *ui.Signal[bool], send func(), attachments *ui.Signal[[]aiAttachment], paste func() bool, remove func(string)) {
 	ui.Column().Style(style.Of(
 		style.Width(style.Fill),
 		style.Padding(12),
@@ -576,6 +671,32 @@ func aiComposer(input *ui.Signal[string], busy *ui.Signal[bool], send func()) {
 		style.BorderColor(shell.Border),
 		style.BorderWidth(1),
 	)).Children(func() {
+		// The pictures the user gave, before the words: they are part of
+		// the message that is being written.
+		ui.Show(func() bool { return len(attachments.Get()) > 0 }, func() {
+			ui.Text("图片要模型能看图才读得出里面的股票：可在「配置」里换成看图模型（如 qwen3-vl-plus）").Style(shellMutedText)
+			ui.Row().Style(style.Of(
+				style.Width(style.Fill),
+				style.Gap(8),
+				style.Align(style.Center),
+				style.Wrap(true),
+			)).Children(func() {
+				ui.For(func() []aiAttachment { return attachments.Get() },
+					func(a aiAttachment) string { return a.Path },
+					func(a aiAttachment) {
+						ui.Row().Style(style.Of(style.Gap(4), style.Align(style.Center))).Children(func() {
+							ui.Image(func() ui.ImageSource { return a.Source }).Style(style.Of(
+								style.Width(56),
+								style.Height(56),
+								style.Radius(shell.Radius8),
+								style.BorderColor(shell.Border),
+								style.BorderWidth(1),
+							))
+							ui.Button("✕").Label("去掉图片 " + a.Name).OnClick(func() { remove(a.Path) })
+						})
+					})
+			})
+		})
 		ui.TextArea(input).
 			Placeholder("告诉助手你想做什么，例如：把 600519 加入今日复盘").
 			Lines(1, 4).
@@ -591,6 +712,15 @@ func aiComposer(input *ui.Signal[string], busy *ui.Signal[bool], send func()) {
 				return true
 			}).
 			OnSubmit(send).
+			// A paste of a picture is a picture the user gives the
+			// assistant; a paste of words is words, and is inserted
+			// as it is.
+			OnPaste(func(text string) bool {
+				if strings.TrimSpace(text) != "" {
+					return false
+				}
+				return paste()
+			}).
 			Label("AI 助手的输入框")
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
 			ui.Text("Enter 发送 · Shift+Enter 换行").Style(shellMutedText)

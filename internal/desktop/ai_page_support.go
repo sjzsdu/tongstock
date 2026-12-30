@@ -26,6 +26,21 @@ func aiMessagesEqual(a, b []aiMessage) bool {
 	return true
 }
 
+// aiAttachmentsEqual says whether two lists of pictures are the same: the
+// page holds them in a signal, and a signal only wakes the page when what
+// it holds really changed.
+func aiAttachmentsEqual(a, b []aiAttachment) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Path != b[i].Path {
+			return false
+		}
+	}
+	return true
+}
+
 // aiSessionsEqual says whether two lists of conversations are the same.
 func aiSessionsEqual(a, b []AISessionView) bool {
 	if len(a) != len(b) {

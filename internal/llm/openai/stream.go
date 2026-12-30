@@ -2,12 +2,10 @@ package openai
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -107,23 +105,13 @@ func (p *Provider) Stream(ctx context.Context, req llm.Request) (llm.Stream, err
 	} else {
 		requestCtx, cancel = context.WithCancel(ctx)
 	}
-	httpReq, err := http.NewRequestWithContext(requestCtx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(body))
+	resp, err := p.post(requestCtx, body, "text/event-stream")
 	if err != nil {
 		cancel()
-		return nil, p.providerError(llm.CodeInvalidResponse, "cannot build request")
-	}
-	p.setHeaders(httpReq)
-	httpReq.Header.Set("Accept", "text/event-stream")
-
-	resp, err := p.client.Do(httpReq)
-	if err != nil {
-		cancel()
+		if pe, ok := err.(*llm.ProviderError); ok {
+			return nil, pe
+		}
 		return nil, p.mapTransportError(ctx, err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		_ = resp.Body.Close()
-		cancel()
-		return nil, p.httpStatusError(resp.StatusCode, resp.Header)
 	}
 
 	sc := bufio.NewScanner(resp.Body)

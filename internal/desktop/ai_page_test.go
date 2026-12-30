@@ -15,8 +15,10 @@ import (
 type fakeAI struct {
 	sessions []AISessionView
 	sent     []string
-	events   []AIEvent
-	avail    bool
+	// sentImages are the pictures each turn was given.
+	sentImages [][]string
+	events     []AIEvent
+	avail      bool
 }
 
 func (f *fakeAI) AIConfig() AIConfig {
@@ -57,8 +59,9 @@ func (f *fakeAI) AIDeleteSession(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeAI) AISend(_ context.Context, id, text string) (<-chan AIEvent, error) {
+func (f *fakeAI) AISend(_ context.Context, id, text string, images []string) (<-chan AIEvent, error) {
 	f.sent = append(f.sent, text)
+	f.sentImages = append(f.sentImages, images)
 	ch := make(chan AIEvent, len(f.events)+1)
 	answer := ""
 	for _, event := range f.events {

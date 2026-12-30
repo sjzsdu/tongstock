@@ -30,10 +30,22 @@ const (
 
 // Message is a single turn in a conversation.
 type Message struct {
-	Role       Role
-	Content    string
+	Role    Role
+	Content string
+	// Images are the pictures the message carries: the model reads them
+	// together with the words, so that a picture of a quote or of a
+	// screen is something the model can be asked about.
+	Images     []Image
 	ToolCalls  []ToolCall
 	ToolCallID string
+}
+
+// Image is one picture in a message.
+type Image struct {
+	// Mime is the type of the picture: "image/png" for example.
+	Mime string
+	// Data is the bytes of the picture itself.
+	Data []byte
 }
 
 // ToolCall is a request from the model to invoke a tool. Arguments is kept as

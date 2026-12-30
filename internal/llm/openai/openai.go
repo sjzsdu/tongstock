@@ -11,6 +11,7 @@ package openai
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -106,10 +107,26 @@ type wireRequest struct {
 }
 
 type wireMessage struct {
-	Role       string         `json:"role"`
-	Content    string         `json:"content,omitempty"`
+	Role string `json:"role"`
+	// Content is the words of the message, or the parts it is made of
+	// when the message carries pictures: the text and then one part per
+	// picture, as the OpenAI shape for a message with an image.
+	Content    any            `json:"content,omitempty"`
 	ToolCalls  []wireToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string         `json:"tool_call_id,omitempty"`
+}
+
+// wireContentPart is one part of a message that carries pictures.
+type wireContentPart struct {
+	Type     string        `json:"type"`
+	Text     string        `json:"text,omitempty"`
+	ImageURL *wireImageURL `json:"image_url,omitempty"`
+}
+
+// wireImageURL is where the picture is: a link, or the picture itself as
+// a data URL when it is sent with the request.
+type wireImageURL struct {
+	URL string `json:"url"`
 }
 
 type wireToolCall struct {
@@ -155,7 +172,7 @@ func (p *Provider) buildRequestBody(req llm.Request, stream bool) ([]byte, error
 	for _, m := range req.Messages {
 		wm := wireMessage{
 			Role:       string(m.Role),
-			Content:    m.Content,
+			Content:    messageContent(m),
 			ToolCallID: m.ToolCallID,
 		}
 		for _, tc := range m.ToolCalls {
@@ -247,22 +264,15 @@ func (p *Provider) Complete(ctx context.Context, req llm.Request) (llm.Response,
 	}
 	defer cancel()
 
-	httpReq, err := http.NewRequestWithContext(callCtx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return llm.Response{}, p.providerError(llm.CodeInvalidResponse, "cannot build request")
-	}
-	p.setHeaders(httpReq)
-
 	start := time.Now()
-	resp, err := p.client.Do(httpReq)
+	resp, err := p.post(callCtx, body, "")
 	if err != nil {
+		if pe, ok := err.(*llm.ProviderError); ok {
+			return llm.Response{}, pe
+		}
 		return llm.Response{}, p.mapTransportError(ctx, err)
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return llm.Response{}, p.httpStatusError(resp.StatusCode, resp.Header)
-	}
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
@@ -322,6 +332,121 @@ func (p *Provider) setHeaders(r *http.Request) {
 	r.Header.Set("Accept", "application/json")
 }
 
+// post sends the body to the chat endpoint and returns the response of
+// the first attempt the gateway accepted.
+//
+// A rejected attempt is tried again: the gateway fans the request out to
+// several upstream channels, and one of them may refuse this account for a
+// reason that has nothing to do with the request — a channel the account
+// has no subscription for, say. Another attempt usually lands on a channel
+// that works, so the reading the reader asked for is not lost to the
+// routing of the gateway.
+func (p *Provider) post(ctx context.Context, body []byte, accept string) (*http.Response, error) {
+	var last error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 {
+			if err := waitFor(ctx, retryWaits[attempt-1]); err != nil {
+				return nil, err
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(body))
+		if err != nil {
+			return nil, p.providerError(llm.CodeInvalidResponse, "cannot build request")
+		}
+		p.setHeaders(req)
+		if accept != "" {
+			req.Header.Set("Accept", accept)
+		}
+		resp, err := p.client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return resp, nil
+		}
+		detail := errorBodyDetail(resp.Body)
+		_ = resp.Body.Close()
+		last = p.httpStatusError(resp.StatusCode, resp.Header, detail)
+		if !retryableStatus(resp.StatusCode) {
+			return nil, last
+		}
+	}
+	return nil, last
+}
+
+// maxAttempts is how many times one request is tried. The gateway gives
+// the request to one of several upstream channels; one of them may refuse
+// this account, and the next attempt usually finds a channel that works.
+const maxAttempts = 3
+
+// retryWaits are the waits between the attempts: the first retry is quick,
+// the second a little longer.
+var retryWaits = []time.Duration{100 * time.Millisecond, 300 * time.Millisecond}
+
+// retryableStatus says whether a rejected request is worth another attempt.
+// An authentication failure is not: the key is wrong, and another attempt
+// says the same. The rest — a busy gateway, a channel that refuses this
+// account, a request it dislikes — may well be answered by another channel.
+func retryableStatus(status int) bool {
+	switch {
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return false
+	case status == http.StatusRequestTimeout,
+		status == http.StatusTooManyRequests,
+		status >= 500:
+		return true
+	case status == http.StatusBadRequest:
+		// Which channel the gateway picked is the gateway's business, not
+		// the request's.
+		return true
+	default:
+		return false
+	}
+}
+
+// waitFor waits for d, or until the context ends.
+func waitFor(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// messageContent is the content of one message: its words, or the
+// parts it is made of when it carries pictures.
+//
+// A picture is sent as a data URL, so that the request itself holds it
+// and the model reads it without fetching anything.
+func messageContent(m llm.Message) any {
+	if len(m.Images) == 0 {
+		return m.Content
+	}
+	parts := make([]wireContentPart, 0, len(m.Images)+1)
+	if m.Content != "" {
+		parts = append(parts, wireContentPart{Type: "text", Text: m.Content})
+	}
+	for _, image := range m.Images {
+		parts = append(parts, wireContentPart{
+			Type:     "image_url",
+			ImageURL: &wireImageURL{URL: imageDataURL(image)},
+		})
+	}
+	return parts
+}
+
+// imageDataURL is a picture as a data URL: its type, and its bytes.
+func imageDataURL(image llm.Image) string {
+	mime := strings.TrimSpace(image.Mime)
+	if mime == "" {
+		mime = "image/png"
+	}
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(image.Data)
+}
+
 // normalizeArgs accepts both OpenAI-style arguments (a JSON string that itself
 // contains JSON) and compatible endpoints that return an object directly, and
 // always returns raw JSON bytes suitable for llm.ToolCall.Arguments.
@@ -349,21 +474,72 @@ func (p *Provider) providerError(code llm.ErrorCode, msg string) *llm.ProviderEr
 	return &llm.ProviderError{Provider: p.Name(), Code: code, Message: msg}
 }
 
-func (p *Provider) httpStatusError(status int, h http.Header) error {
+func (p *Provider) httpStatusError(status int, h http.Header, detail string) error {
+	suffix := ""
+	if detail != "" {
+		suffix = ": " + detail
+	}
 	switch {
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		return p.providerError(llm.CodeAuth, "authentication failed")
+		return p.providerError(llm.CodeAuth, "authentication failed"+suffix)
 	case status == http.StatusTooManyRequests:
-		pe := p.providerError(llm.CodeRateLimited, "rate limited")
+		pe := p.providerError(llm.CodeRateLimited, "rate limited"+suffix)
 		if d := parseRetryAfter(h.Get("Retry-After")); d > 0 {
 			pe.RetryAfter = d
 		}
 		return pe
 	case status == http.StatusRequestTimeout || status >= 500:
-		return p.providerError(llm.CodeTimeout, "upstream timeout or unavailable")
+		return p.providerError(llm.CodeTimeout, "upstream timeout or unavailable"+suffix)
 	default:
-		return p.providerError(llm.CodeUnknown, fmt.Sprintf("unexpected HTTP status %d", status))
+		return p.providerError(llm.CodeUnknown, fmt.Sprintf("unexpected HTTP status %d%s", status, suffix))
 	}
+}
+
+// errorBodyLimit bounds what is read of a rejected response: the provider's
+// own words, never its whole page.
+const errorBodyLimit = 4 << 10
+
+// errorBodyDetail is the message a provider carries in a rejected request.
+// OpenAI and its compatible endpoints put it under error.message, some under
+// message alone; an error that is a plain string is taken as it is. Anything
+// else is left out rather than shown raw, so that a proxy's HTML page never
+// reaches the user. The message is collapsed to one line and kept short: it
+// ends up in an error the page shows.
+func errorBodyDetail(body io.Reader) string {
+	data, err := io.ReadAll(io.LimitReader(body, errorBodyLimit))
+	if err != nil || len(data) == 0 {
+		return ""
+	}
+	var payload struct {
+		Error   json.RawMessage `json:"error"`
+		Message string          `json:"message"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return ""
+	}
+	if len(payload.Error) > 0 {
+		var obj struct {
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(payload.Error, &obj); err == nil {
+			if msg := cleanErrorText(obj.Message); msg != "" {
+				return msg
+			}
+		}
+		var text string
+		if err := json.Unmarshal(payload.Error, &text); err == nil {
+			if msg := cleanErrorText(text); msg != "" {
+				return msg
+			}
+		}
+	}
+	return cleanErrorText(payload.Message)
+}
+
+// cleanErrorText makes one line of a provider message, short enough to show
+// under a button.
+func cleanErrorText(s string) string {
+	return truncate(strings.Join(strings.Fields(s), " "), 300)
 }
 
 // mapTransportError classifies errors returned by http.Client.Do. Context

@@ -162,6 +162,39 @@ func TestTheStockDetailPageShowsAFailedFinanceInItsOwnLine(t *testing.T) {
 	}
 }
 
+// The tags and the six cells fold away, and the quote stays: the reader
+// keeps the stock and its price in view while the tab takes the room.
+func TestTheBasicInformationFoldsAwayForTheTab(t *testing.T) {
+	tt := ui.NewTester(stockView(StockDetailPage(sampleStock(), nil), "600519"), 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("收起基础信息") {
+		t.Fatalf("the page offers no fold; texts %q", tt.Texts())
+	}
+	if !tt.HasText("今开") {
+		t.Fatalf("the six cells are missing before the fold; texts %q", tt.Texts())
+	}
+	if err := tt.Click("收起基础信息"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.HasText("今开") {
+		t.Errorf("the six cells stay after the fold; texts %q", tt.Texts())
+	}
+	for _, want := range []string{"贵州茅台", "1452.00", "展开基础信息"} {
+		if !tt.HasText(want) {
+			t.Errorf("the folded head does not keep %q; texts %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("展开基础信息"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("今开") || !tt.HasText("收起基础信息") {
+		t.Errorf("the cells do not come back; texts %q", tt.Texts())
+	}
+}
+
 func TestTheQuoteGridHasThreeColumnsInANarrowWindow(t *testing.T) {
 	cases := []struct {
 		width float32

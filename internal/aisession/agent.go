@@ -71,6 +71,10 @@ type Agent struct {
 	Model string
 	// Session is the conversation the turn belongs to.
 	Session Session
+	// ImageLoader reads the bytes of a picture a message carries. It is
+	// what lets the model see a picture the user gave: without it, the
+	// words are read and the pictures are not.
+	ImageLoader func(path string) (llm.Image, error)
 	// MaxRounds bounds the tool rounds of one turn. Zero keeps the
 	// package default.
 	MaxRounds int
@@ -94,7 +98,7 @@ type TurnResult struct {
 // produced and saves them. That keeps the caller in charge of when a
 // conversation is written, and lets it show the tool calls as they
 // happen.
-func (a *Agent) Run(ctx context.Context, userText string, emit func(Event)) (TurnResult, error) {
+func (a *Agent) Run(ctx context.Context, userText string, emit func(Event), images ...string) (TurnResult, error) {
 	result := TurnResult{}
 	if a == nil || a.Provider == nil {
 		return result, errors.New("AI 助手未初始化：模型不可用")
@@ -114,6 +118,7 @@ func (a *Agent) Run(ctx context.Context, userText string, emit func(Event)) (Tur
 		ID:        newMessageID(),
 		Role:      RoleUser,
 		Content:   userText,
+		Images:    images,
 		CreatedAt: time.Now(),
 	}
 	messages := append([]Message{}, a.Session.Messages...)
@@ -223,7 +228,9 @@ func (a *Agent) llmMessages(messages []Message) []llm.Message {
 	for _, message := range messages {
 		switch message.Role {
 		case RoleUser:
-			out = append(out, llm.Message{Role: llm.RoleUser, Content: message.Content})
+			converted := llm.Message{Role: llm.RoleUser, Content: message.Content}
+			converted.Images = a.images(message.Images)
+			out = append(out, converted)
 		case RoleAssistant:
 			converted := llm.Message{Role: llm.RoleAssistant, Content: message.Content}
 			for _, call := range message.ToolCalls {
@@ -243,6 +250,27 @@ func (a *Agent) llmMessages(messages []Message) []llm.Message {
 				})
 			}
 		}
+	}
+	return out
+}
+
+// images reads the pictures a message carries, so that the model sees
+// them with the words. A picture that cannot be read is left out: the
+// words are still worth reading.
+func (a *Agent) images(paths []string) []llm.Image {
+	if a == nil || a.ImageLoader == nil || len(paths) == 0 {
+		return nil
+	}
+	out := make([]llm.Image, 0, len(paths))
+	for _, path := range paths {
+		image, err := a.ImageLoader(path)
+		if err != nil || len(image.Data) == 0 {
+			continue
+		}
+		out = append(out, image)
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

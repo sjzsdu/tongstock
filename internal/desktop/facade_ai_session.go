@@ -38,6 +38,9 @@ func (f *Facade) aiManager() (*aisession.Manager, error) {
 	}
 	store := f.aiStore()
 	manager := aisession.NewManager(store, f.aiToolCatalog(), provider)
+	// The pictures the user gave are read from the app's own folder,
+	// so that the model sees what the user attached.
+	manager.ImageLoader = readAttachment
 	manager.Model = strings.TrimSpace(f.cfg.Agent.Model)
 	manager.Agent = strings.TrimSpace(f.cfg.Agent.Defaults.Chat)
 	if manager.Agent == "" {
@@ -202,7 +205,7 @@ func (f *Facade) AIDeleteSession(ctx context.Context, id string) error {
 // The channel it returns carries what happens as it happens, and closes
 // when the turn ends. A turn that cannot start says why in an error
 // event and closes the channel right away.
-func (f *Facade) AISend(ctx context.Context, id, text string) (<-chan AIEvent, error) {
+func (f *Facade) AISend(ctx context.Context, id, text string, images []string) (<-chan AIEvent, error) {
 	manager, err := f.aiManager()
 	if err != nil {
 		return nil, err
@@ -249,7 +252,7 @@ func (f *Facade) AISend(ctx context.Context, id, text string) (<-chan AIEvent, e
 			case <-turnCtx.Done():
 			}
 		}
-		result, err := manager.Turn(turnCtx, session, text, emit)
+		result, err := manager.Turn(turnCtx, session, text, emit, images...)
 		if err != nil {
 			select {
 			case events <- AIEvent{Kind: AIEventErr, Err: err.Error()}:
@@ -280,6 +283,7 @@ func aiSessionView(session aisession.Session) AISessionView {
 			ID:      message.ID,
 			Role:    string(message.Role),
 			Content: message.Content,
+			Images:  message.Images,
 		}
 		for _, call := range message.ToolCalls {
 			converted.Calls = append(converted.Calls, aiSessionCall(call))

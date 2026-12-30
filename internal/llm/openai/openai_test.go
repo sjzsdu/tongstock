@@ -259,6 +259,57 @@ func TestCompleteErrorMapping(t *testing.T) {
 	}
 }
 
+// A rejected request carries the provider's own words: the page shows them,
+// so the reader knows whether the model name, a parameter or the account is
+// what the endpoint refused.
+func TestCompleteReportsWhyTheProviderRejectedTheRequest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":{"message":"model chat is not available","type":"invalid_request_error"}}`)
+	}))
+	defer srv.Close()
+
+	p := newTestProvider(t, srv.URL, nil)
+	_, err := p.Complete(context.Background(), helloRequest())
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	var pe *llm.ProviderError
+	if !errors.As(err, &pe) {
+		t.Fatalf("error is not a *llm.ProviderError: %v", err)
+	}
+	if !strings.Contains(pe.Message, "400") {
+		t.Errorf("message %q does not carry the status", pe.Message)
+	}
+	if !strings.Contains(pe.Message, "model chat is not available") {
+		t.Errorf("message %q does not carry what the provider said", pe.Message)
+	}
+}
+
+// A body that is not the provider's own message is left out: a proxy's HTML
+// page is not something to show under a button.
+func TestCompleteLeavesOutABodyItCannotRead(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, "<html><body>bad gateway</body></html>")
+	}))
+	defer srv.Close()
+
+	p := newTestProvider(t, srv.URL, nil)
+	_, err := p.Complete(context.Background(), helloRequest())
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if strings.Contains(err.Error(), "<html") {
+		t.Fatalf("the error carries the raw page: %v", err)
+	}
+	if !strings.Contains(err.Error(), "400") {
+		t.Fatalf("the error does not carry the status: %v", err)
+	}
+}
+
 // A single table-driven case proves compatible endpoints need only BaseURL +
 // Model changed: the request path, body shape and auth header are asserted
 // against a local httptest.Server for each provider style. No real calls.

@@ -255,6 +255,40 @@ func TestTheProjectionReadsTheDaysThatWereChosen(t *testing.T) {
 	}
 }
 
+// TestTheFourierTabScrollsToItsComponents is the tab in a short window: the
+// chart and the components under it are taller than the window, so the tab
+// scrolls instead of cutting the components off.
+func TestTheFourierTabScrollsToItsComponents(t *testing.T) {
+	stock := &fourierStock{countingStockExtra: newCountingStockExtra(false)}
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 640)
+	settle(tt)
+	if err := tt.Click("周期分析"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	for _, want := range []string{
+		"保留分量", "主周期", "重构曲线 · 原价与保留分量之和", "主导周期分量",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("the fourier tab does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+	before, ok := tt.Find("主导周期分量")
+	if !ok {
+		t.Fatalf("the components card is not in the page; texts %q", tt.Texts())
+	}
+	tt.Scroll(ui.Point{X: 700, Y: 400}, 0, 400)
+	settle(tt)
+	after, ok := tt.Find("主导周期分量")
+	if !ok {
+		t.Fatalf("the components card is gone after the scroll; texts %q", tt.Texts())
+	}
+	if after.Y >= before.Y {
+		t.Fatalf("the tab did not scroll: %v -> %v", before.Y, after.Y)
+	}
+}
+
 // TestTheKLineViewIsLeftAsItIs is the promise of the new tab: the
 // overview keeps its own chart, and the tabs before it keep their names.
 func TestTheKLineViewIsLeftAsItIs(t *testing.T) {
@@ -267,7 +301,7 @@ func TestTheKLineViewIsLeftAsItIs(t *testing.T) {
 			t.Errorf("the overview does not show %q; texts %q", want, tt.Texts())
 		}
 	}
-	for _, tab := range []string{"概览", "财务", "除权除息", "F10 公司", "资讯", "技术指标", "集合竞价", "板块归属", "趋势外推"} {
+	for _, tab := range []string{"概览", "财务", "除权除息", "F10 公司", "资讯", "技术指标", "集合竞价", "板块归属", "趋势外推", "周期分析"} {
 		if !tt.HasText(tab) {
 			t.Errorf("the tab strip does not show %q; texts %q", tab, tt.Texts())
 		}

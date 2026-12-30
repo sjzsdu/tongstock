@@ -210,6 +210,7 @@ func TestBuildWorkLogUnavailableWithoutRun(t *testing.T) {
 func TestBuildBrief(t *testing.T) {
 	cases := []struct {
 		name      string
+		data      DataStatus
 		sel       *SelectionStatus
 		empty     EmptyState
 		wantTone  string
@@ -217,6 +218,7 @@ func TestBuildBrief(t *testing.T) {
 	}{
 		{
 			name: "有候选时给出今天的候选",
+			data: DataStatus{Fresh: true, LatestSnapshotID: "snap-1"},
 			sel: &SelectionStatus{SnapshotDate: "2026-12-16", CandidateCount: 2, BuyCount: 1,
 				ScannedStocks: 5200, EligibleMethods: 5},
 			empty:     EmptyState{Reason: ReasonHasCandidates, Title: "今日候选 2 个"},
@@ -225,6 +227,7 @@ func TestBuildBrief(t *testing.T) {
 		},
 		{
 			name:      "行情未就绪是阻塞",
+			data:      DataStatus{Fresh: false, Detail: "库里没有快照"},
 			sel:       nil,
 			empty:     EmptyState{Reason: ReasonDataNotSynced, Title: "行情数据尚未就绪", Message: "库里没有快照"},
 			wantTone:  BriefBlocked,
@@ -232,6 +235,7 @@ func TestBuildBrief(t *testing.T) {
 		},
 		{
 			name:      "没有通过验证的方法是注意",
+			data:      DataStatus{Fresh: true, LatestSnapshotID: "snap-1"},
 			sel:       nil,
 			empty:     EmptyState{Reason: ReasonNoVerifiedMethods, Title: "还没有通过验证的方法", Message: "方法库是空的"},
 			wantTone:  BriefAttention,
@@ -239,6 +243,7 @@ func TestBuildBrief(t *testing.T) {
 		},
 		{
 			name:      "已扫描没有候选是正常结果",
+			data:      DataStatus{Fresh: true, LatestSnapshotID: "snap-1"},
 			sel:       &SelectionStatus{SnapshotDate: "2026-12-16", CandidateCount: 0, ScannedStocks: 5200, EligibleMethods: 5},
 			empty:     EmptyState{Reason: ReasonNoCandidates, Title: "已扫描，但没有方法通过证据门槛", Message: "这是正常结果"},
 			wantTone:  BriefNeutral,
@@ -248,7 +253,7 @@ func TestBuildBrief(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := buildBrief(DataStatus{}, tc.sel, tc.empty)
+			got := buildBrief(tc.data, tc.sel, tc.empty)
 			if got.Tone != tc.wantTone {
 				t.Fatalf("tone = %q, want %q", got.Tone, tc.wantTone)
 			}

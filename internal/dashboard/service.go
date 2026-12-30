@@ -373,14 +373,8 @@ func buildWorkLog(sel *SelectionStatus, methods MethodStatus) WorkLog {
 
 func decideEmptyState(data DataStatus, methods MethodStatus, sel *SelectionStatus) EmptyState {
 	hasCandidates := sel != nil && sel.CandidateCount > 0
-	if hasCandidates {
-		return EmptyState{
-			Reason:  ReasonHasCandidates,
-			Title:   fmt.Sprintf("今日候选 %d 个", sel.CandidateCount),
-			Message: fmt.Sprintf("基于 %s 的冻结数据，确定性引擎筛出 %d 个候选。", sel.SnapshotDate, sel.CandidateCount),
-		}
-	}
-	// 1. 数据还没同步
+	// 数据还没同步到最新交易日时，即使还留着上一次运行的候选，首屏也应
+	// 提示同步，而不是继续把旧候选当成「今日」。
 	if !data.Fresh {
 		return EmptyState{
 			Reason:  ReasonDataNotSynced,
@@ -390,6 +384,13 @@ func decideEmptyState(data DataStatus, methods MethodStatus, sel *SelectionStatu
 				{Kind: ActionSync, Label: "现在同步行情", Primary: true},
 				{Kind: ActionResearch, Label: "先了解方法机制", To: "/methods"},
 			},
+		}
+	}
+	if hasCandidates {
+		return EmptyState{
+			Reason:  ReasonHasCandidates,
+			Title:   fmt.Sprintf("今日候选 %d 个", sel.CandidateCount),
+			Message: fmt.Sprintf("基于 %s 的冻结数据，确定性引擎筛出 %d 个候选。", sel.SnapshotDate, sel.CandidateCount),
 		}
 	}
 	// 2. 还没有通过验证的方法
@@ -450,6 +451,13 @@ const (
 func buildBrief(data DataStatus, sel *SelectionStatus, empty EmptyState) Brief {
 	c := Brief{Tone: BriefNeutral, Actions: empty.Actions}
 	switch {
+	case !data.Fresh:
+		c.Tone = BriefBlocked
+		c.Title = "行情数据未就绪"
+		c.Detail = data.Detail
+		if c.Detail == "" {
+			c.Detail = empty.Message
+		}
 	case sel != nil && sel.CandidateCount > 0:
 		c.Tone = BriefOK
 		c.Title = fmt.Sprintf("今天有 %d 个候选，其中 %d 个可买入", sel.CandidateCount, sel.BuyCount)

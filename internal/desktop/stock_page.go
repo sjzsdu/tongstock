@@ -401,12 +401,17 @@ func (a stockHeaderActions) dialogs() {
 // stockBasicInfo is the block of the basic information of the stock: its
 // quote and the six figures of it. It stands under the title of the page,
 // above the tabs, so the reader keeps it in view whichever tab is open.
+// The tags and the six cells fold away when the reader wants the room for
+// the tab under them; the quote itself stays, with the actions of it.
 func stockBasicInfo(data *stockTabData, actions stockHeaderActions) {
+	collapsed := data.sources.headerCollapsed
 	ui.Column().Style(style.Of(shellCardStyle, style.Gap(12))).Children(func() {
-		stockQuoteHeader(data.detail, data.sources.code, actions)
-		stockProfileRow(data.detail)
+		stockQuoteHeader(data.detail, data.sources.code, actions, collapsed)
+		ui.Show(func() bool { return !collapsed.Get() }, func() {
+			stockProfileRow(data.detail)
+			stockQuoteGrid(data.detail)
+		})
 		stockSubDataError(data.detail)
-		stockQuoteGrid(data.detail)
 	})
 }
 
@@ -473,8 +478,10 @@ func stockProfileRow(detail *ui.Async[StockDetail]) {
 
 // stockQuoteHeader is the head of the detail page: the name and the code
 // of the stock, its price in large type and the change with its sign, in
-// the color of the market (涨红跌绿, the rule of ADR-0001).
-func stockQuoteHeader(detail *ui.Async[StockDetail], code string, actions stockHeaderActions) {
+// the color of the market (涨红跌绿, the rule of ADR-0001). The button at
+// the end folds the rest of the basic information away, so that the tab
+// under it takes the room.
+func stockQuoteHeader(detail *ui.Async[StockDetail], code string, actions stockHeaderActions, collapsed *ui.Signal[bool]) {
 	ui.Row().Style(style.Of(
 		style.Width(style.Fill),
 		style.Gap(14),
@@ -517,12 +524,27 @@ func stockQuoteHeader(detail *ui.Async[StockDetail], code string, actions stockH
 		ui.Show(func() bool { return windowWidth() >= shell.NarrowWidth }, func() {
 			actions.render()
 		})
+		stockHeaderFoldButton(collapsed)
 	})
 	// In a narrow window the head has no room for the actions: they go
 	// under the quote, above the six cells.
 	ui.Show(func() bool { return windowWidth() < shell.NarrowWidth }, func() {
 		actions.render()
 	})
+}
+
+// stockHeaderFoldButton folds the tags and the six cells of the basic
+// information away, and brings them back: the quote stays either way, so
+// the button only ever hides what is read once.
+func stockHeaderFoldButton(collapsed *ui.Signal[bool]) {
+	ui.Button(func() string {
+		if collapsed.Get() {
+			return "展开基础信息"
+		}
+		return "收起基础信息"
+	}).
+		Tooltip("收起后只留下名称与价格，把空间让给下面的标签页").
+		OnClick(func() { collapsed.Set(!collapsed.Peek()) })
 }
 
 // quoteColor is the color of a price: red when it rose, green when it
