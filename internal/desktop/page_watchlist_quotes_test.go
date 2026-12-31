@@ -108,8 +108,9 @@ func TestTheOfflineWatchlistSaysTheQuotesComeFromTheSnapshot(t *testing.T) {
 // cadence while the market trades, and where the figures come from when there
 // is no market to ask.
 func TestTheQuoteNoteSaysWhenTheMarketAnswered(t *testing.T) {
-	// A weekday inside the session, so the cadence is said.
-	session := time.Date(2026, 12, 29, 10, 30, 0, 0, time.Local)
+	// A weekday inside the session, so the cadence is said. The clock is the
+	// China one the note is judged on, whatever the machine's zone is.
+	session := time.Date(2026, 12, 29, 10, 30, 0, 0, chinaTime)
 	asOf := session.Add(-2 * time.Second)
 	if got, want := quotesNoteOf(QuotesRefresh{Refreshed: 3, AsOf: asOf}, session),
 		"行情 "+asOf.Format("15:04:05")+" · 已更新 3 只（每 5 秒刷新）"; got != want {
@@ -120,7 +121,7 @@ func TestTheQuoteNoteSaysWhenTheMarketAnswered(t *testing.T) {
 		t.Errorf("the note is %q, want %q", got, want)
 	}
 	// After the close there is nothing newer to ask for: no cadence is said.
-	closed := time.Date(2026, 12, 29, 20, 0, 0, 0, time.Local)
+	closed := time.Date(2026, 12, 29, 20, 0, 0, 0, chinaTime)
 	if got, want := quotesNoteOf(QuotesRefresh{Refreshed: 3, AsOf: asOf}, closed),
 		"行情 "+asOf.Format("15:04:05")+" · 已更新 3 只"; got != want {
 		t.Errorf("the closing note is %q, want %q", got, want)
