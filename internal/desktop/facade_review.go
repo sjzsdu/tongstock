@@ -109,12 +109,16 @@ func (f *Facade) reviewBarsFrom(ctx context.Context, code, date string) ([]daily
 	return out, rows.Err()
 }
 
-// reviewLiveQuote reads today's quote of the code from the securities master
-// as a bar of the trading day it carries. It is only used when the quote was
-// written today (the app refreshes quotes during the session) and the daily
-// K-line has no bar of today yet, so a record then shows the live price
-// instead of the close of an older day.
-func (f *Facade) reviewLiveQuote(code, today string) (dailyreview.Bar, bool) {
+// reviewLiveQuote reads today's quote from the snapshot the live pages refresh,
+// falling back to the securities master. It is only used when the quote was
+// written today and the daily K-line has no bar of today yet, so a record shows
+// the live price instead of the close of an older day.
+func (f *Facade) reviewLiveQuote(ctx context.Context, code, today string) (dailyreview.Bar, bool) {
+	if record, ok := f.cachedQuotes(ctx, []string{code})[code]; ok && record.Quote != nil && record.Quote.Price > 0 &&
+		!record.AsOf.IsZero() && tdx.MarketDate(record.AsOf) == today {
+		quote := record.Quote
+		return newReviewLiveBar(today, quote.Open, quote.High, quote.Low, quote.Price), true
+	}
 	if f.stockinfo == nil {
 		return dailyreview.Bar{}, false
 	}
@@ -125,7 +129,11 @@ func (f *Facade) reviewLiveQuote(code, today string) (dailyreview.Bar, bool) {
 	if tdx.MarketDate(time.Unix(info.UpdatedAt, 0)) != today {
 		return dailyreview.Bar{}, false
 	}
-	bar := dailyreview.Bar{Date: today, Open: info.Open, High: info.High, Low: info.Low, Close: info.Price}
+	return newReviewLiveBar(today, info.Open, info.High, info.Low, info.Price), true
+}
+
+func newReviewLiveBar(today string, open, high, low, close float64) dailyreview.Bar {
+	bar := dailyreview.Bar{Date: today, Open: open, High: high, Low: low, Close: close}
 	if bar.Open <= 0 {
 		bar.Open = bar.Close
 	}
@@ -135,7 +143,7 @@ func (f *Facade) reviewLiveQuote(code, today string) (dailyreview.Bar, bool) {
 	if bar.Low <= 0 {
 		bar.Low = bar.Close
 	}
-	return bar, true
+	return bar
 }
 
 // ReviewRecord reads one trading day's record and computes its forward
@@ -168,7 +176,7 @@ func (f *Facade) ReviewRecord(ctx context.Context, date string) (ReviewView, err
 			return ReviewView{}, fmt.Errorf("读取 %s 的日K线失败: %w", stock.Code, err)
 		}
 		barsByCode[stock.Code] = bars
-		if quote, ok := f.reviewLiveQuote(stock.Code, today); ok {
+		if quote, ok := f.reviewLiveQuote(ctx, stock.Code, today); ok {
 			liveByCode[stock.Code] = quote
 		}
 	}
@@ -192,6 +200,26 @@ func (f *Facade) ReviewRecord(ctx context.Context, date string) (ReviewView, err
 		view.Note = fmt.Sprintf("有 %d 只还没有后续行情（等待新的日K线）。", len(eval.Rows)-forwarded)
 	}
 	return view, nil
+}
+
+// RefreshReviewQuotes refreshes the quotes of the stocks in the open record.
+// The next ReviewRecord read takes those figures from the shared quote snapshot.
+func (f *Facade) RefreshReviewQuotes(ctx context.Context, date string) (QuotesRefresh, error) {
+	resolved, err := f.reviewResolveDate(ctx, date)
+	if err != nil {
+		return QuotesRefresh{}, err
+	}
+	stocks, err := f.reviews.Get(ctx, resolved)
+	if err != nil {
+		return QuotesRefresh{}, fmt.Errorf("读取复盘记录失败: %w", err)
+	}
+	codes := make([]string, 0, len(stocks))
+	for _, stock := range stocks {
+		if code, err := normalizeStockCode(stock.Code); err == nil {
+			codes = append(codes, code)
+		}
+	}
+	return f.refreshQuotes(ctx, codes)
 }
 
 // AddReviewStock adds a stock to a trading day's record with the price it

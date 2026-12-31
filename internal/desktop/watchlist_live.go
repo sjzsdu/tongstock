@@ -24,14 +24,19 @@ type QuoteRefreshService interface {
 	RefreshWatchlistQuotes(ctx context.Context) (QuotesRefresh, error)
 }
 
-// startLiveQuotes makes the figures of 自选股 live: one refresh as the page
-// opens, then one on each tick while it stays open and the market trades. A
-// refresh that changed the snapshot reads the rows again, so the table shows
-// what the market just said; one that failed leaves the rows as they are and
-// says why beside the title, because a price on screen must never be silently
-// stale. The asking ends with the page, and picks up again where it left off
-// when the page is opened on the next trading day.
+// startLiveQuotes keeps 自选股 live through its own quote service.
 func startLiveQuotes(svc QuoteRefreshService, note *ui.Signal[string], reload func()) {
+	startQuotePolling(svc.RefreshWatchlistQuotes, note, reload)
+}
+
+// startQuotePolling makes a page's figures live: one refresh as the page opens,
+// then one on each tick while it stays open and the market trades. A refresh
+// that changed the snapshot reads the rows again, so the table shows what the
+// market just said; one that failed leaves the rows as they are and says why
+// beside the title, because a price on screen must never be silently stale. The
+// asking ends with the page, and picks up again where it left off when the page
+// is opened on the next trading day.
+func startQuotePolling(refreshQuotes func(context.Context) (QuotesRefresh, error), note *ui.Signal[string], reload func()) {
 	c := currentContext()
 	post := func(fn func()) {
 		if c == nil {
@@ -54,21 +59,14 @@ func startLiveQuotes(svc QuoteRefreshService, note *ui.Signal[string], reload fu
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), quoteTimeout)
 		defer cancel()
-		result, err := svc.RefreshWatchlistQuotes(ctx)
+		result, err := refreshQuotes(ctx)
 		select {
 		case <-stop:
 			return false
 		default:
 		}
 		post(func() {
-			if err != nil {
-				note.Set("行情刷新失败：" + err.Error() + "，显示上次的行情")
-				return
-			}
-			note.Set(quotesNoteOf(result, time.Now()))
-			if result.Changed {
-				reload()
-			}
+			applyQuoteRefresh(note, result, err, reload)
 		})
 		return true
 	}
@@ -91,6 +89,24 @@ func startLiveQuotes(svc QuoteRefreshService, note *ui.Signal[string], reload fu
 			}
 		}
 	}()
+}
+
+// applyQuoteRefresh writes what a refresh did onto the page: the clock of the
+// market's answer, or why there is none, and a read of the rows again when the
+// figures moved. A price on screen is never silently stale: a refresh that
+// failed leaves the rows as they are and says so beside the title.
+func applyQuoteRefresh(note *ui.Signal[string], result QuotesRefresh, err error, reload func()) {
+	if note == nil {
+		return
+	}
+	if err != nil {
+		note.Set("行情刷新失败：" + err.Error() + "，显示上次的行情")
+		return
+	}
+	note.Set(quotesNoteOf(result, time.Now()))
+	if result.Changed && reload != nil {
+		reload()
+	}
 }
 
 // quotesNoteOf is the line under the title of 自选股: when the market gave the

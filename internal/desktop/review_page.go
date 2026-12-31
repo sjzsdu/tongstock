@@ -21,6 +21,11 @@ type ReviewService interface {
 	SetReviewHorizons(ctx context.Context, spec string) error
 }
 
+// ReviewQuoteRefreshService refreshes the quotes of the stocks in the open record.
+type ReviewQuoteRefreshService interface {
+	RefreshReviewQuotes(ctx context.Context, date string) (QuotesRefresh, error)
+}
+
 // MountReviewPages mounts the 每日复盘 page.
 func MountReviewPages(sh *shell.Shell, svc any) {
 	if rs, ok := svc.(ReviewService); ok {
@@ -166,6 +171,7 @@ func ReviewPage(svc ReviewService, navigate func(string)) shell.Page {
 		// the user kept that day. Without a model there is no button.
 		interpreter, _ := svc.(AIInterpretService)
 		reads := &aiReadStates{}
+		quoteNote := ui.NewSignal("")
 
 		c := currentContext()
 		post := func(fn func()) {
@@ -270,7 +276,14 @@ func ReviewPage(svc ReviewService, navigate func(string)) shell.Page {
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			followData(refresh)
-			PageHeader("每日复盘", nil, func() {
+			// Entering the page asks for the open record's quotes immediately;
+			// while the market trades, later ticks keep the figures current.
+			if live, ok := svc.(ReviewQuoteRefreshService); ok {
+				startQuotePolling(func(ctx context.Context) (QuotesRefresh, error) {
+					return live.RefreshReviewQuotes(ctx, selected.Peek())
+				}, quoteNote, refresh)
+			}
+			PageHeader("每日复盘", func() string { return quoteNote.Get() }, func() {
 				ui.Button("统计天数").Disabled(func() bool { return busy.Get() }).OnClick(openHorizons)
 				ui.Button("导入当天选股候选").Disabled(func() bool { return busy.Get() || view.Get().Date == "" }).OnClick(importCandidates)
 				ui.PrimaryButton("添加股票").Disabled(func() bool { return busy.Get() || view.Get().Date == "" }).OnClick(func() { addOpen.Set(true) })

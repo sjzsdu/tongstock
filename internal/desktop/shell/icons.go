@@ -58,7 +58,16 @@ var (
 	iconSearch = mustIcon(`<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>`)
 	// iconFullscreen is the four corners of a fullscreen view.
 	iconFullscreen = mustIcon(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>`)
+	// iconChevronUp folds a panel away.
+	iconChevronUp = mustIcon(`<path d="M6 14l6-6 6 6"/>`)
+	// iconChevronDown opens a folded panel back.
+	iconChevronDown = mustIcon(`<path d="M6 10l6 6 6-6"/>`)
 )
 
-// IconFullscreen is the exported handle of iconFullscreen for other packages.
-var IconFullscreen = iconFullscreen
+// IconFullscreen, IconChevronUp and IconChevronDown are the exported
+// handles of the icons other packages need.
+var (
+	IconFullscreen  = iconFullscreen
+	IconChevronUp   = iconChevronUp
+	IconChevronDown = iconChevronDown
+)

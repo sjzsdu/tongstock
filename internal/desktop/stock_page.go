@@ -535,15 +535,32 @@ func stockQuoteHeader(detail *ui.Async[StockDetail], code string, actions stockH
 
 // stockHeaderFoldButton folds the tags and the six cells of the basic
 // information away, and brings them back: the quote stays either way, so
-// the button only ever hides what is read once.
+// the button only ever hides what is read once. It shows a chevron so the
+// crowded quote row keeps its room; the label is still there for
+// assistive technology and the tooltip says what the click does.
 func stockHeaderFoldButton(collapsed *ui.Signal[bool]) {
-	ui.Button(func() string {
-		if collapsed.Get() {
-			return "展开基础信息"
-		}
-		return "收起基础信息"
-	}).
-		Tooltip("收起后只留下名称与价格，把空间让给下面的标签页").
+	ui.Button("").
+		Label(func() string {
+			if collapsed.Get() {
+				return "展开基础信息"
+			}
+			return "收起基础信息"
+		}).
+		Tooltip(func() string {
+			if collapsed.Get() {
+				return "展开基础信息，显示标签与行情明细"
+			}
+			return "收起基础信息，把空间让给下面的标签页"
+		}).
+		Style(style.Padding(6, 10)).
+		Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if collapsed.Get() {
+					return shell.IconChevronDown
+				}
+				return shell.IconChevronUp
+			})
+		}).
 		OnClick(func() { collapsed.Set(!collapsed.Peek()) })
 }
 

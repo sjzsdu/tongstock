@@ -230,6 +230,32 @@ func TestReviewRecordTakesTodaysLiveQuote(t *testing.T) {
 	}
 }
 
+func TestReviewRecordTakesTodaysQuoteSnapshot(t *testing.T) {
+	facade := newCacheOnlyFacade(t, func(s *storage.Storage) {
+		_, _ = s.DB().Exec(`INSERT INTO kline(code,ktype,date,open,high,low,close,volume,amount) VALUES
+			('000001',9,'20200115',10,10,10,10,1000,10000),
+			('000001',9,'20200116',10,12,9.5,11,1000,11000),
+			('000001',9,'20200117',11,12.5,10,12,1000,12000)`)
+	})
+	ctx := context.Background()
+	if _, err := facade.AddReviewStock(ctx, "2020-01-15", "000001", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	seedQuote(t, facade, "000001", map[string]any{
+		"Code": "000001", "Price": 15.5, "Open": 12.5, "High": 15.8, "Low": 12.2, "LastClose": 14,
+	}, time.Now())
+
+	view, err := facade.ReviewRecord(ctx, "2020-01-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := view.Rows[0]
+	reviewApprox(t, "latest price from quote snapshot", row.LatestPrice, 15.5)
+	reviewApprox(t, "latest return from quote snapshot", row.LatestReturn, 55)
+	reviewApprox(t, "max gain from quote snapshot", row.MaxGain, 58)
+	reviewApprox(t, "max drawdown from quote snapshot", row.MaxDrawdown, -5)
+}
+
 func TestAddHitsToReview(t *testing.T) {
 	facade := newCacheOnlyFacade(t, seedReviewKlines)
 	ctx := context.Background()
@@ -334,6 +360,43 @@ func TestTheReviewPageShowsTheRecordAndItsStatistics(t *testing.T) {
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the review page does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+}
+
+type reviewQuoteFacade struct {
+	*Facade
+	asked chan string
+}
+
+func (f *reviewQuoteFacade) RefreshReviewQuotes(context.Context, string) (QuotesRefresh, error) {
+	select {
+	case f.asked <- "":
+	default:
+	}
+	return QuotesRefresh{Offline: true}, nil
+}
+
+func TestTheReviewPageRefreshesQuotesOnEntry(t *testing.T) {
+	svc := &reviewQuoteFacade{Facade: newCacheOnlyFacade(t, nil), asked: make(chan string, 1)}
+	tt := ui.NewTester(func() { ReviewPage(svc, nil)("") }, 1280, 800)
+	t.Cleanup(tt.Close)
+
+	timeout := time.NewTimer(3 * time.Second)
+	defer timeout.Stop()
+	for {
+		select {
+		case <-svc.asked:
+			settle(tt)
+			if !tt.HasText("离线 · 行情取自本地快照") {
+				t.Fatalf("the page does not show its quote state; texts %q", tt.Texts())
+			}
+			return
+		case <-timeout.C:
+			t.Fatal("entering 每日复盘 did not refresh its quotes")
+		default:
+			tt.Frame()
+			time.Sleep(10 * time.Millisecond)
 		}
 	}
 }

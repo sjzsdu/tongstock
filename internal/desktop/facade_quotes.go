@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/sjzsdu/tongstock/internal/app/stockdata"
@@ -51,13 +52,6 @@ func (f *Facade) RefreshWatchlistQuotes(ctx context.Context) (QuotesRefresh, err
 	if f.watchlist == nil {
 		return QuotesRefresh{}, fmt.Errorf("自选股不可用")
 	}
-	// A kernel that was built cache-only has no market to ask, and one that
-	// fell back to it at startup could not reach the market either: both say
-	// the rows come from the local snapshot rather than waiting on a socket
-	// that is not there.
-	if f.offline || f.mode == stockdata.CacheOnly || f.engine == nil || f.engine.StockData == nil {
-		return QuotesRefresh{Offline: true}, nil
-	}
 	stocks, err := f.watchlist.GetAll()
 	if err != nil {
 		return QuotesRefresh{}, fmt.Errorf("读取自选股失败: %w", err)
@@ -69,12 +63,27 @@ func (f *Facade) RefreshWatchlistQuotes(ctx context.Context) (QuotesRefresh, err
 			codes = append(codes, code)
 		}
 	}
+	return f.refreshQuotes(ctx, codes)
+}
+
+// refreshQuotes refreshes one set of codes and records the answer in the quote
+// snapshot shared by every page. Only an identical set asked again inside the
+// floor reuses the previous call: another page may show different stocks.
+func (f *Facade) refreshQuotes(ctx context.Context, codes []string) (QuotesRefresh, error) {
+	// A kernel that was built cache-only has no market to ask, and one that
+	// fell back to it at startup could not reach the market either: both say
+	// the rows come from the local snapshot rather than waiting on a socket
+	// that is not there.
+	if f.offline || f.mode == stockdata.CacheOnly || f.engine == nil || f.engine.StockData == nil {
+		return QuotesRefresh{Offline: true}, nil
+	}
 	if len(codes) == 0 {
 		return QuotesRefresh{}, nil
 	}
 	f.quotesMu.Lock()
 	defer f.quotesMu.Unlock()
-	if !f.quotesAt.IsZero() && time.Since(f.quotesAt) < quoteFloor {
+	key := strings.Join(codes, ",")
+	if key == f.quotesKey && !f.quotesAt.IsZero() && time.Since(f.quotesAt) < quoteFloor {
 		// Asked again within the floor: the answer of the call just made is
 		// still the market's. The asker read its rows after that call, so it
 		// has nothing to read again.
@@ -98,6 +107,7 @@ func (f *Facade) RefreshWatchlistQuotes(ctx context.Context) (QuotesRefresh, err
 		current := f.engine.StockData.CachedQuotes(callCtx, result.Refreshed)
 		refreshed.Changed = len(current) == 0 || quotesChanged(previous, current)
 	}
+	f.quotesKey = key
 	f.quotesAt = time.Now()
 	f.quotesLast = refreshed
 	if err != nil {
@@ -106,8 +116,9 @@ func (f *Facade) RefreshWatchlistQuotes(ctx context.Context) (QuotesRefresh, err
 	return refreshed, nil
 }
 
-// quotesChanged reports whether the figures the page shows changed between two
-// reads of the snapshot: the price, the close behind the change, or the amount.
+// quotesChanged reports whether the figures the pages show changed between two
+// reads of the snapshot: the price, its day's extremes, the previous close, or
+// the amount.
 func quotesChanged(before, after map[string]stockdata.QuoteRecord) bool {
 	for code, record := range after {
 		earlier, ok := before[code]
@@ -115,6 +126,9 @@ func quotesChanged(before, after map[string]stockdata.QuoteRecord) bool {
 			return true
 		}
 		if earlier.Quote.Price != record.Quote.Price ||
+			earlier.Quote.Open != record.Quote.Open ||
+			earlier.Quote.High != record.Quote.High ||
+			earlier.Quote.Low != record.Quote.Low ||
 			earlier.Quote.LastClose != record.Quote.LastClose ||
 			earlier.Quote.Amount != record.Quote.Amount {
 			return true
@@ -123,11 +137,11 @@ func quotesChanged(before, after map[string]stockdata.QuoteRecord) bool {
 	return false
 }
 
-// watchlistQuotes reads the quotes the local snapshot holds for codes, with no
+// cachedQuotes reads the quotes the local snapshot holds for codes, with no
 // network call: what the last refresh recorded, which is what the rows show.
-// The snapshot is the one record every reader of a quote shares, so the page
+// The snapshot is the one record every reader of a quote shares, so the pages
 // and the detail page of a stock never disagree on a price.
-func (f *Facade) watchlistQuotes(ctx context.Context, codes []string) map[string]stockdata.QuoteRecord {
+func (f *Facade) cachedQuotes(ctx context.Context, codes []string) map[string]stockdata.QuoteRecord {
 	if f.engine == nil || f.engine.StockData == nil || len(codes) == 0 {
 		return nil
 	}

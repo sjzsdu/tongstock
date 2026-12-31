@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"runtime"
 	"strings"
 	"sync"
@@ -258,6 +259,123 @@ func TestTheReadingShowsOnThePageWhenTheButtonIsPressed(t *testing.T) {
 	}
 	if !tt.HasText("AI 解读") {
 		t.Fatalf("解读应有自己的标题；texts %q", tt.Texts())
+	}
+}
+
+// longReading is a reading long enough to fill a window several
+// times over: the answer of a model that has much to say.
+func longReading() string {
+	var b strings.Builder
+	for i := 0; i < 40; i++ {
+		b.WriteString(fmt.Sprintf("第 %d 行解读，用来把页面撑开。\n\n", i))
+	}
+	return b.String()
+}
+
+// namedRect finds what the window shows of the first element whose
+// accessible name holds the given text.
+func namedRect(tt *ui.Tester, text string) (ui.Rect, bool) {
+	for _, a := range tt.AccessAll() {
+		if strings.Contains(a.Name, text) {
+			return a.Bounds, true
+		}
+	}
+	return ui.Rect{}, false
+}
+
+// readingBox is the room the reading is read in: the smallest scroll box
+// that holds its first line.
+func readingBox(tt *ui.Tester, first string) (ui.Rect, bool) {
+	line, ok := namedRect(tt, first)
+	if !ok {
+		return ui.Rect{}, false
+	}
+	best := ui.Rect{}
+	found := false
+	for _, a := range tt.AccessAll() {
+		if a.Role != ui.RoleScroll {
+			continue
+		}
+		if a.Bounds.Y > line.Y || line.Y > a.Bounds.Y+a.Bounds.H {
+			continue
+		}
+		if !found || a.Bounds.W*a.Bounds.H < best.W*best.H {
+			best, found = a.Bounds, true
+		}
+	}
+	return best, found
+}
+
+// TestTheReadingKeepsThePageItLandsOn: the reading shows on the page, and
+// the page is still there — its own content still shows in the window,
+// and it still scrolls.
+//
+// The reading is a wall of words. Left without a room of its own it
+// grows as long as it likes, and the column it sits in squeezes the
+// page's own scrolling out of the window: then the reader has neither
+// the reading nor the page.
+func TestTheReadingKeepsThePageItLandsOn(t *testing.T) {
+	const windowHeight = 800
+	for _, c := range []struct {
+		name   string
+		tab    int
+		button string
+		marker string
+	}{
+		{"概览", 0, "解读这只股票", "财务摘要"},
+		{"财务", 1, "解读这些财务数据", "财务摘要"},
+		{"资讯", 4, "解读这些资讯", "龙头公告"},
+		{"技术指标", 5, "解读这些指标", "根 K 线"},
+		{"集合竞价", 6, "解读这次竞价", "竞价轨迹"},
+		{"板块归属", 7, "解读板块归属", "概念板块"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			svc := &fakeInterpreter{answer: longReading()}
+			tt := ui.NewTester(func() {
+				sources := newStockTabSources("600519")
+				sources.tab.Set(c.tab)
+				sources.arm(c.tab)
+				detail := ui.NewAsync(func() string { return "600519" }, func(ctx context.Context, code string) (StockDetail, error) {
+					return StockDetail{Code: "600519", Name: "贵州茅台", Price: 1442.5, LastClose: 1435.0}, nil
+				})
+				extra := newCountingStockExtra(false)
+				data := newStockTabData(extra, nil, sources, detail, nil)
+				data.interpreter = svc
+				stockTabPanels(data, stockHeaderActions{})
+			}, 1280, windowHeight)
+			settle(tt)
+
+			if err := tt.Click(c.button); err != nil {
+				t.Fatalf("点击解读按钮失败: %v", err)
+			}
+			settle(tt)
+			if !tt.HasText("AI 解读") {
+				t.Fatalf("解读应显示在页面上；texts %q", tt.Texts())
+			}
+
+			// The reading is read in a room of its own, and that room is
+			// bounded: a long answer does not grow the page.
+			box, ok := readingBox(tt, "第 0 行解读")
+			if !ok {
+				t.Fatal("解读应有自己的一屏")
+			}
+			if box.H <= 0 {
+				t.Fatalf("解读的滚动区塌陷成 %v", box)
+			}
+			if box.H > aiReadHeightCeiling {
+				t.Fatalf("解读的滚动区高 %v，超过上限 %v", box.H, aiReadHeightCeiling)
+			}
+
+			// The page's own content is still in the window.
+			marker, ok := namedRect(tt, c.marker)
+			if !ok {
+				t.Fatalf("页面应有 %q；texts %q", c.marker, tt.Texts())
+			}
+			if marker.H <= 0 || marker.Y >= windowHeight || marker.Y+marker.H <= 0 {
+				t.Fatalf("解读落地后页面自己的内容被挤出窗口：%v", marker)
+			}
+			t.Logf("[%s] 解读区 %v，页面内容 %q 在 %v", c.name, box, c.marker, marker)
+		})
 	}
 }
 

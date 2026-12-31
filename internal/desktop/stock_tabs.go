@@ -90,6 +90,13 @@ type stockTabSources struct {
 	// fourierComponents picks how many sinusoidal components the 周期分析
 	// tab keeps in its reconstruction.
 	fourierComponents *ui.Signal[int]
+	// fourierWindow picks how many bars the 周期分析 looks at: the last
+	// year, two, three, or the whole history. A window that is too long
+	// mixes market regimes that no single cycle describes.
+	fourierWindow *ui.Signal[int]
+	// fourierShowParts draws each kept component as a curve of its own,
+	// so that the reader sees the pieces add up to the reconstruction.
+	fourierShowParts *ui.Signal[bool]
 	// companyScroll keeps where every F10 column was left: each column
 	// scrolls on its own, so one column does not move the other.
 	companyScroll companyScrollStates
@@ -119,6 +126,8 @@ func newStockTabSources(code string) *stockTabSources {
 		indicatorSub: ui.NewSignal(indicatorSubMACD), indicatorView: ui.NewSignal(indicatorViewChart),
 		projectionWindow: ui.NewSignal(1), projectionHorizon: ui.NewSignal(1),
 		fourierComponents: ui.NewSignal(1),
+		fourierWindow:     ui.NewSignal(0),
+		fourierShowParts:  ui.NewSignal(true),
 		companyFullscreen: ui.NewSignal(false),
 		headerCollapsed:   ui.NewSignal(false),
 	}
@@ -288,6 +297,7 @@ func newStockTabData(extra StockExtraService, beautifier F10BeautifyService, sou
 	d.fourier = ui.NewAsync(func() string {
 		return sources.gate(tabFourier) + "|" +
 			strconv.Itoa(sources.fourierComponents.Get()) + "|" +
+			strconv.Itoa(sources.fourierWindow.Get()) + "|" +
 			strconv.Itoa(len(d.bars.Peek().Points))
 	}, func(ctx context.Context, key string) (FourierView, error) {
 		parts := strings.Split(key, "|")
@@ -308,8 +318,36 @@ func newStockTabData(extra StockExtraService, beautifier F10BeautifyService, sou
 		if idx >= 0 && idx < len(fourierComponentCounts) {
 			k = fourierComponentCounts[idx]
 		}
+		window := 0
+		if len(parts) > 2 {
+			if v, err := strconv.Atoi(parts[2]); err == nil {
+				window = v
+			}
+		}
 		series := d.bars.Peek()
-		view := computeFourier(series.Points, k)
+		points := series.Points
+		windowLabel := "全部"
+		if window >= 0 && window < len(fourierWindowBars) {
+			windowLabel = fourierWindowLabels[window]
+			bars := fourierWindowBars[window]
+			if bars > 0 && len(points) > bars {
+				points = points[len(points)-bars:]
+			}
+		}
+		view := computeFourier(points, k)
+		view.Window = windowLabel
+		// A cycle is worth acting on only if a longer window finds it too:
+		// check the kept components against the next longer window.
+		if refIdx := fourierReferenceWindow(window); refIdx >= 0 {
+			refPoints := series.Points
+			if bars := fourierWindowBars[refIdx]; bars > 0 && len(refPoints) > bars {
+				refPoints = refPoints[len(refPoints)-bars:]
+			}
+			if len(refPoints) > len(points) {
+				ref := computeFourier(refPoints, k)
+				view.MarkConsistency(ref, fourierWindowLabels[refIdx])
+			}
+		}
 		return view, nil
 	})
 	return d
@@ -1279,35 +1317,44 @@ func stockAuctionPanel(data *stockTabData) {
 					ui.Dynamic(func() {
 						rows := data.auction.Get()
 						summary := summarizeAuction(rows, lastClose)
-						auctionVerdictCard(summary)
-						// The reading of the auction: the reader sees the path
-						// and the unmatched orders, and asks what they mean.
-						aiInterpretButton(data.interpreter, aiReadRequest{
-							Tab:      "集合竞价",
-							Label:    "解读这次竞价",
-							Title:    func() string { return aiReadSessionTitle(data.sources.code, "集合竞价") },
-							Navigate: data.navigate,
-							Subject:  func() string { return auctionSubject(rows, lastClose) },
-							Instruction: func() string {
-								return "这次集合竞价说明什么？开盘的强弱来自哪里，" +
-									"买盘还是卖盘更主动，用户最该注意什么？"
-							},
-						}, &data.aiReads)
-						ui.Column().Style(shellCardStyle).Children(func() {
-							ui.Row().Style(style.Of(
-								style.Width(style.Fill), style.Gap(shell.Space8),
-								style.Align(style.Center), style.Wrap(true),
-							)).Children(func() {
-								ui.Text("竞价轨迹").Style(shellSectionTitle)
-								ui.Spacer()
-								ui.Text(func() string {
-									return fmt.Sprintf("昨收 %.3f · 共 %d 笔", lastClose, len(rows))
-								}).Style(shellMutedText)
+						// The tab scrolls as one page: the reading of the
+						// auction is part of the page, so that the page keeps
+						// its own room when the reading is there.
+						ui.ScrollView().Style(style.Of(
+							style.Width(style.Fill), style.Grow(1), style.MinHeight(0),
+						)).Children(func() {
+							ui.Column().Style(style.Of(style.Width(style.Fill))).Children(func() {
+								auctionVerdictCard(summary)
+								// The reading of the auction: the reader sees the path
+								// and the unmatched orders, and asks what they mean.
+								aiInterpretButton(data.interpreter, aiReadRequest{
+									Tab:      "集合竞价",
+									Label:    "解读这次竞价",
+									Title:    func() string { return aiReadSessionTitle(data.sources.code, "集合竞价") },
+									Navigate: data.navigate,
+									Subject:  func() string { return auctionSubject(rows, lastClose) },
+									Instruction: func() string {
+										return "这次集合竞价说明什么？开盘的强弱来自哪里，" +
+											"买盘还是卖盘更主动，用户最该注意什么？"
+									},
+								}, &data.aiReads)
+								ui.Column().Style(shellCardStyle).Children(func() {
+									ui.Row().Style(style.Of(
+										style.Width(style.Fill), style.Gap(shell.Space8),
+										style.Align(style.Center), style.Wrap(true),
+									)).Children(func() {
+										ui.Text("竞价轨迹").Style(shellSectionTitle)
+										ui.Spacer()
+										ui.Text(func() string {
+											return fmt.Sprintf("昨收 %.3f · 共 %d 笔", lastClose, len(rows))
+										}).Style(shellMutedText)
+									})
+									auctionPlot(rows, lastClose, auctionPlotHeight)
+								})
+								auctionImbalance(summary)
+								auctionPrints(rows, lastClose)
 							})
-							auctionPlot(rows, lastClose, auctionPlotHeight)
 						})
-						auctionImbalance(summary)
-						auctionPrints(rows, lastClose)
 					})
 				})
 				ui.Show(func() bool { return len(data.auction.Get()) == 0 }, func() {
@@ -1401,11 +1448,22 @@ func auctionImbalance(sum auctionSummary) {
 // price and the side in 涨红跌绿.
 func auctionPrints(rows []AuctionRow, lastClose float64) {
 	ui.Column().Style(style.Of(
-		style.Width(style.Fill), style.Grow(1), style.MinHeight(0), shellCardStyle,
+		style.Width(style.Fill), shellCardStyle,
 	)).Children(func() {
 		ui.Text(fmt.Sprintf("竞价明细 · %d 笔", len(rows))).Style(shellSectionTitle)
 		auctionHeader()
-		ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.Grow(1))).Children(func() {
+		// The table takes the room its rows need, up to a limit: past
+		// that the table scrolls in itself, and the page keeps its own.
+		ui.ScrollView().Style(style.Of(
+			style.Width(style.Fill),
+			style.Height(func() float32 {
+				room := auctionPrintHeaderHeight + float32(len(rows))*auctionPrintRowHeight
+				if room > auctionPrintsHeight {
+					room = auctionPrintsHeight
+				}
+				return room
+			}),
+		)).Children(func() {
 			latest := make([]AuctionRow, 0, len(rows))
 			for i := len(rows) - 1; i >= 0; i-- {
 				latest = append(latest, rows[i])

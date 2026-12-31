@@ -120,6 +120,7 @@ type Facade struct {
 	// time and the answer of the last call, so pages opened together ask the
 	// market once.
 	quotesMu   sync.Mutex
+	quotesKey  string
 	quotesAt   time.Time
 	quotesLast QuotesRefresh
 	background *background.Services

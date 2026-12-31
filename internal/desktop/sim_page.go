@@ -121,6 +121,10 @@ func SimPage(svc SimTradingService) shell.Page {
 	return func(code string) {
 		revision := ui.NewSignal(0)
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
+		// The line under the title says where the figures of the holdings
+		// came from: the clock of the market's answer, or the local snapshot
+		// when there is no market to ask.
+		quoteNote := ui.NewSignal("")
 
 		accounts := ui.NewAsync(func() int { return revision.Get() }, func(ctx context.Context, _ int) ([]simtrading.Account, error) {
 			if svc == nil {
@@ -193,6 +197,27 @@ func SimPage(svc SimTradingService) shell.Page {
 				return
 			}
 			Toast(c, text, isErr)
+		}
+
+		// The holdings' price is the market's while the page is open: the
+		// page asks once as it opens and then on every tick while the
+		// market trades. The account that is shown decides which securities
+		// are asked for, so a change of account asks again right away.
+		liveQuotes, hasLiveQuotes := svc.(SimQuoteRefreshService)
+		askSimQuotes := func() {
+			if !hasLiveQuotes {
+				return
+			}
+			id := accountID.Peek()
+			if id == "" {
+				return
+			}
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), quoteTimeout)
+				defer cancel()
+				result, err := liveQuotes.SimRefreshQuotes(ctx, id)
+				post(func() { applyQuoteRefresh(quoteNote, result, err, refresh) })
+			}()
 		}
 
 		createAccount := func() {
@@ -298,7 +323,14 @@ func SimPage(svc SimTradingService) shell.Page {
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
 			followData(refresh)
-			PageHeader("模拟炒股", nil, func() {
+			// A service without a quote source — a test's fake, an offline
+			// kernel — simply renders the figures the local store has.
+			if hasLiveQuotes {
+				startQuotePolling(func(ctx context.Context) (QuotesRefresh, error) {
+					return liveQuotes.SimRefreshQuotes(ctx, accountID.Peek())
+				}, quoteNote, refresh)
+			}
+			PageHeader("模拟炒股", func() string { return quoteNote.Get() }, func() {
 				ui.PrimaryButton("模拟买入").Style(simTradeButtonStyle(trading.OrderBuy)).OnClick(func() { openTrade(string(trading.OrderBuy)) })
 				ui.PrimaryButton("模拟卖出").Style(simTradeButtonStyle(trading.OrderSell)).OnClick(func() { openTrade(string(trading.OrderSell)) })
 				ui.PrimaryButton("新建账户").OnClick(func() { createOpen.Set(true) })
@@ -323,6 +355,7 @@ func SimPage(svc SimTradingService) shell.Page {
 								}
 							}
 							accountID.Set(accs[0].ID)
+							askSimQuotes()
 						}, func(a, b []simtrading.Account) bool {
 							if len(a) != len(b) {
 								return false
@@ -347,7 +380,10 @@ func SimPage(svc SimTradingService) shell.Page {
 										if accountID.Get() == aid {
 											label = "✓ " + label
 										}
-										ui.Button(label).OnClick(func() { accountID.Set(aid) })
+										ui.Button(label).OnClick(func() {
+											accountID.Set(aid)
+											askSimQuotes()
+										})
 									}
 								}
 							})

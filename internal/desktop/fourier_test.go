@@ -122,6 +122,96 @@ func TestTheFourierTabShowsTheStageOfTheCycle(t *testing.T) {
 	}
 }
 
+// TestTheWindowCutsTheDecompositionToTheLastYear is the window control:
+// the tab reads the last year by default, and the whole history on
+// request, so that a reader can compare a short window with a long one.
+func TestTheWindowCutsTheDecompositionToTheLastYear(t *testing.T) {
+	stock := &longFourierStock{countingStockExtra: newCountingStockExtra(false)}
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1440, 1100)
+	settle(tt)
+	if err := tt.Click("周期分析"); err != nil {
+		t.Fatal(err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("242 根 K 线") })
+
+	if !tt.HasText("242 根 K 线") {
+		t.Errorf("the default window is not the last year; texts %q", tt.Texts())
+	}
+	if !tt.HasText("周期 40 日") {
+		t.Errorf("the component curves have no period in the legend; texts %q", tt.Texts())
+	}
+	if err := tt.Click("全部"); err != nil {
+		t.Fatal(err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("700 根 K 线") })
+	if !tt.HasText("700 根 K 线") {
+		t.Errorf("the whole history is not read after choosing 全部; texts %q", tt.Texts())
+	}
+	if !tt.HasText("全部 · 700 根K线") {
+		t.Errorf("the chart does not name its window; texts %q", tt.Texts())
+	}
+}
+
+// TestARecurringCycleIsMarkedConsistent is the reassurance the column
+// gives: the same 40-day cycle in one year and in three years is marked
+// 一致, so the stage beside it is worth reading.
+func TestARecurringCycleIsMarkedConsistent(t *testing.T) {
+	stock := &longFourierStock{countingStockExtra: newCountingStockExtra(false)}
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1440, 1100)
+	settle(tt)
+	if err := tt.Click("周期分析"); err != nil {
+		t.Fatal(err)
+	}
+	settleUntil(tt, func() bool { return tt.HasText("一致") })
+	if !tt.HasText("一致") {
+		t.Fatalf("the recurring cycle is not marked consistent; texts %q", tt.Texts())
+	}
+	if !tt.HasText("周期可信度") {
+		t.Errorf("the phase card shows no reliability; texts %q", tt.Texts())
+	}
+}
+
+// TestConsistencyMarksACycleWhoseStageDisagrees is the other side: a cycle
+// that exists in both windows but stands at another stage is not one whose
+// stage can be trusted.
+func TestConsistencyMarksACycleWhoseStageDisagrees(t *testing.T) {
+	short := computeFourier(phaseBars(242, 40, 0).Points, 3)
+	ref := computeFourier(phaseBars(726, 40, math.Pi/2).Points, 3)
+	short.MarkConsistency(ref, "3年")
+	if len(short.Top) == 0 {
+		t.Fatal("no components to check")
+	}
+	if got := short.Top[0].Consistency; got != fourierPhaseOff {
+		t.Fatalf("the stage mismatch is marked %q, want %q", got, fourierPhaseOff)
+	}
+}
+
+// phaseBars are bars whose closes follow one cosine of a known period and
+// phase, so that two windows can be given cycles that disagree on stage.
+func phaseBars(n, period int, phase float64) KlineSeries {
+	points := make([]KlinePoint, 0, n)
+	for i := 0; i < n; i++ {
+		close := 100 + 5*math.Cos(2*math.Pi*float64(i)/float64(period)+phase)
+		points = append(points, KlinePoint{
+			Time: "2026-01-01", Open: close, High: close, Low: close, Close: close, Volume: 1000,
+		})
+	}
+	return KlineSeries{
+		Code: "600519", Period: "day", DataDate: "2026-12-18", Freshness: "fresh",
+		Points: points,
+	}
+}
+
+// longFourierStock is a stock with longer history than a year of trading,
+// so that the window control has something to cut.
+type longFourierStock struct {
+	*countingStockExtra
+}
+
+func (f *longFourierStock) DailyKlines(context.Context, string) (KlineSeries, error) {
+	return sineBars(700, 40), nil
+}
+
 // fourierStock is a stock whose closes wander, so that the decomposition
 // has components to keep.
 type fourierStock struct {

@@ -16,6 +16,13 @@ const (
 	indicatorPlotHeight    = 190
 	indicatorSubPaneHeight = 96
 	auctionPlotHeight      = 150
+	// auctionPrintsHeight is the room the table of the prints takes: the
+	// table scrolls in it, so that a long day does not lengthen the page.
+	auctionPrintsHeight = 220
+	// auctionPrintRowHeight is the room one print takes in the table,
+	// and auctionPrintHeaderHeight the room its header takes.
+	auctionPrintRowHeight    = 24
+	auctionPrintHeaderHeight = 16
 )
 
 // ma60Color is the moving average the K-line chart does not draw.

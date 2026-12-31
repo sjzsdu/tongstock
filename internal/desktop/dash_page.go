@@ -538,7 +538,7 @@ func todayDataValue(t *dashboard.Today) string {
 	}
 	if t.Data.Intraday && t.Data.LatestKlineDate != "" &&
 		t.Data.LatestKlineDate != t.Data.LatestSnapshotDate {
-		return t.Data.LatestSnapshotDate + "（盘中 " + t.Data.LatestKlineDate + "）"
+		return t.Data.LatestKlineDate + "（基于 " + t.Data.LatestSnapshotDate + " 收盘）"
 	}
 	return t.Data.LatestSnapshotDate
 }

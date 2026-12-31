@@ -49,7 +49,7 @@ func (f *Facade) watchlistPage(ctx context.Context) (PageData, error) {
 	// The quotes the last refresh recorded: the market's own figures, so a
 	// page that stays open shows the price of now rather than the price of
 	// the last full sync.
-	quotes := f.watchlistQuotes(ctx, watchlistCodes(items))
+	quotes := f.cachedQuotes(ctx, watchlistCodes(items))
 	dataDate := ""
 	missing := 0
 	notInMaster := 0

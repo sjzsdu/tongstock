@@ -1,6 +1,7 @@
 package simtrading
 
 import (
+	"encoding/json"
 	"math"
 	"path/filepath"
 	"strings"
@@ -38,6 +39,159 @@ func seedSimPrice(t *testing.T, s *storage.Storage, code string, price, lastClos
 }
 
 func approx(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
+
+// seedLiveQuote puts a quote in the local snapshot: the figures the market
+// gave last, which every reader of a price now shares.
+func seedLiveQuote(t *testing.T, s *storage.Storage, code string, price, lastClose float64) {
+	t.Helper()
+	payload, err := json.Marshal(map[string]any{
+		"Code": code, "Price": price, "LastClose": lastClose,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`INSERT INTO quote_snapshot(code,payload,source_updated_at,updated_at)
+		VALUES(?,?,?,?)
+		ON CONFLICT(code) DO UPDATE SET payload=excluded.payload`,
+		code, string(payload), time.Now().Unix(), time.Now().Unix()); err != nil {
+		t.Fatalf("seed live quote: %v", err)
+	}
+}
+
+// TestTheHoldingsShowTheLiveQuoteOverTheStaleMaster checks that the price of a
+// holding is the price the market last gave, not the price the last full sync
+// left in the securities master: the holdings table shows what the market
+// said, and the change is measured against the previous close that came with it.
+func TestTheHoldingsShowTheLiveQuoteOverTheStaleMaster(t *testing.T) {
+	svc, store := newTestService(t)
+	seedSimPrice(t, store, "600580", 21.68, 22.5)
+	seedLiveQuote(t, store, "600580", 22.24, 21.45)
+
+	acc, err := svc.CreateAccount("live", 100000)
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	if _, _, err := svc.PlaceOrder(acc.ID, "600580", "", trading.OrderBuy, 100, ""); err != nil {
+		t.Fatalf("PlaceOrder: %v", err)
+	}
+
+	positions, err := svc.Positions(acc.ID)
+	if err != nil {
+		t.Fatalf("Positions: %v", err)
+	}
+	if len(positions) != 1 {
+		t.Fatalf("positions = %+v, want one", positions)
+	}
+	if !approx(positions[0].LastPrice, 22.24) {
+		t.Errorf("the last price is %.4f, want the live quote's 22.24", positions[0].LastPrice)
+	}
+	want := (22.24 - 21.45) / 21.45 * 100
+	if !approx(positions[0].ChangePct, want) {
+		t.Errorf("the change is %.4f%%, want the live quote's %.4f%%", positions[0].ChangePct, want)
+	}
+}
+
+// TestAnOrderFillsAtTheLivePrice checks that the simulated trade fills at the
+// price the market last gave and not at the price of the last full sync: the
+// master is only the fallback of a reader that has not refreshed yet.
+func TestAnOrderFillsAtTheLivePrice(t *testing.T) {
+	svc, store := newTestService(t)
+	seedSimPrice(t, store, "600580", 21.68, 22.5)
+	seedLiveQuote(t, store, "600580", 22.24, 21.45)
+
+	acc, _ := svc.CreateAccount("live", 100000)
+	_, fill, err := svc.PlaceOrder(acc.ID, "600580", "", trading.OrderBuy, 100, "")
+	if err != nil {
+		t.Fatalf("PlaceOrder: %v", err)
+	}
+	// The engine fills at the price of the market plus the buy slippage
+	// (10 bps): 22.24 × 1.001 = 22.26. The master's 21.68 is nowhere near.
+	if !approx(fill.Price, 22.26) {
+		t.Errorf("the fill price is %.4f, want the live quote's 22.26", fill.Price)
+	}
+	if fill.Price < 22.24 {
+		t.Errorf("the fill price is %.4f, below the live quote's 22.24", fill.Price)
+	}
+}
+
+// TestTheMasterStillAnswersWhenThereIsNoLiveQuote checks that a reader that
+// has not refreshed yet is not left without a price: the master is the
+// fallback, and a snapshot without a usable quote does not take it away.
+func TestTheMasterStillAnswersWhenThereIsNoLiveQuote(t *testing.T) {
+	svc, store := newTestService(t)
+	seedSimPrice(t, store, "600580", 21.68, 22.5)
+
+	acc, _ := svc.CreateAccount("fallback", 100000)
+	if _, _, err := svc.PlaceOrder(acc.ID, "600580", "", trading.OrderBuy, 100, ""); err != nil {
+		t.Fatalf("PlaceOrder: %v", err)
+	}
+	positions, err := svc.Positions(acc.ID)
+	if err != nil {
+		t.Fatalf("Positions: %v", err)
+	}
+	if len(positions) != 1 || !approx(positions[0].LastPrice, 21.68) {
+		t.Fatalf("positions = %+v, want the master's price", positions)
+	}
+}
+
+// TestTheEquityFollowsTheLivePrice checks that the position value of an
+// account is the market's: the equity the page shows belongs to the price on
+// the same screen, not to the price of the last full sync.
+func TestTheEquityFollowsTheLivePrice(t *testing.T) {
+	svc, store := newTestService(t)
+	seedSimPrice(t, store, "600580", 21.68, 22.5)
+
+	acc, _ := svc.CreateAccount("equity", 100000)
+	if _, _, err := svc.PlaceOrder(acc.ID, "600580", "", trading.OrderBuy, 100, ""); err != nil {
+		t.Fatalf("PlaceOrder: %v", err)
+	}
+	before, err := svc.Performance(acc.ID)
+	if err != nil {
+		t.Fatalf("Performance: %v", err)
+	}
+	if !approx(before.PositionValue, 21.68*100) {
+		t.Fatalf("the position value is %.2f, want the master's price", before.PositionValue)
+	}
+
+	seedLiveQuote(t, store, "600580", 22.24, 21.45)
+	after, err := svc.Performance(acc.ID)
+	if err != nil {
+		t.Fatalf("Performance: %v", err)
+	}
+	if !approx(after.PositionValue, 22.24*100) {
+		t.Fatalf("the position value is %.2f, want the live quote's price", after.PositionValue)
+	}
+	if !approx(after.TotalEquity, after.CurrentCash+22.24*100) {
+		t.Fatalf("the total equity is %.2f, want the cash and the live price", after.TotalEquity)
+	}
+}
+
+// TestPositionCodesAreTheHoldingsOfTheAccount checks what a live refresh asks
+// the market about: the codes the account holds, and nothing else.
+func TestPositionCodesAreTheHoldingsOfTheAccount(t *testing.T) {
+	svc, store := newTestService(t)
+	seedSimPrice(t, store, "600580", 21.68, 22.5)
+	seedSimPrice(t, store, "600519", 1500, 1490)
+
+	acc, _ := svc.CreateAccount("codes", 1000000)
+	if _, _, err := svc.PlaceOrder(acc.ID, "600580", "", trading.OrderBuy, 100, ""); err != nil {
+		t.Fatalf("buy: %v", err)
+	}
+	codes, err := svc.PositionCodes(acc.ID)
+	if err != nil {
+		t.Fatalf("PositionCodes: %v", err)
+	}
+	if len(codes) != 1 || codes[0] != "600580" {
+		t.Fatalf("codes = %v, want [600580]", codes)
+	}
+	empty, err := svc.PositionCodes("no-such-account")
+	if err != nil {
+		t.Fatalf("PositionCodes: %v", err)
+	}
+	if len(empty) != 0 {
+		t.Fatalf("codes = %v, want none", empty)
+	}
+}
 
 func TestDefaultAccountImportsLegacyTrades(t *testing.T) {
 	svc, store := newTestService(t)

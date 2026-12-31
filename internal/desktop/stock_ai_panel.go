@@ -264,8 +264,16 @@ func aiReadCard(state *aiReadState, req aiReadRequest) {
 				ui.Text(func() string { return state.modelOf() }).Style(shellMutedText)
 			})
 		})
-		// The reading is Markdown, as the assistant writes it.
-		markdownView(state.textOf())
+		// The reading is Markdown, as the assistant writes it. It is read
+		// in a scroll of its own: a long answer must not push the page's
+		// own content out of the window, nor take the room the page
+		// scrolls in.
+		ui.ScrollView().Style(style.Of(
+			style.Width(style.Fill),
+			style.MaxHeight(aiReadMaxHeight),
+		)).Children(func() {
+			markdownView(state.textOf())
+		})
 		// The reading is a conversation: the reader may want to ask more
 		// about the same data.
 		ui.Show(func() bool {
@@ -278,6 +286,50 @@ func aiReadCard(state *aiReadState, req aiReadRequest) {
 			})
 		})
 	})
+}
+
+// The room a reading may take on the page.
+//
+// A reading is a wall of words: the assistant says everything it has to
+// say about the tab. Left to itself it grows as long as it likes, and a
+// column that grows without a bound squeezes the page's own scrolling
+// out of the window — the reader then has no page left to read. So the
+// reading is given a room of its own and scrolls inside it, and the page
+// keeps the rest.
+const (
+	// aiReadHeightShare is the part of the window one reading may take:
+	// the rest belongs to the page's own content.
+	aiReadHeightShare = 0.3
+	// aiReadHeightCeiling keeps a tall window from giving the reading
+	// more than it needs, and aiReadHeightFloor keeps it readable in a
+	// short one.
+	aiReadHeightCeiling = 280
+	aiReadHeightFloor   = 150
+)
+
+// aiReadMaxHeight is the room the reading may take on the page.
+//
+// It follows the window: a short window leaves the reading less of it,
+// so that the page's own content keeps enough room to scroll.
+func aiReadMaxHeight() float32 {
+	limit := aiReadHeightShare * windowHeight()
+	if limit > aiReadHeightCeiling {
+		limit = aiReadHeightCeiling
+	}
+	if limit < aiReadHeightFloor {
+		limit = aiReadHeightFloor
+	}
+	return limit
+}
+
+// windowHeight is the height of the window the page shows in, 0 when
+// there is no window to ask.
+func windowHeight() float32 {
+	c := currentContext()
+	if c == nil {
+		return 0
+	}
+	return c.Size().Get().Height
 }
 
 // startAIRead asks the model to read what the tab shows.

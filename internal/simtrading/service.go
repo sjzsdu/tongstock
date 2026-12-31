@@ -1,6 +1,7 @@
 package simtrading
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/sjzsdu/tongstock/internal/trading"
 	"github.com/sjzsdu/tongstock/pkg/stockinfo"
 	"github.com/sjzsdu/tongstock/pkg/storage"
+	"github.com/sjzsdu/tongstock/pkg/tdx/protocol"
 	pkgtrading "github.com/sjzsdu/tongstock/pkg/trading"
 )
 
@@ -366,6 +368,12 @@ func (s *Service) Positions(accountID string) ([]Position, error) {
 	for i := range positions {
 		p := &positions[i]
 		if snapshot, err := s.loadMarket(p.Code); err == nil && snapshot.Close > 0 {
+			// The position is stamped with the time of the price it now
+			// carries, so the record says when the figure was taken rather
+			// than when the position was opened.
+			if p.LastPrice != snapshot.Close {
+				p.UpdatedAt = s.now()
+			}
 			p.LastPrice = snapshot.Close
 			if snapshot.PreClose > 0 {
 				p.ChangePct = (snapshot.Close - snapshot.PreClose) / snapshot.PreClose * 100
@@ -374,6 +382,24 @@ func (s *Service) Positions(accountID string) ([]Position, error) {
 		}
 	}
 	return positions, nil
+}
+
+// PositionCodes is the codes of the securities an account holds: what a live
+// quote refresh has to ask the market about. It reads the positions without
+// touching the price of any of them, so a refresh never writes.
+func (s *Service) PositionCodes(accountID string) ([]string, error) {
+	positions, err := s.store.ListPositions(accountID)
+	if err != nil {
+		return nil, err
+	}
+	codes := make([]string, 0, len(positions))
+	for _, p := range positions {
+		if p.Quantity <= 0 || strings.TrimSpace(p.Code) == "" {
+			continue
+		}
+		codes = append(codes, p.Code)
+	}
+	return codes, nil
 }
 
 func (s *Service) Orders(accountID string) ([]Order, error) {
@@ -403,6 +429,12 @@ func (s *Service) Performance(accountID string) (*Performance, error) {
 	positionValue := 0.0
 	for _, p := range positions {
 		price := p.LastPrice
+		// The market's own price when there is one, so that the equity
+		// the page shows is the equity of the price on the same screen
+		// and not of the price of the last full sync.
+		if live, ok := s.liveQuote(p.Code); ok {
+			price = live.Price
+		}
 		if price <= 0 {
 			price = p.AverageCost
 		}
@@ -523,10 +555,46 @@ func (s *Service) buildEquityPoint(accountID string, cash float64) EquityPoint {
 	return EquityPoint{AccountID: accountID, Date: s.now(), Cash: cash, Value: value, Total: cash + value}
 }
 
+// liveQuote reads the last quote the market gave for a code from the local
+// quote snapshot: the figures the app recorded when it asked the market, with
+// the previous close they are measured against. A snapshot without a usable
+// quote has no answer — a suspended security comes back with no price, and a
+// missing quote is not a price of zero — so the caller falls back to the master.
+func (s *Service) liveQuote(code string) (*protocol.QuoteItem, bool) {
+	if s.storage == nil || strings.TrimSpace(code) == "" {
+		return nil, false
+	}
+	var payload string
+	row := s.storage.DB().QueryRow(`SELECT payload FROM quote_snapshot WHERE code=?`, code)
+	if err := row.Scan(&payload); err != nil {
+		return nil, false
+	}
+	var item protocol.QuoteItem
+	if err := json.Unmarshal([]byte(payload), &item); err != nil {
+		return nil, false
+	}
+	if item.Price <= 0 {
+		return nil, false
+	}
+	return &item, true
+}
+
+// loadMarket reads the market's figures of one security.
+//
+// The live quote comes first: it is the price of now, written into the local
+// snapshot when the app asked the market. The securities master below only
+// knows the price of the last full sync, and the daily bar the last of both —
+// so a reader that has not refreshed yet still has an answer, but the freshest
+// one wins, and the price the simulated trade fills at is the price of the
+// market rather than the price of yesterday's sync.
 func (s *Service) loadMarket(code string) (trading.MarketSnapshot, error) {
 	price := 0.0
 	preClose := 0.0
-	if s.storage != nil {
+	if live, ok := s.liveQuote(code); ok {
+		price = live.Price
+		preClose = live.LastClose
+	}
+	if price <= 0 && s.storage != nil {
 		if infoStore, err := stockinfo.New(s.storage); err == nil {
 			if info, err := infoStore.GetByCode(code); err == nil && info != nil {
 				price = info.Price

@@ -23,6 +23,15 @@ type SimTradingService interface {
 	SimPerformance(ctx context.Context, accountID string) (*simtrading.Performance, error)
 }
 
+// SimQuoteRefreshService is the half of the simulated trading page's service
+// that keeps the figures of the holdings live. The page asks for it with a
+// type assertion, so a service without it — a test's fake, a kernel that
+// cannot reach the market — still renders the page, with the figures the
+// local store has.
+type SimQuoteRefreshService interface {
+	SimRefreshQuotes(ctx context.Context, accountID string) (QuotesRefresh, error)
+}
+
 func (f *Facade) SimCreateAccount(ctx context.Context, name string, initialCash float64) (*simtrading.Account, error) {
 	if f.sim == nil {
 		return nil, fmt.Errorf("模拟交易不可用")
@@ -76,6 +85,22 @@ func (f *Facade) SimCancelOrder(ctx context.Context, id string) error {
 		return fmt.Errorf("模拟交易不可用")
 	}
 	return f.withWriteLock(ctx, func() error { return f.sim.CancelOrder(id) })
+}
+
+// SimRefreshQuotes refreshes the realtime quotes of the securities an account
+// holds: the same upstream call and the same local snapshot the 自选股 page
+// uses, so the holdings table shows the price of now rather than the price of
+// the last full sync. A page that opens asks once, and keeps asking while it
+// stays open and the market trades.
+func (f *Facade) SimRefreshQuotes(ctx context.Context, accountID string) (QuotesRefresh, error) {
+	if f.sim == nil {
+		return QuotesRefresh{}, fmt.Errorf("模拟交易不可用")
+	}
+	codes, err := f.sim.PositionCodes(accountID)
+	if err != nil {
+		return QuotesRefresh{}, fmt.Errorf("读取持仓失败: %w", err)
+	}
+	return f.refreshQuotes(ctx, codes)
 }
 
 func (f *Facade) SimPositions(ctx context.Context, accountID string) ([]simtrading.Position, error) {

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"math"
 	"math/cmplx"
 	"sort"
@@ -20,6 +21,12 @@ type FourierComponent struct {
 	// Stage is where the component stands at the last bar of the series:
 	// how far it has gone since its trough, and what that leaves ahead.
 	Stage FourierStage
+	// Consistency says whether a longer window finds the same cycle at the
+	// same stage: the answer decides whether the stage is worth reading.
+	Consistency string
+	// ConsistencyTip is the words behind Consistency, naming the window
+	// it was checked against.
+	ConsistencyTip string
 }
 
 // FourierStage is one cycle's place at the last bar, in the words the tab
@@ -44,9 +51,12 @@ type FourierStage struct {
 // original and reconstructed series, the linear trend that was removed
 // first, the spectrum and the dominant components.
 type FourierView struct {
-	N             int
-	TopK          int
-	Ok            bool
+	N    int
+	TopK int
+	Ok   bool
+	// Window names the slice of bars the decomposition went through, as
+	// the tab labels it: 1年, 2年, 3年 or 全部.
+	Window        string
 	Original      []float64
 	Trend         []float64
 	Reconstructed []float64
@@ -58,10 +68,21 @@ type FourierView struct {
 	// cyclical part of the price, in percent of the trend.
 	TrendEnd       float64
 	CycleOffsetPct float64
+	// ConsistencyRef names the longer window the components were checked
+	// against; empty when the view is already the longest one.
+	ConsistencyRef string
 }
 
 // fourierComponentCounts are the numbers of components the tab can keep.
 var fourierComponentCounts = []int{3, 5, 8, 12}
+
+// fourierWindowBars is how many bars each window of the tab covers: a
+// trading year is about 242 days; 0 takes the whole history, which mixes
+// years of regimes and leaves today's phase without a meaning.
+var fourierWindowBars = []int{242, 484, 726, 0}
+
+// fourierWindowLabels names the windows of fourierWindowBars.
+var fourierWindowLabels = []string{"1年", "2年", "3年", "全部"}
 
 // computeFourier decomposes the closes of points into a linear trend plus
 // sinusoidal components. The trend is removed first, because a stock's
@@ -150,6 +171,11 @@ func computeFourier(points []KlinePoint, topK int) FourierView {
 			Coeff:     coeffs[k],
 		})
 	}
+	// Where every component stands now: the table draws each row's stage,
+	// and the consistency check matches stages across windows.
+	for i := range comps {
+		comps[i].Stage = fourierStageAt(comps[i], n-1, n)
+	}
 	// Sort by amplitude, highest first.
 	sort.Slice(comps, func(i, j int) bool {
 		if comps[i].Amplitude != comps[j].Amplitude {
@@ -199,9 +225,6 @@ func computeFourier(points []KlinePoint, topK int) FourierView {
 	if trend[n-1] != 0 {
 		out.CycleOffsetPct = 100 * (recon[n-1] - trend[n-1]) / trend[n-1]
 	}
-	for i := range out.Top {
-		out.Top[i].Stage = fourierStageAt(out.Top[i], n-1, n)
-	}
 	return out
 }
 
@@ -215,16 +238,18 @@ func fourierStageAt(c FourierComponent, last, n int) FourierStage {
 	// The contribution of the bin at bar t is |X[k]|·cos(2πkt/n + φ):
 	// the angle tells the place in the cycle, φ being the phase of X[k].
 	theta := 2*math.Pi*float64(c.Index)*float64(last)/float64(n) + c.Phase
-	progress := math.Mod((theta-math.Pi)/(2*math.Pi), 1)
-	if progress < 0 {
-		progress += 1
-	}
+	return fourierStageFromProgress(positiveMod((theta-math.Pi)/(2*math.Pi)), c.Period)
+}
+
+// fourierStageFromProgress words the place of a cycle that has gone
+// progress of its way since the trough, and counts the days it leaves.
+func fourierStageFromProgress(progress, period float64) FourierStage {
 	stage := FourierStage{
 		Progress:     progress,
 		Label:        "谷底",
 		Word:         "谷底附近（由弱转强）",
-		DaysToPeak:   positiveMod(0.5-progress) * c.Period,
-		DaysToTrough: positiveMod(1-progress) * c.Period,
+		DaysToPeak:   positiveMod(0.5-progress) * period,
+		DaysToTrough: positiveMod(1-progress) * period,
 	}
 	switch {
 	case progress < 0.125 || progress >= 0.875:
@@ -239,6 +264,45 @@ func fourierStageAt(c FourierComponent, last, n int) FourierStage {
 	return stage
 }
 
+// cycleAt fits one sinusoid of the given period to the detrended closes of
+// the view, and says where it stands at bar last. It fits the period asked
+// for rather than a Fourier bin, which is what makes two windows comparable:
+// the same cycle falls on different bins in windows of different lengths.
+// The amplitude it returns is zero when the period carries nothing.
+func (v FourierView) cycleAt(period float64, last int) (float64, FourierStage) {
+	n := len(v.Original)
+	if n == 0 || period <= 0 || len(v.Trend) != n {
+		return 0, FourierStage{}
+	}
+	omega := 2 * math.Pi / period
+	var sc, ss float64
+	for t := 0; t < n; t++ {
+		r := v.Original[t] - v.Trend[t]
+		sc += r * math.Cos(omega*float64(t))
+		ss += r * math.Sin(omega*float64(t))
+	}
+	amp := 2 * math.Hypot(sc, ss) / float64(n)
+	psi := math.Atan2(ss, sc)
+	theta := omega*float64(last) - psi
+	return amp, fourierStageFromProgress(positiveMod((theta-math.Pi)/(2*math.Pi)), period)
+}
+
+// ComponentSeries is one kept component added to the trend: the curve the
+// chart draws beside the reconstruction, so that the pieces are seen adding
+// up to it.
+func (v FourierView) ComponentSeries(c FourierComponent) []float64 {
+	n := len(v.Trend)
+	out := make([]float64, n)
+	if n == 0 {
+		return out
+	}
+	for t := 0; t < n; t++ {
+		angle := 2 * math.Pi * float64(c.Index) * float64(t) / float64(n)
+		out[t] = v.Trend[t] + real(c.Coeff*cmplx.Exp(complex(0, angle)))*(2.0/float64(n))
+	}
+	return out
+}
+
 // fourierStrengthLabel is the word for the share of one component: little
 // energy means the cycle is noise, whatever its period is.
 func fourierStrengthLabel(share float64) string {
@@ -249,6 +313,64 @@ func fourierStrengthLabel(share float64) string {
 		return "中"
 	default:
 		return "弱"
+	}
+}
+
+// The words of the consistency column: whether a longer window finds the
+// same cycle, and whether the two agree on the stage.
+const (
+	fourierConsistent = "一致"
+	fourierPhaseOff   = "相位不同"
+	fourierShortOnly  = "仅本窗口"
+)
+
+// fourierReferenceWindow is the longer window a decomposition is checked
+// against: 1年 and 2年 against 3年, 3年 against the whole history; the whole
+// history has nothing longer to be checked against.
+func fourierReferenceWindow(window int) int {
+	switch window {
+	case 0, 1:
+		return 2
+	case 2:
+		return 3
+	default:
+		return -1
+	}
+}
+
+// MarkConsistency checks every kept component against the same period in a
+// longer window: a cycle that shows up there at the same stage is worth
+// acting on; one that only the short window sees may be noise, and one
+// whose stage differs is a cycle whose stage cannot be trusted.
+func (v *FourierView) MarkConsistency(ref FourierView, refLabel string) {
+	if !v.Ok || !ref.Ok || refLabel == "" {
+		return
+	}
+	v.ConsistencyRef = refLabel
+	for i := range v.Top {
+		c := &v.Top[i]
+		amp, stage := ref.cycleAt(c.Period, len(ref.Original)-1)
+		// The cycle has to carry a comparable amplitude there: a period
+		// that only rings as noise in the longer window is not a match.
+		if c.Amplitude <= 1e-9 || amp < 0.3*c.Amplitude {
+			c.Consistency = fourierShortOnly
+			c.ConsistencyTip = fmt.Sprintf("%s窗口里同周期的振幅很小（%.3f，本窗口 %.3f）：这条周期可能只是最近才出现，也可能是一年内的短期噪声，阶段只能当参考。",
+				refLabel, amp, c.Amplitude)
+			continue
+		}
+		offset := math.Abs(stage.Progress - c.Stage.Progress)
+		if offset > 0.5 {
+			offset = 1 - offset
+		}
+		if offset <= 0.12 {
+			c.Consistency = fourierConsistent
+			c.ConsistencyTip = fmt.Sprintf("%s窗口里同周期的振幅为 %.3f，当前阶段也接近（相差 %.0f%% 个周期），可信度较高。",
+				refLabel, amp, 100*offset)
+			continue
+		}
+		c.Consistency = fourierPhaseOff
+		c.ConsistencyTip = fmt.Sprintf("%s窗口里同周期的振幅为 %.3f，但当前阶段差 %.0f%% 个周期：周期可能存在，阶段别当真。",
+			refLabel, amp, 100*offset)
 	}
 }
 
