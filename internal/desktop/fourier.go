@@ -240,6 +240,29 @@ func computeFourier(points []KlinePoint, topK int) FourierView {
 	if trend[n-1] != 0 {
 		out.CycleOffsetPct = 100 * (recon[n-1] - trend[n-1]) / trend[n-1]
 	}
+	// Carry the model past the last close: the trend keeps its slope and
+	// every kept component keeps its period, amplitude and phase. It is a
+	// path under the assumption that the cycles hold, not a prediction.
+	var sq float64
+	for i := 0; i < n; i++ {
+		d := closes[i] - recon[i]
+		sq += d * d
+	}
+	out.ResidualStd = math.Sqrt(sq / float64(n))
+	const horizon = 5
+	for step := 1; step <= horizon; step++ {
+		t := n + step - 1
+		price := a + b*float64(t)
+		for _, c := range top {
+			angle := 2 * math.Pi * float64(c.Index) * float64(t) / float64(n)
+			price += real(c.Coeff*cmplx.Exp(complex(0, angle))) * (2.0 / float64(n))
+		}
+		item := FourierForecast{Offset: step, Price: price}
+		if closes[n-1] != 0 {
+			item.ChangePct = 100 * (price - closes[n-1]) / closes[n-1]
+		}
+		out.Forecast = append(out.Forecast, item)
+	}
 	return out
 }
 

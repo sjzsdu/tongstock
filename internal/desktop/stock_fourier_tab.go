@@ -78,6 +78,7 @@ func stockFourierPanel(data *stockTabData) {
 							}
 							fourierReadouts(v)
 							fourierPhaseCard(v)
+							fourierForecastCard(v)
 							fourierChartCard(v, data.sources.fourierShowParts)
 							fourierComponentsCard(v)
 							fourierCaveat()
@@ -177,6 +178,68 @@ func fourierPartColor(i int) style.Color {
 		return shell.TextMuted
 	}
 	return fourierPartColors[i%len(fourierPartColors)]
+}
+
+// fourierForecastTip explains what the five-day path is and what it is not:
+// the reader will otherwise take a sine carried forward for a prediction.
+const fourierForecastTip = "未来 5 日怎么算：把趋势线按拟合斜率继续外推，并把保留的每个正弦分量按自己的周期、振幅、相位继续往前算，两者相加得到 T+1…T+5 的价格。" +
+	"这不是预测：它假设周期在未来 5 天不变，而周期会漂移、振幅会变。" +
+	"「拟合残差 σ」是模型对历史收盘价的平均误差，可以当作这条路径的误差量级；越往后越不可靠。" +
+	"如果主周期的「可信度」不是「一致」，或强度为「弱」，这条路径只说明当前周期的方向，不要据此下单。"
+
+// fourierForecastCard is the five days the model puts ahead: the trend and
+// the kept cycles carried past the last close, with the fit error that says
+// how much to trust the path.
+func fourierForecastCard(v FourierView) {
+	if len(v.Forecast) == 0 {
+		return
+	}
+	main := v.Top[0]
+	ui.Column().Style(shellCardStyle).Children(func() {
+		cardTitleRow("未来 5 个交易日（周期外推）", fourierForecastTip, func() {
+			ui.Text(fmt.Sprintf("窗口拟合残差 σ %.2f 元", v.ResidualStd)).Style(shellMutedText)
+		})
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Padding(0, 8))).Children(func() {
+			for _, h := range []struct {
+				label string
+				width float32
+			}{{"交易日", 90}, {"预期价", 100}, {"较现价", 100}} {
+				ui.Text(h.label).Style(style.Of(
+					style.Width(h.width), style.FontSize(shell.FontLabel),
+					style.FontWeight(style.Bold), style.TextColor(shell.TextMuted), style.NoWrap(true),
+				))
+			}
+		})
+		for _, f := range v.Forecast {
+			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Padding(4, 8))).Children(func() {
+				ui.Text(fmt.Sprintf("T+%d", f.Offset)).Style(fourierForecastCell(90))
+				ui.Text(fmt.Sprintf("%.2f", f.Price)).Style(fourierForecastCell(100))
+				ui.Text(fmt.Sprintf("%+.2f%%", f.ChangePct)).Style(fourierForecastCell(100))
+			})
+		}
+		ui.Text(fourierForecastNote(v, main)).Style(shellMutedText)
+	})
+}
+
+// fourierForecastCell is one figure of the forecast table.
+func fourierForecastCell(width float32) style.Attr {
+	return style.Of(
+		style.Width(width), style.FontSize(shell.FontBody),
+		style.TextColor(shell.Text), style.Font(monoFont), style.NoWrap(true),
+	)
+}
+
+// fourierForecastNote says in words how far the path can be trusted.
+func fourierForecastNote(v FourierView, main FourierComponent) string {
+	note := fmt.Sprintf("这是把当前周期按原节拍延续的路径，不是预测；窗口内拟合残差 σ 约 %.2f 元（现价的 %.2f%%），实际偏离通常在此量级，越往后越不可靠。",
+		v.ResidualStd, 100*v.ResidualStd/math.Max(v.Original[len(v.Original)-1], 1e-9))
+	if main.Consistency != fourierConsistent {
+		note += fmt.Sprintf(" 主周期可信度为「%s」，相位不可靠，这条路径只当参考。", fourierReliabilityText(main.Consistency))
+	}
+	if fourierStrengthLabel(main.Share) == "弱" {
+		note += " 主周期能量占比偏低，方向说明力有限。"
+	}
+	return note
 }
 
 // fourierPhaseCard is where the price stands in its dominant cycle: the
@@ -526,6 +589,14 @@ func fourierSubject(v FourierView) string {
 			idx+1, c.Period, c.Amplitude, 100*c.Share, fourierStrengthLabel(c.Share),
 			fourierReliabilityText(c.Consistency),
 			c.Stage.Label, int(math.Round(c.Stage.DaysToPeak)), int(math.Round(c.Stage.DaysToTrough))))
+	}
+	if len(v.Forecast) > 0 {
+		parts := make([]string, 0, len(v.Forecast))
+		for _, f := range v.Forecast {
+			parts = append(parts, fmt.Sprintf("T+%d %.2f（%+.2f%%）", f.Offset, f.Price, f.ChangePct))
+		}
+		lines = append(lines, "未来5日周期外推："+strings.Join(parts, "、")+
+			fmt.Sprintf("；窗口拟合残差 σ %.2f 元（仅趋势+周期延续的参考路径，不是预测）", v.ResidualStd))
 	}
 	return strings.Join(lines, "\n")
 }

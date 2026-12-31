@@ -99,6 +99,7 @@ func TestTheFourierTabShowsTheStageOfTheCycle(t *testing.T) {
 		"当前周期阶段", "距下一高点", "距下一低点", "周期分量 vs 趋势",
 		"谷底", "上行", "峰顶", "下行",
 		"主导周期分量", "强度", "当前阶段", "距高点(日)", "距低点(日)",
+		"未来 5 个交易日（周期外推）", "T+1", "较现价",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the tab does not show %q; texts %q", want, tt.Texts())
@@ -210,6 +211,34 @@ type longFourierStock struct {
 
 func (f *longFourierStock) DailyKlines(context.Context, string) (KlineSeries, error) {
 	return sineBars(700, 40), nil
+}
+
+// TestTheDecompositionCarriesItsCycleIntoTheNextFiveBars is the forecast:
+// a cosine of 40 bars whose last bar sits just before the peak puts the
+// next bar on the peak, and the path keeps following the sine.
+func TestTheDecompositionCarriesItsCycleIntoTheNextFiveBars(t *testing.T) {
+	view := computeFourier(sineBars(240, 40).Points, 3)
+	if !view.Ok {
+		t.Fatal("the decomposition did not run")
+	}
+	if len(view.Forecast) != 5 {
+		t.Fatalf("the forecast has %d bars, want 5", len(view.Forecast))
+	}
+	for i, f := range view.Forecast {
+		if f.Offset != i+1 {
+			t.Errorf("forecast %d has offset %d", i, f.Offset)
+		}
+	}
+	// The 240th bar is the peak of the cosine: 100 + 5.
+	if math.Abs(view.Forecast[0].Price-105) > 1 {
+		t.Errorf("T+1 = %.2f, want about 105", view.Forecast[0].Price)
+	}
+	if view.ResidualStd > 0.5 {
+		t.Errorf("the fit residual is %.2f on a pure cosine, want near zero", view.ResidualStd)
+	}
+	if math.Abs(view.Forecast[0].ChangePct) < 0.001 {
+		t.Errorf("T+1 says no change against a close 0.06 below the peak")
+	}
 }
 
 // fourierStock is a stock whose closes wander, so that the decomposition
