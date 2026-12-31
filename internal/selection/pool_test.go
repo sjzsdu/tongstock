@@ -70,7 +70,7 @@ func TestSelectionOnlyScansTheMethodOwnPool(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	method := &methodregistry.Method{ID: "method-pool", FamilyID: "family-pool", VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_gem", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: "method-pool-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "evidence-pool", SnapshotID: "validation-pool", Confidence: "strong", Passable: true, OOSTrades: 120, OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
+	method := &methodregistry.Method{ID: "method-pool", FamilyID: "family-pool", VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_gem", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: "method-pool-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "evidence-pool", SnapshotID: "validation-pool", Confidence: "strong", Passable: true, OOSTrades: 120, OOSWinRate: testWinRate(), OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
 	if err := methodsRepo.Save(ctx, method, methodregistry.AuditEvent{ID: "audit-pool", MethodID: method.ID, From: methodregistry.StatusCandidate, To: methodregistry.StatusVerified, Action: "policy", Automatic: true, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestSelectionKeepsScanningForMethodsWithAnUnknownPool(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	method := &methodregistry.Method{ID: "method-legacy", FamilyID: "family-legacy", VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "researched_stocks", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: "method-legacy-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "evidence-legacy", SnapshotID: "validation-legacy", Confidence: "strong", Passable: true, OOSTrades: 120, OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
+	method := &methodregistry.Method{ID: "method-legacy", FamilyID: "family-legacy", VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "researched_stocks", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: "method-legacy-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "evidence-legacy", SnapshotID: "validation-legacy", Confidence: "strong", Passable: true, OOSTrades: 120, OOSWinRate: testWinRate(), OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
 	if err := methodsRepo.Save(ctx, method, methodregistry.AuditEvent{ID: "audit-legacy", MethodID: method.ID, From: methodregistry.StatusCandidate, To: methodregistry.StatusVerified, Action: "policy", Automatic: true, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}

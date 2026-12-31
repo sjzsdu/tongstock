@@ -24,16 +24,34 @@ const (
 	// selection-v4: one method can contribute at most BuyCapPerMethod buy
 	// candidates per run; cached v3 runs were produced without that cap and
 	// would be re-served for identical inputs, silently ignoring the limit.
+	// selection-v5: 方法准入新增样本外胜率下限，证据基分改由胜率决定。
+	// v4 的得分是在固定 0.55 基分下算出来的，语义已变，必须重算。
 	//
 	// This constant is an input of the run idempotency hash (see
 	// runHashForVersion), so bumping it is what retires old cached runs:
 	// a v3 record is stored under a different run_hash and can never be hit
 	// again. Do not remove it from the hash input.
-	EngineVersion          = "selection-v4"
+	EngineVersion          = "selection-v5"
 	ActionBuy              = "buy"
 	ActionWatch            = "watch"
 	ActionAvoid            = "avoid"
 	ActionInsufficientData = "insufficient_data"
+
+	// MinOOSWinRate 是方法进入当日候选的样本外胜率下限。胜率不优于抛硬币
+	// （50%）的方法不产生候选：它要么根本没有边际，要么边际已被交易成本吃掉
+	// —— 验证层把后者标成 soft blocker（成本吞噬、超额不足），方法仍是
+	// verified，照旧每天贡献一屏「观察」。这道门把它们挡在候选之外。
+	//
+	// 它只决定「方法今天是否参与选股」，不修改任何已落库的证据，也不改变
+	// 方法在方法库里的状态。
+	MinOOSWinRate = 0.50
+	// WinRateShrinkPrior 是胜率收缩的伪计数（笔）：按 WinRateShrinkPrior 笔
+	// 50% 的先验把胜率向抛硬币拉。样本越少拉得越狠，避免「52 笔赢了 36 笔」
+	// 被当成 69% 的铁律。
+	WinRateShrinkPrior = 30
+	// MinWinRateSamples 是胜率可被采信的最低样本量（笔）。低于它，证据基分
+	// 额外扣分：样本太少时，胜率估计的不确定性大于它与门槛之间的差距。
+	MinWinRateSamples = 30
 )
 
 type Request struct {
@@ -73,11 +91,19 @@ type MethodScoreExplanation struct {
 	MethodID             string   `json:"method_id"`
 	EvidenceBase         float64  `json:"evidence_base"`
 	SampleBonus          float64  `json:"sample_bonus"`
+	SamplePenalty        float64  `json:"sample_penalty,omitempty"`
 	DrawdownPenalty      float64  `json:"drawdown_penalty"`
 	MissingAmountPenalty float64  `json:"missing_amount_penalty"`
 	HealthScore          *float64 `json:"health_score,omitempty"`
 	BeforeHealth         float64  `json:"before_health"`
 	Score                float64  `json:"score"`
+	// WinRate 是方法的样本外胜率；AdjustedWinRate 是按样本量向 50% 收缩后的
+	// 胜率，证据基分由它决定。两个字段都是 nil = 该方法没有胜率证据。
+	WinRate         *float64 `json:"win_rate,omitempty"`
+	AdjustedWinRate *float64 `json:"adjusted_win_rate,omitempty"`
+	// WinRateFloor 是本次生效的胜率下限。写进解释里，页面才能复算得分，
+	// 而不是只看到一个没有来由的分数。
+	WinRateFloor float64 `json:"win_rate_floor,omitempty"`
 }
 type ScoreExplanation struct {
 	Methods             []MethodScoreExplanation `json:"methods"`

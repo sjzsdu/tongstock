@@ -132,16 +132,10 @@ func (s *Service) dataStatus() (DataStatus, error) {
 		}
 		st.LatestKlineDate = latest
 	}
-	// 盘中：最新一根是今天还没收盘的盘中日线，决策链要用的仍是上一个完整
-	// 交易日的收盘快照。那是「正在交易」，不是「数据没同步」，所以新鲜度
-	// 按完整交易日算，而不是把今天当成漏掉的一天。
+	// 盘中：最新一根是今天还没收盘的盘中日线。候选现在也基于当日盘中价，
+	// 所以新鲜度按当日算；Intraday 只用来在界面标「盘中」。
 	complete := st.LatestKlineDate
-	if inOpenSession(s.now(), st.LatestKlineDate) && s.deps.DataDates != nil {
-		if prev, err := s.deps.DataDates.PreviousKlineDate(st.LatestKlineDate); err == nil && prev != "" {
-			complete = prev
-			st.Intraday = true
-		}
-	}
+	st.Intraday = inOpenSession(s.now(), st.LatestKlineDate)
 	snaps, err := s.deps.Snapshots.ListMarketSnapshots("", "", "")
 	if err != nil {
 		return st, fmt.Errorf("list market snapshots: %w", err)
@@ -277,12 +271,9 @@ func (s *Service) selectionStatus(ctx context.Context, latestSnapshotID string) 
 	} else {
 		st.SampleExclusions = append([]selection.Exclusion{}, chosen.Exclusions...)
 	}
-	// 候选上限 20，避免首屏响应过大。
-	if len(chosen.Candidates) > 20 {
-		st.Candidates = append([]selection.Candidate{}, chosen.Candidates[:20]...)
-	} else {
-		st.Candidates = append([]selection.Candidate{}, chosen.Candidates...)
-	}
+	// 候选全量返回，与 CandidateCount 一致；桌面端按页展示，
+	// 不在读模型里悄悄截断，避免「标题说 N 个、表里只有 20 行」。
+	st.Candidates = append([]selection.Candidate{}, chosen.Candidates...)
 	// Enrich only the copied read model for legacy runs; never rewrite stored
 	// candidates or frozen snapshots. The actual repository supports this optional
 	// reader while lightweight dashboard readers can omit it.

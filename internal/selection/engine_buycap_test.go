@@ -66,13 +66,21 @@ type capEnv struct {
 	featureIDs  []string
 }
 
+// capEvidence 造一份验证证据。winRate 是样本外胜率：准入门槛要求它不
+// 低于 50%（selection.MinOOSWinRate），所以夹具里必须给一个像样的胜率，
+// 否则所有方法都会被挡在门外，测试就测不到别的东西了。
+//
+// 取 0.60 是为了让分数档位与下面的注释保持不变：strong 的基分 0.72 高于
+// 「按 60% 胜率折算出来的基分」，所以证据基分仍由 confidence 决定。
 func capEvidence(confidence string, oosTrades int, maxDrawdown float64) *methodregistry.EvidenceSummary {
+	winRate := 0.60
 	return &methodregistry.EvidenceSummary{
 		ResultHash:     fmt.Sprintf("ev-%s-%d", confidence, oosTrades),
 		SnapshotID:     "validation-cap",
 		Confidence:     confidence,
 		Passable:       true,
 		OOSTrades:      oosTrades,
+		OOSWinRate:     &winRate,
 		OOSMaxDrawdown: maxDrawdown,
 	}
 }

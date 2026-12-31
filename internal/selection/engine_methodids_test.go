@@ -56,7 +56,7 @@ func TestSelectionRunFiltersByRequestedMethodIDs(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	save := func(id, family string, compiled *methods.CompiledMethod) *methodregistry.Method {
-		m := &methodregistry.Method{ID: id, FamilyID: family, VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_usable", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: id + "-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "evidence-" + id, SnapshotID: "validation-real", Confidence: "strong", Passable: true, OOSTrades: 120, OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
+		m := &methodregistry.Method{ID: id, FamilyID: family, VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_usable", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: id + "-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "evidence-" + id, SnapshotID: "validation-real", Confidence: "strong", Passable: true, OOSTrades: 120, OOSWinRate: testWinRate(), OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
 		if err := methodsRepo.Save(ctx, m, methodregistry.AuditEvent{ID: "audit-" + id, MethodID: id, From: methodregistry.StatusCandidate, To: methodregistry.StatusVerified, Action: "policy", Automatic: true, CreatedAt: now}); err != nil {
 			t.Fatal(err)
 		}

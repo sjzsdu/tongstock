@@ -89,6 +89,30 @@ type ResearchDraft struct {
 	Citations  []Citation       `json:"citations"`
 	Claims     []RuleClaim      `json:"claims"`
 	Variants   []VariantDraft   `json:"variants"`
+	// RejectionReasons are the pieces of evidence the provider refused to
+	// use: a page that could not be fetched, a citation that is not in the
+	// text it fetched, a source the provider never saw. The researcher
+	// keeps them beside the result so a reader sees what was dropped.
+	RejectionReasons []string `json:"rejection_reasons,omitempty"`
+}
+
+// The stages a run reports while it works. They are keys, not words: the
+// words belong to the surface that shows them.
+const (
+	StagePropose   = "propose"
+	StageFetch     = "fetch"
+	StageCompose   = "compose"
+	StageVerify    = "verify"
+	StageConflicts = "conflicts"
+	StageCompile   = "compile"
+	StageEnqueue   = "enqueue"
+)
+
+// StageReporter is the optional progress hook of a research run: a provider
+// that can say what it is doing implements it, and the researcher calls it
+// where the work really changes. A provider without it runs silently.
+type StageReporter interface {
+	Report(stage, message string)
 }
 
 type Conflict struct {

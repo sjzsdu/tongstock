@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+
+	"github.com/sjzsdu/tongstock/internal/selection"
 )
 
 // deskSelectionStatusLabels are the states a selection run carries. The
@@ -67,15 +69,35 @@ func (f *Facade) selectionPage(ctx context.Context) (PageData, error) {
 		}))
 	}
 	if len(p.Rows) == 0 {
+		gated := gatedMethodSentence(run)
 		if run.EligibleMethods == 0 {
 			p.Note = fmt.Sprintf(
-				"没有候选是结论，不是失败：行情日 %s 的这次选股有 0 个方法通过验证，所以没有股票被选中，原因在方法库，不在行情。先到「我的选股方法」载入内置示例方法或重跑验证，也可以先用「按代码筛选」检查你已经看好的股票。",
-				run.SnapshotDate)
+				"没有候选是结论，不是失败：行情日 %s 的这次选股有 0 个方法通过验证，所以没有股票被选中，原因在方法库，不在行情。%s先到「我的选股方法」载入内置示例方法或重跑验证，也可以先用「按代码筛选」检查你已经看好的股票。",
+				run.SnapshotDate, gated)
 		} else {
 			p.Note = fmt.Sprintf(
-				"没有候选是结论，不是失败：行情日 %s 的这次选股用了 %d 个通过验证的方法，但没有股票同时满足它们的条件。可以放宽方法条件，或换一个行情日再运行。",
-				run.SnapshotDate, run.EligibleMethods)
+				"没有候选是结论，不是失败：行情日 %s 的这次选股用了 %d 个通过验证的方法，但没有股票同时满足它们的条件。%s可以放宽方法条件，或换一个行情日再运行。",
+				run.SnapshotDate, run.EligibleMethods, gated)
 		}
 	}
 	return p, nil
+}
+
+// gatedMethodSentence 数出被胜率门挡下的方法，写成一句人话。
+//
+// 空榜时用户最需要知道的就是这个：不是系统坏了，也不是行情没数据，而是
+// 方法本身没有边际——验证层把「超额收益不足」「成本吞噬毛收益」记成 soft
+// blocker，方法仍是 verified，却不再值得每天占一屏候选。没有这一句，
+// 空榜看起来就像故障。
+func gatedMethodSentence(run *selection.Run) string {
+	n := 0
+	for _, e := range run.Exclusions {
+		if e.ReasonCode == "evidence_win_rate_below_floor" || e.ReasonCode == "evidence_win_rate_missing" {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("另有 %d 个方法因样本外胜率不优于 50%% 被挡在门外：它们没有比抛硬币更好的边际。", n)
 }

@@ -51,7 +51,7 @@ func TestSelectionPersistsDeterministicTraceableBuy(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	method := &methodregistry.Method{ID: "method-real", FamilyID: "family-trend", VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_usable", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: "method-real-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "evidence-real", SnapshotID: "validation-real", Confidence: "strong", Passable: true, OOSTrades: 120, OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
+	method := &methodregistry.Method{ID: "method-real", FamilyID: "family-trend", VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_usable", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: "method-real-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "evidence-real", SnapshotID: "validation-real", Confidence: "strong", Passable: true, OOSTrades: 120, OOSWinRate: testWinRate(), OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
 	if err := methodsRepo.Save(ctx, method, methodregistry.AuditEvent{ID: "audit-real", MethodID: method.ID, From: methodregistry.StatusCandidate, To: methodregistry.StatusVerified, Action: "policy", Automatic: true, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestSelectionGapPctRuleIsNeverSilentlyEmpty(t *testing.T) {
 			t.Fatal(err)
 		}
 		now := time.Now().UTC()
-		method := &methodregistry.Method{ID: "method-gap", FamilyID: "family-gap", VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_usable", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: "method-gap-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "evidence-gap", SnapshotID: "validation-real", Confidence: "strong", Passable: true, OOSTrades: 120, OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
+		method := &methodregistry.Method{ID: "method-gap", FamilyID: "family-gap", VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_usable", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: "method-gap-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "evidence-gap", SnapshotID: "validation-real", Confidence: "strong", Passable: true, OOSTrades: 120, OOSWinRate: testWinRate(), OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
 		if err := methodsRepo.Save(ctx, method, methodregistry.AuditEvent{ID: "audit-method-gap", MethodID: method.ID, From: methodregistry.StatusCandidate, To: methodregistry.StatusVerified, Action: "policy", Automatic: true, CreatedAt: now}); err != nil {
 			t.Fatal(err)
 		}
@@ -334,7 +334,7 @@ func runGapMethodSelectionWith(t *testing.T, ctx context.Context, engine *select
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	method := &methodregistry.Method{ID: "method-gap", FamilyID: "family-gap", VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_usable", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: "method-gap-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "evidence-gap", SnapshotID: "validation-real", Confidence: "strong", Passable: true, OOSTrades: 120, OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
+	method := &methodregistry.Method{ID: "method-gap", FamilyID: "family-gap", VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_usable", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: "method-gap-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "evidence-gap", SnapshotID: "validation-real", Confidence: "strong", Passable: true, OOSTrades: 120, OOSWinRate: testWinRate(), OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
 	if err := methodsRepo.Save(ctx, method, methodregistry.AuditEvent{ID: "audit-method-gap-pref", MethodID: method.ID, From: methodregistry.StatusCandidate, To: methodregistry.StatusVerified, Action: "policy", Automatic: true, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}

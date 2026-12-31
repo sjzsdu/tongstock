@@ -29,6 +29,13 @@ func New(provider SourceProvider, repo Repository) (*Researcher, error) {
 	return &Researcher{provider: provider, repo: repo, now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
+// report tells the provider where the run is, when it wants to know.
+func (r *Researcher) report(stage, message string) {
+	if reporter, ok := r.provider.(StageReporter); ok {
+		reporter.Report(stage, message)
+	}
+}
+
 func (r *Researcher) Run(ctx context.Context, input ResearchInput) (*ResearchResult, error) {
 	input.Value = strings.TrimSpace(input.Value)
 	input.StockCode = strings.TrimSpace(input.StockCode)
@@ -40,7 +47,7 @@ func (r *Researcher) Run(ctx context.Context, input ResearchInput) (*ResearchRes
 	}
 	draft, err := r.provider.Research(ctx, input)
 	if err != nil {
-		return nil, fmt.Errorf("collect source evidence: %w", err)
+		return nil, fmt.Errorf("收集来源证据失败：%w", err)
 	}
 	if draft == nil {
 		return nil, fmt.Errorf("source provider returned nil draft")
@@ -49,7 +56,15 @@ func (r *Researcher) Run(ctx context.Context, input ResearchInput) (*ResearchRes
 	result := &ResearchResult{ResearchID: fmt.Sprintf("method-research-%d", now.UnixNano()), Input: input, MethodName: strings.TrimSpace(draft.MethodName), Summary: strings.TrimSpace(draft.Summary), CreatedAt: now}
 	result.FamilyID = computeFamilyID(input, result.MethodName)
 	result.Sources, result.Citations, result.Claims, result.RejectionReasons = verifyEvidence(draft)
+	// The provider saw the evidence before the researcher did: a page it
+	// could not fetch and a citation it could not ground belong in the
+	// result next to the ones the researcher rejected.
+	for _, reason := range draft.RejectionReasons {
+		result.RejectionReasons = appendUnique(result.RejectionReasons, reason)
+	}
+	r.report(StageVerify, "已核验来源与引用")
 	result.Conflicts = detectConflicts(result.Claims)
+	r.report(StageConflicts, "已按语义键拆分冲突")
 
 	if !sourceSufficient(input, result.Sources, result.Claims) {
 		result.Status = StatusInsufficient
@@ -62,6 +77,7 @@ func (r *Researcher) Run(ctx context.Context, input ResearchInput) (*ResearchRes
 
 	if result.Status != StatusInsufficient {
 		result.Compilations = compileVariants(result.FamilyID, draft.Variants, result.Claims, result.Conflicts)
+		r.report(StageCompile, "已编译方法变体")
 		for _, report := range result.Compilations {
 			if report.Executable {
 				job := ValidationHandoff{JobID: result.ResearchID + ":" + report.VariantID, FamilyID: result.FamilyID, VariantID: report.VariantID, MethodHash: report.Method.ContentHash, StockCode: input.StockCode, Status: "queued"}
@@ -74,6 +90,7 @@ func (r *Researcher) Run(ctx context.Context, input ResearchInput) (*ResearchRes
 			}
 		}
 	}
+	r.report(StageEnqueue, "已把可执行变体排入验证队列")
 	result.ResultHash = result.ComputeHash()
 	if r.repo != nil {
 		if err := r.repo.Save(ctx, result); err != nil {

@@ -122,6 +122,10 @@ type Request struct {
 	// this business layer: it is translated from llm.Event{EventTypeTextDelta}
 	// by the service and is never pushed down into a provider.
 	OnDelta func(string)
+	// Timeout is the time this one call may take. Zero keeps the provider
+	// default; a caller that asks a model for a whole document needs more
+	// than a chat answer gets.
+	Timeout time.Duration
 }
 
 // RunOptions is the TongStock-owned options shape consumed by Process. It
@@ -138,6 +142,10 @@ type RunOptions struct {
 	Quiet          bool
 	EmbeddedAgents []agents.Definition
 	OnDelta        func(string)
+	// Timeout is the time this one call may take. Zero keeps the provider
+	// default. A caller that asks a model for a whole document needs more
+	// than a chat answer gets.
+	Timeout time.Duration
 }
 
 // Service owns the provider, the agent definitions, and the default selection.
@@ -312,6 +320,9 @@ func (s *Service) Run(ctx context.Context, req Request) (string, error) {
 	def, _ := agents.Resolve(defs, agent)
 	llmReq := buildRequest(def, model, session, agent, req.Prompt)
 	llmReq.MaxTokens = s.cfg.MaxTokens
+	if req.Timeout > 0 {
+		llmReq.Timeout = req.Timeout
+	}
 
 	start := time.Now()
 	var (
@@ -522,6 +533,7 @@ func (s *Service) Process(ctx context.Context, opt RunOptions) (string, error) {
 		Model:   opt.Model,
 		Prompt:  opt.Message,
 		OnDelta: opt.OnDelta,
+		Timeout: opt.Timeout,
 	})
 }
 

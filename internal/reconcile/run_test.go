@@ -115,6 +115,8 @@ func newFixture(t *testing.T, featureValues func(bars []methods.Bar) map[string]
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
+	// 选股准入要求样本外胜率不优于 50% 的方法被挡在门外，夹具必须带胜率。
+	winRate := 0.60
 	method := &methodregistry.Method{
 		ID: "method-asof", FamilyID: "family-trend", VariantID: "v1", Name: compiled.Name,
 		Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_usable",
@@ -123,7 +125,7 @@ func newFixture(t *testing.T, featureValues func(bars []methods.Bar) map[string]
 			ID: "method-asof-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled,
 			Evidence: &methodregistry.EvidenceSummary{
 				ResultHash: "evidence-asof", SnapshotID: "validation-asof",
-				Confidence: "strong", Passable: true, OOSTrades: 120, OOSMaxDrawdown: -.1,
+				Confidence: "strong", Passable: true, OOSTrades: 120, OOSWinRate: &winRate, OOSMaxDrawdown: -.1,
 			},
 			CreatedAt: now,
 		}},

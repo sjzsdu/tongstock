@@ -1032,3 +1032,86 @@ func TestTheSellQueuePageScrollsAtNarrowHeight(t *testing.T) {
 		t.Fatalf("the body did not scroll: last before %v after %v (found=%v)", lastBefore, lastAfter, ok)
 	}
 }
+
+// TestTheTodayPagePaginatesLongCandidateLists checks that more than 20
+// candidates are reachable: the first page shows 20, the rest is on the next
+// page, and chosen rows survive moving between pages.
+func TestTheTodayPagePaginatesLongCandidateLists(t *testing.T) {
+	today := sampleToday()
+	cands := make([]selection.Candidate, 25)
+	for i := range cands {
+		cands[i] = selection.Candidate{
+			Rank: i + 1, Code: fmt.Sprintf("%06d", i+1), Action: "buy",
+			Score: 80, DataDate: "2026-12-16",
+		}
+	}
+	today.Selection.CandidateCount = len(cands)
+	today.Selection.BuyCount = len(cands)
+	today.Selection.Candidates = cands
+
+	svc := &fakeCandidateAdder{
+		fakeData: &fakeData{today: today},
+		result:   ScreenAddResult{Message: "已加入 2026-12-16 复盘 1 只"},
+	}
+	tt := ui.NewTester(func() {
+		TodayPage(svc, &fakeSync{}, nil)("")
+	}, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("今日候选 · 25 个（25 个可买入）") {
+		t.Fatalf("the title does not show all candidates; texts %q", tt.Texts())
+	}
+	if !tt.HasText("第 1 / 2 页 · 共 25 个候选（显示第 1–20 个）") {
+		t.Fatalf("the page does not show pagination; texts %q", tt.Texts())
+	}
+	if !tt.HasExactText("000001") || !tt.HasExactText("000020") || tt.HasExactText("000025") {
+		t.Fatalf("the first page should show candidates 1–20 only; texts %q", tt.Texts())
+	}
+
+	// Choosing a row on page one must still count after turning the page.
+	if err := tt.Click("#1"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("批量加复盘 (1)") {
+		t.Fatalf("the first row was not chosen; texts %q", tt.Texts())
+	}
+	clickAfterScrollProbe(t, tt, "下一页", 800)
+	if err := tt.Click("下一页"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if !tt.HasText("第 2 / 2 页 · 共 25 个候选（显示第 21–25 个）") {
+		t.Fatalf("the page did not advance; texts %q", tt.Texts())
+	}
+	if !tt.HasExactText("000025") || tt.HasExactText("000001") {
+		t.Fatalf("the second page should show candidates 21–25 only; texts %q", tt.Texts())
+	}
+	if !tt.HasText("批量加复盘 (1)") {
+		t.Fatalf("the choice across pages was lost; texts %q", tt.Texts())
+	}
+
+	if err := tt.Click("上一页"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasExactText("000001") || tt.HasExactText("000025") {
+		t.Fatalf("going back did not restore the first page; texts %q", tt.Texts())
+	}
+}
+
+func TestCandidatePageRangeClamps(t *testing.T) {
+	r := candidatePageRangeOf(25, 9, 20)
+	if r.index != 1 || r.count != 2 || r.start != 20 || r.end != 25 {
+		t.Fatalf("out-of-range page = %+v, want last page 20..25", r)
+	}
+	r = candidatePageRangeOf(3, -1, 20)
+	if r.index != 0 || r.count != 1 || r.start != 0 || r.end != 3 {
+		t.Fatalf("negative page = %+v, want first page 0..3", r)
+	}
+	r = candidatePageRangeOf(0, 0, 20)
+	if r.index != 0 || r.count != 1 || r.start != 0 || r.end != 0 {
+		t.Fatalf("empty list = %+v, want empty first page", r)
+	}
+}

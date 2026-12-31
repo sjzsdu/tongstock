@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/sjzsdu/tongstock/internal/adapter/dashboardrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/marketsnapshotrepo"
@@ -22,8 +21,6 @@ import (
 	"github.com/sjzsdu/tongstock/internal/methodseed"
 	"github.com/sjzsdu/tongstock/internal/positiondecision"
 	"github.com/sjzsdu/tongstock/internal/selection"
-
-	"github.com/sjzsdu/tongstock/pkg/tdx"
 )
 
 // prepareRunSnapshot makes the newest daily bar usable for a run: it builds,
@@ -41,13 +38,6 @@ func (f *Facade) prepareRunSnapshot(ctx context.Context) (string, error) {
 	}
 	if date == "" {
 		return "", fmt.Errorf("本地还没有日线，先在今日决策同步行情")
-	}
-	// 盘中：最新日线尚未收盘，决策链继续用上一个完整交易日的收盘快照，
-	// 避免把半日价格冻结成不可变的行情基准。
-	if tdx.IsDuringTradingWindow(time.Now()) && tdx.MarketDate(time.Now()) == date {
-		if prev, err := dates.PreviousKlineDate(date); err == nil && prev != "" {
-			date = prev
-		}
 	}
 	var id string
 	err = f.withWriteLock(ctx, func() error {

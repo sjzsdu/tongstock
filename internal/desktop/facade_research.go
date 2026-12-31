@@ -51,7 +51,11 @@ const (
 	researchDefaultSession = "method-source-research"
 	// defaultResearchTimeout bounds a run whose agent.timeout is unset.
 	// The per-request provider timeout still applies on top of it.
-	defaultResearchTimeout = 5 * time.Minute
+	defaultResearchTimeout = 12 * time.Minute
+	// researchModelTimeout is the time one model call of a run may take.
+	// A run asks the model for a whole draft, which takes longer than a
+	// chat answer gets.
+	researchModelTimeout = 150 * time.Second
 	// researchHistoryLimit is how many history rows the workbench lists.
 	researchHistoryLimit = 200
 )
@@ -62,6 +66,8 @@ const (
 const (
 	ResearchStagePrepare   = "准备"
 	ResearchStageRetrieve  = "检索来源"
+	ResearchStageFetch     = "抓取正文"
+	ResearchStageCompose   = "编写声明"
 	ResearchStageVerify    = "核验引用"
 	ResearchStageConflicts = "拆分冲突"
 	ResearchStageCompile   = "编译变体"
@@ -314,6 +320,12 @@ func (f *Facade) runResearch(ctx context.Context, in ResearchInput, cfg Research
 		fail(err)
 		return
 	}
+	provider.SetTimeout(researchModelTimeout)
+	// The provider says where the run is while it works: the page shows
+	// the step the run is at, not a spinner that says nothing.
+	provider.SetReporter(func(stage, message string) {
+		emit(ResearchProgress{Stage: researchStageLabel(stage), Message: message})
+	})
 	repo, err := methodresearchrepo.New(f.engine.Storage)
 	if err != nil {
 		fail(err)
@@ -407,6 +419,28 @@ func (f *Facade) OpenResearchSource(rawURL string) error {
 		return fmt.Errorf("来源地址不是可打开的 http(s) 链接")
 	}
 	return mygo.Shell.OpenExternal(u.String())
+}
+
+// researchStageLabel maps a domain stage to the words the page shows.
+func researchStageLabel(stage string) string {
+	switch stage {
+	case methodresearch.StagePropose:
+		return ResearchStageRetrieve
+	case methodresearch.StageFetch:
+		return ResearchStageFetch
+	case methodresearch.StageCompose:
+		return ResearchStageCompose
+	case methodresearch.StageVerify:
+		return ResearchStageVerify
+	case methodresearch.StageConflicts:
+		return ResearchStageConflicts
+	case methodresearch.StageCompile:
+		return ResearchStageCompile
+	case methodresearch.StageEnqueue:
+		return ResearchStageEnqueue
+	default:
+		return stage
+	}
 }
 
 // ResearchStatusLabel maps a domain status to the badge the page shows.

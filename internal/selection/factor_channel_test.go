@@ -66,7 +66,7 @@ func newFactorChannelEngine(t *testing.T) (*selection.Engine, *factorPickStub, s
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	method := &methodregistry.Method{ID: "method-fc", FamilyID: "family-fc", VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_usable", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: "method-fc-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "ev-fc", SnapshotID: "validation-fc", Confidence: "strong", Passable: true, OOSTrades: 120, OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
+	method := &methodregistry.Method{ID: "method-fc", FamilyID: "family-fc", VariantID: "v1", Name: compiled.Name, Status: methodregistry.StatusVerified, Market: "A", Universe: "universe_usable", HoldingMaxDays: 10, CurrentVersion: 1, Versions: []methodregistry.MethodVersion{{ID: "method-fc-v1", Version: 1, MethodHash: compiled.ContentHash, Method: compiled, Evidence: &methodregistry.EvidenceSummary{ResultHash: "ev-fc", SnapshotID: "validation-fc", Confidence: "strong", Passable: true, OOSTrades: 120, OOSWinRate: testWinRate(), OOSMaxDrawdown: -.1}, CreatedAt: now}}, CreatedAt: now, UpdatedAt: now}
 	if err := methodsRepo.Save(ctx, method, methodregistry.AuditEvent{ID: "audit-fc", MethodID: method.ID, From: methodregistry.StatusCandidate, To: methodregistry.StatusVerified, Action: "policy", Automatic: true, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}

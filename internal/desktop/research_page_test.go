@@ -273,13 +273,35 @@ func TestResearchPageRendersAVerifiedResult(t *testing.T) {
 	for _, want := range []string{
 		"海龟交易法 System 1", "已完成",
 		"The Original Turtle Trading Rules", "TurtleTrader", "secondary",
-		"https://www.turtletrader.com/rules/", "来源", "冲突", "编译变体", "验证任务",
-		"system-1-long", "可执行", "已入队", "结果哈希", result.ResultHash, "复制 JSON",
+		"https://www.turtletrader.com/rules/", "来源", "声明", "冲突", "变体", "验证任务",
+		"结果哈希", result.ResultHash, "复制 JSON",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the result does not show %q; texts %q", want, tt.Texts())
 		}
 	}
+
+	// The sections of a result are tabs: each one is opened and read.
+	if err := tt.Click("变体"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	for _, want := range []string{"system-1-long", "可执行"} {
+		if !tt.HasText(want) {
+			t.Errorf("the variant tab does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("验证任务"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("已入队") {
+		t.Errorf("the job tab does not show the queued job; texts %q", tt.Texts())
+	}
+	if err := tt.Click("来源"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 
 	if err := tt.Click("https://www.turtletrader.com/rules/"); err != nil {
 		t.Fatal(err)
@@ -308,13 +330,32 @@ func TestResearchPageShowsTheConflictOfASavedResult(t *testing.T) {
 	tt := ui.NewTester(func() { page(result.ResearchID) }, 1280, 900)
 	settle(tt)
 
+	for _, want := range []string{"隔夜套利法", "有冲突"} {
+		if !tt.HasText(want) {
+			t.Errorf("the saved result does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+
+	if err := tt.Click("冲突"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	for _, want := range []string{"market.max_cap_cny", "200亿元 / 300亿元", "cap-200, cap-300"} {
+		if !tt.HasText(want) {
+			t.Errorf("the conflict tab does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+
+	if err := tt.Click("变体"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	for _, want := range []string{
-		"隔夜套利法", "有冲突", "market.max_cap_cny", "200亿元 / 300亿元",
 		"secondary-cap-200", "不可执行",
 		"variant must choose exactly one value for conflict market.max_cap_cny",
 	} {
 		if !tt.HasText(want) {
-			t.Errorf("the saved result does not show %q; texts %q", want, tt.Texts())
+			t.Errorf("the variant tab does not show %q; texts %q", want, tt.Texts())
 		}
 	}
 	if got := svc.opened; len(got) != 0 {
@@ -519,7 +560,7 @@ func TestResearchFormLabelsItsFieldsAndAdaptsToTheKind(t *testing.T) {
 	for _, want := range []string{
 		"1 · 研究什么", "研究类型", "研究输入（必填）",
 		"2 · 验证范围（可选）", "高级设置", "开始研究后会做什么",
-		"检索来源 → 核验引用 → 拆分冲突 → 编译变体 → 排队验证",
+		"检索来源 → 抓取正文 → 编写声明 → 核验引用 → 拆分冲突 → 编译变体 → 入队验证",
 	} {
 		if !tt.HasExactText(want) {
 			t.Errorf("the form has no visible label %q; texts %q", want, tt.Texts())

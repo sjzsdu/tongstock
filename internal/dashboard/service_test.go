@@ -1,6 +1,12 @@
 package dashboard
 
-import "testing"
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"github.com/sjzsdu/tongstock/internal/selection"
+)
 
 func actionKinds(actions []Action) []string {
 	out := make([]string, 0, len(actions))
@@ -278,5 +284,36 @@ func TestBuildBriefKeepsTheNextStepOfTheEmptyState(t *testing.T) {
 	got := buildBrief(DataStatus{}, nil, empty)
 	if len(got.Actions) != 1 || got.Actions[0].Kind != ActionSync || !got.Actions[0].Primary {
 		t.Fatalf("the brief lost the next step: %+v", got.Actions)
+	}
+}
+
+type fixedSelectionReader struct{ runs []*selection.Run }
+
+func (r fixedSelectionReader) List(context.Context, string, string, int) ([]*selection.Run, error) {
+	return r.runs, nil
+}
+
+// 今日候选的读模型必须返回全部候选，不能悄悄截成 20 条：标题用的
+// CandidateCount 是总数，表里少行会让同一块卡片自相矛盾，分页交给界面。
+func TestSelectionStatusReturnsAllCandidates(t *testing.T) {
+	cands := make([]selection.Candidate, 25)
+	for i := range cands {
+		cands[i] = selection.Candidate{Code: fmt.Sprintf("%06d", i+1), Rank: i + 1}
+	}
+	svc := &Service{deps: Deps{Selections: fixedSelectionReader{runs: []*selection.Run{{
+		ID: "run-1", SnapshotID: "snap-1", CandidateCount: len(cands), Candidates: cands,
+	}}}}}
+	st, err := svc.selectionStatus(context.Background(), "snap-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st == nil {
+		t.Fatal("selection status is nil")
+	}
+	if len(st.Candidates) != len(cands) {
+		t.Fatalf("candidates = %d, want %d", len(st.Candidates), len(cands))
+	}
+	if last := st.Candidates[len(st.Candidates)-1].Code; last != "000025" {
+		t.Fatalf("last candidate = %q, want 000025", last)
 	}
 }

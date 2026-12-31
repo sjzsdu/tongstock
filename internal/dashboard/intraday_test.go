@@ -27,14 +27,14 @@ func (r frozenSnapshotReader) ListMarketSnapshots(string, string, string) ([]*ma
 	return []*marketsnapshot.MarketSnapshot{r.snap}, nil
 }
 
-// TestIntradayDataIsFreshWithTheLastCloseSnapshot checks the day of a trading
+// TestIntradayDataIsFreshWithTodaysSnapshot checks the day of a trading
 // session: the newest bar is today's intraday print, and the decision chain
-// runs on the last close snapshot. That is a trading session, not a data lag,
-// so the day is fresh and its detail says why.
-func TestIntradayDataIsFreshWithTheLastCloseSnapshot(t *testing.T) {
+// now also runs on today's snapshot. That is a trading session, not a data
+// lag, so the day is fresh and its detail says why.
+func TestIntradayDataIsFreshWithTodaysSnapshot(t *testing.T) {
 	session := time.Date(2026, 12, 24, 12, 25, 0, 0, chinaLoc)
 	snapshot := &marketsnapshot.MarketSnapshot{
-		ID: "snap-23", SnapshotDate: "2026-12-23", Status: marketsnapshot.StatusReady,
+		ID: "snap-24", SnapshotDate: "2026-12-24", Status: marketsnapshot.StatusReady,
 		Frozen: true, CoveragePct: 0.98,
 	}
 	svc := &Service{
@@ -53,20 +53,19 @@ func TestIntradayDataIsFreshWithTheLastCloseSnapshot(t *testing.T) {
 		t.Fatalf("the day of a session is not marked intraday: %+v", st)
 	}
 	if !st.Fresh {
-		t.Fatalf("the day of a session is not fresh with the last close snapshot: %+v", st)
+		t.Fatalf("the day of a session is not fresh with today's snapshot: %+v", st)
 	}
-	if want := "盘中数据：2026-12-24 尚未收盘，选股仍基于 2026-12-23 收盘快照"; st.Detail != want {
+	if want := "盘中数据：2026-12-24 尚未收盘，选股仍基于 2026-12-24 收盘快照"; st.Detail != want {
 		t.Fatalf("detail = %q, want %q", st.Detail, want)
 	}
 
-	// After the close the bar is the close: the old snapshot no longer covers
-	// the newest day, so the data waits for the snapshot of the close.
+	// After the close the bar is no longer intraday.
 	svc.now = func() time.Time { return time.Date(2026, 12, 24, 16, 0, 0, 0, chinaLoc) }
 	st, err = svc.dataStatus()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Intraday || st.Fresh {
-		t.Fatalf("data after the close still reads as intraday or fresh: %+v", st)
+	if st.Intraday {
+		t.Fatalf("data after the close still reads as intraday: %+v", st)
 	}
 }

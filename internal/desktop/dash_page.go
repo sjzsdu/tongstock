@@ -56,6 +56,10 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 		// exclusionsOpen is opened by the 「查看排除原因」 of the conclusion,
 		// so that the action really takes the user where it says.
 		exclusionsOpen := ui.NewSignal(false)
+		// candPage is the page of 今日候选 the user is looking at; a new
+		// day or a new selection run always starts back at page one.
+		candPage := ui.NewSignal(0)
+		ui.Watch(func() int { return revision.Get() }, func(_, _ int) { candPage.Set(0) })
 
 		// follow keeps the line of one background task: its progress while
 		// it runs, and what it did when it ends. The page (and the shell)
@@ -222,7 +226,7 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 					ui.Loading(func() {
 						LoadingRows(3)
 					}, func() {
-						todayBody(today.Get, handlers, task, codes, running, exclusionsOpen, buyer, adder)
+						todayBody(today.Get, handlers, task, codes, running, exclusionsOpen, buyer, adder, candPage)
 					})
 				})
 			})
@@ -238,7 +242,7 @@ func todayPage(svc DashboardService, sync SyncService, navigate func(string), re
 // data tools. It takes the read model as a function, so that the page
 // follows the day as it is read again.
 func todayBody(today func() *dashboard.Today, h todayHandlers, task *ui.Signal[string],
-	codes *ui.Signal[string], running *ui.Signal[bool], exclusionsOpen *ui.Signal[bool], buyer *candidateBuyer, adder *candidateAdder) {
+	codes *ui.Signal[string], running *ui.Signal[bool], exclusionsOpen *ui.Signal[bool], buyer *candidateBuyer, adder *candidateAdder, candPage *ui.Signal[int]) {
 	ui.Show(func() bool { return today() != nil }, func() {
 		todayBrief(today, h, task)
 		aiInterpretButton(h.interpreter, aiReadRequest{
@@ -254,7 +258,7 @@ func todayBody(today func() *dashboard.Today, h todayHandlers, task *ui.Signal[s
 			},
 		}, h.reads)
 		todayTodo(today, h)
-		todayCandidates(today, h.navigate, buyer, adder)
+		todayCandidates(today, h.navigate, buyer, adder, candPage)
 		if h.selectionMethods != nil {
 			h.selectionMethods()
 		}
@@ -648,9 +652,46 @@ var todayCandidateColumns = []PageColumn{
 	{"op", "操作"},
 }
 
+// todayCandidatePageSize 是今日候选每页显示的行数。候选在 dashboard 读模型里
+// 全量返回，页面按页渲染，避免一次铺开上百行。
+const todayCandidatePageSize = 20
+
+// candidatePageRange 是一页候选在完整列表中的区间和页号信息。
+type candidatePageRange struct {
+	start int // 起始下标（含）
+	end   int // 结束下标（不含）
+	index int // 当前页，从 0 开始
+	count int // 总页数
+}
+
+// candidatePageRangeOf 算出 total 条候选在第 page 页的区间；页号越界时回到
+// 最后一页，这样候选变少或刷新后不会停在一页空白上。
+func candidatePageRangeOf(total, page, size int) candidatePageRange {
+	if size <= 0 {
+		size = todayCandidatePageSize
+	}
+	pages := (total + size - 1) / size
+	if pages < 1 {
+		pages = 1
+	}
+	index := page
+	if index < 0 {
+		index = 0
+	}
+	if index >= pages {
+		index = pages - 1
+	}
+	start := index * size
+	end := start + size
+	if end > total {
+		end = total
+	}
+	return candidatePageRange{start: start, end: end, index: index, count: pages}
+}
+
 // todayCandidateHint says how the selection and the buttons of 今日候选 work;
 // it shows behind the help mark of the card.
-const todayCandidateHint = "点代码打开个股详情；点其他列选中行，按住 Cmd 可多选；每行可单独加入复盘和自选，选中的行可一次批量加入。"
+const todayCandidateHint = "点代码打开个股详情；点其他列选中行，按住 Cmd 可多选；每行可单独加入复盘和自选，选中的行可一次批量加入；候选超过 20 个时分页展示，跨页选择会保留。"
 
 // addToReviewCardOptions is one card of the stocks a selection picked: its
 // title, its table and the adder that writes them to 每日复盘 and 自选股.
@@ -669,6 +710,8 @@ type addToReviewCardOptions struct {
 	Cell func(row PageRow, col PageColumn)
 	// HeaderExtra adds the buttons of the page to the header row.
 	HeaderExtra func()
+	// Footer adds controls below the table, e.g. pagination for a long list.
+	Footer func()
 	// Adder writes the chosen rows; nil hides the add buttons.
 	Adder *candidateAdder
 	// Note is the source note of the codes the adder writes.
@@ -744,15 +787,28 @@ func addToReviewCard(opts addToReviewCardOptions) {
 				Cell:    opts.Cell,
 			})
 		})
+		if opts.Footer != nil {
+			opts.Footer()
+		}
 	})
 }
 
 // todayCandidates is the table of the candidates of the day: the title with
-// the count, the buttons of the batch add, then one row per candidate. A
-// click on the code opens the detail page of the stock; the other cells
-// choose the row, and the chosen rows are added to 每日复盘 and 自选股 in one
-// batch. Each row can be added on its own too.
-func todayCandidates(today func() *dashboard.Today, navigate func(string), buyer *candidateBuyer, adder *candidateAdder) {
+// the count, the buttons of the batch add, then one row per candidate on the
+// current page. A click on the code opens the detail page of the stock; the
+// other cells choose the row, and the chosen rows are added to 每日复盘 and
+// 自选股 in one batch. Each row can be added on its own too.
+func todayCandidates(today func() *dashboard.Today, navigate func(string), buyer *candidateBuyer, adder *candidateAdder, page *ui.Signal[int]) {
+	candidateCount := func() int {
+		t := today()
+		if t == nil || t.Selection == nil {
+			return 0
+		}
+		return len(t.Selection.Candidates)
+	}
+	pageRange := func() candidatePageRange {
+		return candidatePageRangeOf(candidateCount(), page.Get(), todayCandidatePageSize)
+	}
 	ui.Show(func() bool {
 		t := today()
 		return t != nil && t.Selection != nil && len(t.Selection.Candidates) > 0
@@ -789,8 +845,9 @@ func todayCandidates(today func() *dashboard.Today, navigate func(string), buyer
 				if t == nil || t.Selection == nil {
 					return nil
 				}
-				out := make([]PageRow, 0, len(t.Selection.Candidates))
-				for _, c := range t.Selection.Candidates {
+				r := pageRange()
+				out := make([]PageRow, 0, r.end-r.start)
+				for _, c := range t.Selection.Candidates[r.start:r.end] {
 					positionCap := "—"
 					if c.PositionCapPct > 0 {
 						positionCap = fmt.Sprintf("%.0f%%", c.PositionCapPct)
@@ -850,6 +907,29 @@ func todayCandidates(today func() *dashboard.Today, navigate func(string), buyer
 					return
 				}
 				deskCell(deskRow{row: row}, col, "", nil)
+			},
+			Footer: func() {
+				ui.Show(func() bool { return pageRange().count > 1 }, func() {
+					ui.Row().Style(style.Of(
+						style.Width(style.Fill), style.Gap(8), style.Align(style.Center),
+					)).Children(func() {
+						ui.Text(func() string {
+							r := pageRange()
+							return fmt.Sprintf("第 %d / %d 页 · 共 %d 个候选（显示第 %d–%d 个）",
+								r.index+1, r.count, candidateCount(), r.start+1, r.end)
+						}).Style(shellMutedText)
+						ui.Spacer()
+						ui.Button("上一页").
+							Disabled(func() bool { return pageRange().index == 0 }).
+							OnClick(func() { page.Set(pageRange().index - 1) })
+						ui.Button("下一页").
+							Disabled(func() bool {
+								r := pageRange()
+								return r.index+1 >= r.count
+							}).
+							OnClick(func() { page.Set(pageRange().index + 1) })
+					})
+				})
 			},
 		})
 	})

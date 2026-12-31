@@ -3,8 +3,13 @@ package desktop
 // The AI research workbench page. It reads everything from ResearchService:
 // the configuration gate, the history list, one saved result and the progress
 // of a running task. The page never assembles a finding of its own — the
-// sources, conflicts, variants and handoffs it draws are the verified fields of
-// methodresearch.ResearchResult.
+// sources, conflicts, variants and handoffs it draws are the verified fields
+// of methodresearch.ResearchResult.
+//
+// The page is built around three questions a reader asks: what did this run
+// find, what does it stand on, and what is it waiting for. The header answers
+// the first, the fact line and the tabs answer the second, the stepper
+// answers the third.
 
 import (
 	"context"
@@ -46,8 +51,8 @@ func MountResearchPages(sh *shell.Shell, svc any) {
 // mounted page, for tests and for a host that has no router.
 func ResearchPage(svc any) shell.Page { return researchPage(svc, nil) }
 
-// researchPage makes the page. The code the shell passes is the ID of the
-// saved result the route names, "" for the new-research route.
+// researchPage makes the page. The code the shell passes is the ID of
+// the saved result the route names, "" for the new-research route.
 func researchPage(svc any, navigate func(string)) shell.Page {
 	return func(code string) {
 		service, ok := svc.(ResearchService)
@@ -73,6 +78,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 		formErr := ui.NewSignal("")
 		runErr := ui.NewSignal("")
 		notice := ui.NewSignal("")
+		resultTab := ui.NewSignal(0)
 
 		// The form asks the question in the user's words; the index of
 		// the segmented control is converted to the domain's InputKind
@@ -138,7 +144,10 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 			}
 			progress, err := service.RunResearch(context.Background(), in)
 			if err != nil {
-				formErr.Set(err.Error())
+				// The run never started: the dialog closes so that the
+				// reader reads the reason instead of the empty form.
+				newOpen.Set(false)
+				runErr.Set(err.Error())
 				return
 			}
 			formErr.Set("")
@@ -146,6 +155,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 			notice.Set("")
 			lastResult.Set(nil)
 			selected.Set("")
+			resultTab.Set(0)
 			stage.Set(ResearchStagePrepare)
 			stageNote.Set("正在提交研究任务…")
 			elapsed.Set(0)
@@ -211,6 +221,15 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 		cancel := func() {
 			service.CancelResearch()
 			notice.Set("正在取消研究…")
+		}
+		// useURL is the way out of a run that found no source: the
+		// reader gives a page instead of a name, and the pipeline reads
+		// that page for real.
+		useURL := func() {
+			kindIndex.Set(researchKindURLIndex)
+			value.Set("")
+			formErr.Set("")
+			newOpen.Set(true)
 		}
 		copyJSON := func(r *methodresearch.ResearchResult) {
 			payload, err := json.MarshalIndent(r, "", "  ")
@@ -299,6 +318,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 													style.Gap(2),
 													style.Padding(8, 8),
 													style.Radius(6),
+													style.Cursor(style.CursorPointer),
 												))
 												if selected.Get() == s.ID {
 													row = row.Style(style.Background(style.Hex("#1e293b")))
@@ -361,7 +381,7 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 									// Rebuild on a new result instead of
 									// letting the old one stay.
 									ui.DynamicOn(func() string { return detail.Get().ResearchID }, func(string) {
-										detailCard(detail.Get(), opener, statusBadge, copyJSON, notice)
+										researchResultCard(detail.Get(), resultTab, opener, statusBadge, copyJSON, notice)
 									})
 								})
 							})
@@ -381,33 +401,17 @@ func researchPage(svc any, navigate func(string)) shell.Page {
 							})
 
 							ui.Show(func() bool { return running.Get() }, func() {
-								ui.Column().Style(shellCardStyle).Children(func() {
-									ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
-										ui.Text("研究进行中").Style(shellSectionTitle)
-										ui.Spacer()
-										ui.Text(func() string { return "已用时 " + formatResearchElapsed(elapsed.Get()) }).Style(shellMutedText)
-										ui.Button("取消研究").OnClick(cancel)
-									})
-									ui.Text(func() string { return "阶段：" + stage.Get() }).Style(shellBodyText)
-									ui.Text(func() string { return stageNote.Get() }).Style(shellMutedText)
-									ui.Text("运行期间不能重复提交；超时上限 " + cfg.Timeout + "。").Style(shellMutedText)
-								})
+								researchRunCard(stage.Get, stageNote.Get, elapsed.Get, cancel)
 							})
 
 							ui.Show(func() bool { return !running.Get() && lastResult.Get() != nil }, func() {
 								ui.DynamicOn(func() string { return lastResult.Get().ResearchID }, func(string) {
-									detailCard(lastResult.Get(), opener, statusBadge, copyJSON, notice)
+									researchResultCard(lastResult.Get(), resultTab, opener, statusBadge, copyJSON, notice)
 								})
 							})
 
 							ui.Show(func() bool { return runErr.Get() != "" && !running.Get() }, func() {
-								ui.Column().Style(shellCardStyle).Children(func() {
-									ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
-										ui.Text("研究失败").Style(shellSectionTitle)
-										statusBadge(ResearchStatusFailed)
-									})
-									ui.Text(func() string { return runErr.Get() }).Style(shellErrorText)
-								})
+								researchErrorCard(runErr.Get, start, askNewResearch, useURL)
 							})
 						})
 					})
@@ -456,18 +460,122 @@ func researchStartCard() {
 		ui.Text("研究不是回测：AI 先检索并抓取真实来源，把入场、出场、仓位规则变成带引用的声明；核验冲突后编译成可执行的方法变体，最后排队等待真实数据验证。").Style(shellBodyText)
 		ui.Text("来源不足时明确返回「证据不足」，不会编造阈值、收益或回测结果。").Style(shellMutedText)
 		ui.Text("一次研究依次经过").Style(researchFormLabel)
-		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
-			for i, step := range researchSteps {
-				ui.Column().Style(style.Of(
-					style.Width(116), style.Grow(1),
-					style.Padding(8, 10), style.Radius(shell.Radius8),
-					style.Background(style.Hex("#0f172a")),
-				)).Children(func() {
-					ui.Text(fmt.Sprintf("%d. %s", i+1, step)).Style(shellBodyText)
-				})
-			}
+		researchStepChips(-1)
+	})
+}
+
+// researchRunCard is the running task: the steps of the run, where it is,
+// how long it has been going, and the way to stop it.
+func researchRunCard(stage func() string, note func() string, elapsed func() int64, cancel func()) {
+	ui.Column().Style(style.Of(shellCardStyle, style.Gap(12))).Children(func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))).Children(func() {
+			ui.Text("研究进行中").Style(shellSectionTitle)
+			ui.Spacer()
+			ui.Text(func() string { return "已用时 " + formatResearchElapsed(elapsed()) }).Style(shellMutedText)
+			ui.Button("取消研究").OnClick(cancel)
+		})
+		ui.Text(func() string { return "阶段：" + stage() }).Style(style.Of(shellBodyText, style.FontWeight(style.Bold), style.TextColor(shell.Primary)))
+		// The steps follow the run: the chip of the stage the run is
+		// at is the one that is marked.
+		ui.DynamicOn(func() string { return stage() }, func(string) {
+			researchStepChips(researchStageIndex(stage()))
+		})
+		ui.Text(note).Style(shellMutedText)
+		ui.Text("运行期间不能重复提交；研究需要联网抓取来源，超时上限见上方配置。").Style(shellMutedText)
+	})
+}
+
+// researchErrorCard is a failed run: what went wrong in words a reader can
+// act on, the raw reason, and the ways forward.
+func researchErrorCard(err func() string, retry func(), edit func(), useURL func()) {
+	title, hint := researchErrorHint(err())
+	ui.Column().Style(style.Of(shellCardStyle, style.Gap(10))).Children(func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true))).Children(func() {
+			ui.Text(title).Style(style.Of(shellSectionTitle, style.TextColor(shell.StatusBlocked)))
+		})
+		ui.Text(hint).Style(shellBodyText)
+		ui.Text(func() string { return err() }).Style(style.Of(style.FontSize(shell.FontMuted), style.TextColor(shell.TextMuted)))
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true))).Children(func() {
+			ui.PrimaryButton("重试").OnClick(retry)
+			ui.Button("换个输入").OnClick(edit)
+			ui.Button("用资料链接").OnClick(useURL)
 		})
 	})
+}
+
+// researchErrorHint turns a failure into a sentence and a next step.
+func researchErrorHint(raw string) (string, string) {
+	switch {
+	case strings.Contains(raw, "没有 JSON") || strings.Contains(raw, "no JSON object") || strings.Contains(raw, "JSON"):
+		return "模型没有返回可用的结果",
+			"回答里没有能解析的 JSON。可以重试一次，或在「高级设置」里换一个模型。"
+	case strings.Contains(raw, "全部抓取失败"):
+		return "没有取到任何来源",
+			"候选页面都抓不下来。点「用资料链接」直接给一个能打开的页面，这条路最稳；也可以用「自定义描述」写下规则再让 AI 去找来源。"
+	case strings.Contains(raw, "超时") || strings.Contains(raw, "deadline"):
+		return "研究超时",
+			"抓取和生成超过了时间上限。可以重试，或把验证范围缩小到一只股票。"
+	case strings.Contains(raw, "内核"):
+		return "研究服务没有就绪",
+			"内核已关闭或未初始化。联网后重启桌面端再试。"
+	case strings.Contains(raw, "证据不足"):
+		return "来源不足",
+			"这次研究没有找到足够可追溯的规则。可以换一个更具体的名称或页面再试。"
+	default:
+		return "研究失败",
+			"这次运行没有产出结果。可以重试，或改用「资料链接」直接给一个可访问的页面。"
+	}
+}
+
+// researchStepChips draws the steps of a run. The current step is the one
+// the run is at; the steps before it are behind.
+func researchStepChips(current int) {
+	ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
+		for i, label := range researchStageOrder {
+			state := "todo"
+			switch {
+			case current < 0:
+				state = "todo"
+			case i < current:
+				state = "done"
+			case i == current:
+				state = "active"
+			}
+			fill, text := researchStepColors(state)
+			ui.Row().Style(style.Of(
+				style.Gap(6),
+				style.Align(style.Center),
+				style.Padding(6, 10),
+				style.Radius(shell.Radius8),
+				style.Background(fill),
+			)).Children(func() {
+				ui.Text(fmt.Sprintf("%d", i+1)).Style(style.Of(style.FontSize(shell.FontMuted), style.TextColor(text)))
+				ui.Text(label).Style(style.Of(style.FontSize(shell.FontBody), style.TextColor(text)))
+			})
+		}
+	})
+}
+
+// researchStepColors gives a step its fill and its text colour.
+func researchStepColors(state string) (style.Color, style.Color) {
+	switch state {
+	case "active":
+		return shell.Primary, style.Hex("#0b1220")
+	case "done":
+		return style.Hex("#14532d"), style.Hex("#bbf7d0")
+	default:
+		return shell.Surface, shell.TextMuted
+	}
+}
+
+// researchStageIndex is where the run is in the list of steps.
+func researchStageIndex(stage string) int {
+	for i, label := range researchStageOrder {
+		if label == stage {
+			return i
+		}
+	}
+	return -1
 }
 
 // researchForm is the state the new-research dialog edits. Keeping it in
@@ -486,7 +594,7 @@ type researchForm struct {
 // form that uses it alone shows a row of unlabelled boxes to the reader.
 func researchFormDialog(open *ui.Signal[bool], cfg ResearchConfig, running *ui.Signal[bool], form researchForm, start func()) {
 	formDialog(open, "新建研究",
-		"AI 会实际检索来源；找不到可靠规则时明确返回「证据不足」，不会补造阈值或收益。",
+		"AI 会实际检索并抓取来源；找不到可靠规则时明确返回「证据不足」，不会补造阈值或收益。",
 		720,
 		func() {
 			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(12))).Children(func() {
@@ -513,7 +621,7 @@ func researchFormDialog(open *ui.Signal[bool], cfg ResearchConfig, running *ui.S
 				})
 
 				ui.Text("开始研究后会做什么").Style(researchFormLabel)
-				ui.Text("检索来源 → 核验引用 → 拆分冲突 → 编译变体 → 排队验证").Style(shellMutedText)
+				ui.Text("检索来源 → 抓取正文 → 编写声明 → 核验引用 → 拆分冲突 → 编译变体 → 入队验证").Style(shellMutedText)
 
 				ui.Show(func() bool { return !cfg.Available }, func() {
 					ui.Text("需要先配置模型后才能发起研究。").Style(shellMutedText)
@@ -537,9 +645,21 @@ func researchFormDialog(open *ui.Signal[bool], cfg ResearchConfig, running *ui.S
 	)
 }
 
-// The steps a run reports, in the order the façade emits them. The page and
-// the form say the same words so the progress a reader watches is familiar.
-var researchSteps = []string{"检索来源", "核验引用", "拆分冲突", "编译变体", "排队验证"}
+// The steps a run reports, in the order the run walks them. The page and the
+// form say the same words so the progress a reader watches is familiar.
+var researchStageOrder = []string{
+	ResearchStagePrepare,
+	ResearchStageRetrieve,
+	ResearchStageFetch,
+	ResearchStageCompose,
+	ResearchStageVerify,
+	ResearchStageConflicts,
+	ResearchStageCompile,
+	ResearchStageEnqueue,
+}
+
+// researchSteps is the list of steps the start card shows.
+var researchSteps = researchStageOrder
 
 var researchFormLabel = style.Of(shellBodyText, style.FontWeight(style.Bold))
 
@@ -595,11 +715,11 @@ func researchKindExample(index int) string {
 	}
 }
 
-// detailCard draws one verified result: its status, the evidence behind it,
-// the conflicts it keeps apart, the variants it compiled and the validation
-// handoffs it queued. Every cell is a field of the result.
-func detailCard(
+// researchResultCard draws one verified result: what it says, what it stands
+// on, and what it is waiting for. Every cell is a field of the result.
+func researchResultCard(
 	r *methodresearch.ResearchResult,
+	tab *ui.Signal[int],
 	opener ResearchOpener,
 	statusBadge func(string),
 	copyJSON func(*methodresearch.ResearchResult),
@@ -618,9 +738,20 @@ func detailCard(
 		}
 	}
 
-	ui.Column().Style(style.Of(shellCardStyle, style.Gap(10))).Children(func() {
+	executable := 0
+	for _, report := range r.Compilations {
+		if report.Executable {
+			executable++
+		}
+	}
+
+	ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(12))).Children(func() {
 		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true))).Children(func() {
-			ui.Text(researchResultTitle(r)).Style(shellSectionTitle)
+			ui.Text(researchResultTitle(r)).Style(style.Of(
+				style.FontSize(shell.FontSizeDisplay),
+				style.FontWeight(style.Bold),
+				style.TextColor(shell.Text),
+			))
 			statusBadge(ResearchStatusLabel(r.Status))
 			ui.Spacer()
 			ui.Button("复制 JSON").OnClick(func() { copyJSON(r) })
@@ -628,6 +759,15 @@ func detailCard(
 		if r.Summary != "" {
 			ui.Text(r.Summary).Style(shellBodyText)
 		}
+
+		researchFacts(
+			"来源", fmt.Sprintf("%d", len(r.Sources)),
+			"规则声明", fmt.Sprintf("%d", len(r.Claims)),
+			"冲突", fmt.Sprintf("%d", len(r.Conflicts)),
+			"变体", fmt.Sprintf("%d（可执行 %d）", len(r.Compilations), executable),
+			"验证任务", fmt.Sprintf("%d", len(r.ValidationJobs)),
+		)
+
 		researchMetaRow("研究 ID", r.ResearchID)
 		researchMetaRow("方法家族", r.FamilyID)
 		researchMetaRow("输入", researchInputLabel(r.Input))
@@ -636,29 +776,54 @@ func detailCard(
 		}
 		researchMetaRow("创建时间", r.CreatedAt.Local().Format("2006-01-02 15:04:05"))
 		researchMetaRow("结果哈希", r.ResultHash)
+
 		if len(r.RejectionReasons) > 0 {
-			ui.Text("拒绝原因（证据不可追溯，未用于结论）").Style(shellMutedText)
-			type rejection struct {
-				Index  int
-				Reason string
-			}
-			ui.For(func() []rejection {
-				out := make([]rejection, len(r.RejectionReasons))
-				for i, reason := range r.RejectionReasons {
-					out[i] = rejection{Index: i, Reason: reason}
+			ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(4), style.Padding(10, 12), style.Radius(shell.Radius8), style.Background(shell.Surface))).Children(func() {
+				ui.Text("未采用的证据（不参与结论）").Style(style.Of(shellBodyText, style.FontWeight(style.Bold)))
+				for _, reason := range r.RejectionReasons {
+					ui.Text("· " + reason).Style(shellMutedText)
 				}
-				return out
-			}, func(item rejection) string { return fmt.Sprintf("%d", item.Index) }, func(item rejection) {
-				ui.Text("· " + item.Reason).Style(shellBodyText)
+			})
+		}
+
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Align(style.Center), style.Wrap(true))).Children(func() {
+			ui.Tabs(tab, "来源", "声明", "冲突", "变体", "验证任务")
+		})
+		ui.TabPanels(tab,
+			func() { researchSourcePanel(r, openURL) },
+			func() { researchClaimPanel(r) },
+			func() { researchConflictPanel(r) },
+			func() { researchVariantPanel(r) },
+			func() { researchJobPanel(r) },
+		)
+	})
+}
+
+// researchFacts is the one line of counts a reader looks at first.
+func researchFacts(pairs ...string) {
+	ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
+		for i := 0; i+1 < len(pairs); i += 2 {
+			label := pairs[i]
+			value := pairs[i+1]
+			ui.Row().Style(style.Of(
+				style.Gap(6),
+				style.Align(style.Center),
+				style.Padding(4, 10),
+				style.Radius(shell.Radius8),
+				style.Background(shell.Surface),
+			)).Children(func() {
+				ui.Text(label).Style(shellMutedText)
+				ui.Text(value).Style(style.Of(style.FontSize(shell.FontBody), style.FontWeight(style.Bold), style.TextColor(shell.Text)))
 			})
 		}
 	})
+}
 
-	// Sources: what the AI actually cites, with the tier it was given and
-	// the URL the browser opens.
-	sourceRows := make([]PageRow, 0, len(r.Sources))
+// researchSourcePanel is the 来源 tab: what was really fetched.
+func researchSourcePanel(r *methodresearch.ResearchResult, openURL func(string)) {
+	rows := make([]PageRow, 0, len(r.Sources))
 	for _, s := range r.Sources {
-		sourceRows = append(sourceRows, pageRow(map[string]string{
+		rows = append(rows, pageRow(map[string]string{
 			"title":     s.Title,
 			"publisher": s.Publisher,
 			"tier":      string(s.Tier),
@@ -666,23 +831,59 @@ func detailCard(
 			"url":       s.URL,
 		}))
 	}
-	researchTable("来源", "层级 primary 为一手来源、secondary 为二手来源；点击 URL 在系统浏览器打开。",
+	researchTableBody("primary 为一手来源（作者或官方发布），secondary 为二手转述；点击 URL 在系统浏览器打开。",
 		[]PageColumn{{"title", "标题"}, {"publisher", "发布方"}, {"tier", "层级"}, {"time", "抓取时间"}, {"url", "URL"}},
-		sourceRows, openURL)
+		rows, openURL)
+}
 
-	conflictRows := make([]PageRow, 0, len(r.Conflicts))
+// researchClaimPanel is the 声明 tab: the rules the run wrote down and the
+// excerpts they rest on.
+func researchClaimPanel(r *methodresearch.ResearchResult) {
+	citations := map[string]methodresearch.Citation{}
+	for _, c := range r.Citations {
+		citations[c.ID] = c
+	}
+	rows := make([]PageRow, 0, len(r.Claims))
+	for _, c := range r.Claims {
+		excerpt := ""
+		for _, id := range c.CitationIDs {
+			if cite, ok := citations[id]; ok {
+				excerpt = cite.Excerpt
+				break
+			}
+		}
+		rows = append(rows, pageRow(map[string]string{
+			"field":      c.Field,
+			"key":        c.Key,
+			"value":      c.Value,
+			"provenance": researchProvenanceLabel(c.Provenance),
+			"excerpt":    excerpt,
+		}))
+	}
+	researchTableBody("每条声明都挂着来源里的原句；依据为 ai_inference 的声明是 AI 的推断，不是来源的事实。",
+		[]PageColumn{{"field", "字段"}, {"key", "键"}, {"value", "取值"}, {"provenance", "依据"}, {"excerpt", "引用摘录"}},
+		rows, nil)
+}
+
+// researchConflictPanel is the 冲突 tab: the same key with different values.
+func researchConflictPanel(r *methodresearch.ResearchResult) {
+	rows := make([]PageRow, 0, len(r.Conflicts))
 	for _, c := range r.Conflicts {
-		conflictRows = append(conflictRows, pageRow(map[string]string{
+		rows = append(rows, pageRow(map[string]string{
 			"key":    c.Key,
 			"values": strings.Join(c.Values, " / "),
 			"claims": strings.Join(c.ClaimIDs, ", "),
 		}))
 	}
-	researchTable("冲突", "同一语义键下来源取值不一致：保留为独立声明，由变体显式选择，不合并。",
+	researchTableBody("同一语义键下来源取值不一致：保留为独立声明，由变体显式选择，不合并。",
 		[]PageColumn{{"key", "键"}, {"values", "取值"}, {"claims", "涉及声明"}},
-		conflictRows, nil)
+		rows, nil)
+}
 
-	variantRows := make([]PageRow, 0, len(r.Compilations))
+// researchVariantPanel is the 变体 tab: what was compiled and why it did not
+// compile when it did not.
+func researchVariantPanel(r *methodresearch.ResearchResult) {
+	rows := make([]PageRow, 0, len(r.Compilations))
 	for _, c := range r.Compilations {
 		executable := "不可执行"
 		if c.Executable {
@@ -692,19 +893,22 @@ func detailCard(
 		if blocker == "" {
 			blocker = "—"
 		}
-		variantRows = append(variantRows, pageRow(map[string]string{
+		rows = append(rows, pageRow(map[string]string{
 			"variant":    c.VariantID,
 			"executable": executable,
 			"blockers":   blocker,
 		}))
 	}
-	researchTable("编译变体", "可执行表示编译器接受且规则 DSL 完整；拒绝原因逐条保留。",
+	researchTableBody("可执行表示编译器接受且规则 DSL 完整；拒绝原因逐条保留。",
 		[]PageColumn{{"variant", "变体"}, {"executable", "是否可执行"}, {"blockers", "拒绝原因"}},
-		variantRows, nil)
+		rows, nil)
+}
 
-	jobRows := make([]PageRow, 0, len(r.ValidationJobs))
+// researchJobPanel is the 验证任务 tab: what is waiting for real data.
+func researchJobPanel(r *methodresearch.ResearchResult) {
+	rows := make([]PageRow, 0, len(r.ValidationJobs))
 	for _, job := range r.ValidationJobs {
-		jobRows = append(jobRows, pageRow(map[string]string{
+		rows = append(rows, pageRow(map[string]string{
 			"job":       job.JobID,
 			"variant":   job.VariantID,
 			"scope":     job.Scope,
@@ -712,51 +916,67 @@ func detailCard(
 			"jobstatus": deskJobStatusLabel(job.Status),
 		}))
 	}
-	researchTable("验证任务", "只把可执行变体入队；scope 为 single_stock 或 universe_all。",
+	researchTableBody("只把可执行变体入队；scope 为 single_stock 或 universe_all。",
 		[]PageColumn{{"job", "任务"}, {"variant", "变体"}, {"scope", "范围"}, {"stock", "股票"}, {"jobstatus", "状态"}},
-		jobRows, nil)
+		rows, nil)
 }
 
-// researchTable is one section of a result: a header row and its rows. Keys
-// are the row index, so equal cell values stay distinct.
-func researchTable(title, hint string, columns []PageColumn, rows []PageRow, openURL func(string)) {
-	SectionCard(title, hint, func() {
-		ui.Show(func() bool { return len(rows) == 0 }, func() {
-			ui.Text("（无）").Style(shellMutedText)
+// researchProvenanceLabel is the word a reader understands for where a claim
+// comes from.
+func researchProvenanceLabel(p methodresearch.Provenance) string {
+	switch p {
+	case methodresearch.ProvenancePrimary:
+		return "一手来源"
+	case methodresearch.ProvenanceSecondary:
+		return "二手来源"
+	case methodresearch.ProvenanceInference:
+		return "AI 推断"
+	case methodresearch.ProvenanceUser:
+		return "用户描述"
+	default:
+		return string(p)
+	}
+}
+
+// researchTableBody is one section of a result: a header row and its rows.
+// Keys are the row index, so equal cell values stay distinct.
+func researchTableBody(hint string, columns []PageColumn, rows []PageRow, openURL func(string)) {
+	ui.Text(hint).Style(shellMutedText)
+	ui.Show(func() bool { return len(rows) == 0 }, func() {
+		ui.Text("（无）").Style(shellMutedText)
+	})
+	ui.Show(func() bool { return len(rows) > 0 }, func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Padding(0, 8))).Children(func() {
+			ui.For(func() []PageColumn { return columns },
+				func(c PageColumn) string { return c.Key },
+				func(c PageColumn) {
+					ui.Text(c.Label).Style(style.Of(
+						style.Width(researchColumnWidth(c.Key)),
+						style.SingleLine(true),
+						style.FontSize(shell.FontLabel),
+						style.FontWeight(style.Bold),
+						style.TextColor(shell.TextMuted),
+					))
+				})
 		})
-		ui.Show(func() bool { return len(rows) > 0 }, func() {
-			ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Padding(0, 8))).Children(func() {
-				ui.For(func() []PageColumn { return columns },
-					func(c PageColumn) string { return c.Key },
-					func(c PageColumn) {
-						ui.Text(c.Label).Style(style.Of(
-							style.Width(researchColumnWidth(c.Key)),
-							style.SingleLine(true),
-							style.FontSize(shell.FontLabel),
-							style.FontWeight(style.Bold),
-							style.TextColor(shell.TextMuted),
-						))
-					})
-			})
-			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.MaxHeight(240), style.Gap(4))).Children(func() {
-				type keyedRow struct {
-					Index int
-					Row   PageRow
+		ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.MaxHeight(420), style.Gap(4))).Children(func() {
+			type keyedRow struct {
+				Index int
+				Row   PageRow
+			}
+			ui.For(func() []keyedRow {
+				out := make([]keyedRow, len(rows))
+				for i, row := range rows {
+					out[i] = keyedRow{Index: i, Row: row}
 				}
-				ui.For(func() []keyedRow {
-					out := make([]keyedRow, len(rows))
-					for i, row := range rows {
-						out[i] = keyedRow{Index: i, Row: row}
-					}
-					return out
-				}, func(k keyedRow) string { return fmt.Sprintf("%d", k.Index) }, func(k keyedRow) {
-					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Padding(4, 8))).Children(func() {
-						ui.For(func() []PageColumn { return columns },
-							func(c PageColumn) string { return c.Key },
-							func(c PageColumn) {
-								researchCell(k.Row, c, openURL)
-							})
-					})
+				return out
+			}, func(k keyedRow) string { return fmt.Sprintf("%d", k.Index) }, func(k keyedRow) {
+				ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(12), style.Padding(4, 8))).Children(func() {
+					ui.For(func() []PageColumn { return columns },
+						func(c PageColumn) string { return c.Key },
+						func(c PageColumn) {
+							researchCell(k.Row, c, openURL)
+						})
 				})
 			})
 		})
@@ -791,7 +1011,8 @@ func researchCell(row PageRow, column PageColumn, openURL func(string)) {
 // researchColumnWidths are the fixed widths of a result table's columns.
 var researchColumnWidths = map[string]int{
 	"title": 220, "publisher": 140, "tier": 88, "time": 120, "url": 260,
-	"key": 200, "values": 220, "claims": 180,
+	"field": 76, "key": 150, "value": 200, "provenance": 96, "excerpt": 260,
+	"values": 220, "claims": 180,
 	"variant": 180, "executable": 96, "blockers": 320,
 	"job": 220, "scope": 110, "stock": 96, "jobstatus": 96,
 }

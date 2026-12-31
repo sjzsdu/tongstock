@@ -332,6 +332,18 @@ func eligibilityReason(m *methodregistry.Method, market *marketsnapshot.MarketSn
 	if v.Evidence == nil || !v.Evidence.Passable || (v.Evidence.Confidence != "moderate" && v.Evidence.Confidence != "strong") {
 		return "evidence_insufficient"
 	}
+	// 胜率下限：样本外胜率不优于抛硬币的方法不参与今天的选股。
+	//
+	// 为什么这道门必须有：置信等级只区分「样本外有效」与「硬门槛未过」，
+	// 而「超额收益不足」「成本吞噬毛收益」是 soft blocker —— 方法仍是
+	// verified，照旧每天贡献一屏候选，但它的边际已被基准与成本吃掉。
+	// 没有胜率证据按 fail-closed 处理：无法证明它优于抛硬币，就不拿它选股。
+	if v.Evidence.OOSWinRate == nil {
+		return "evidence_win_rate_missing"
+	}
+	if *v.Evidence.OOSWinRate < MinOOSWinRate {
+		return "evidence_win_rate_below_floor"
+	}
 	// Universe is a legacy label. Structured scope is resolved per member below;
 	// do not reject a method merely because the current snapshot has a different
 	// name (for example, a generated 30--100bn market-cap scope).
@@ -341,7 +353,21 @@ func eligibilityReason(m *methodregistry.Method, market *marketsnapshot.MarketSn
 	return ""
 }
 func eligibilityDetail(m *methodregistry.Method, reason string) string {
-	return fmt.Sprintf("method %s status=%s excluded: %s", m.ID, m.Status, reason)
+	base := fmt.Sprintf("method %s status=%s excluded: %s", m.ID, m.Status, reason)
+	v := currentVersion(m)
+	if v == nil || v.Evidence == nil {
+		return base
+	}
+	switch reason {
+	case "evidence_win_rate_below_floor":
+		if v.Evidence.OOSWinRate != nil {
+			return fmt.Sprintf("%s: 样本外胜率 %.1f%% 低于下限 %.1f%%（样本外 %d 笔）",
+				base, *v.Evidence.OOSWinRate*100, MinOOSWinRate*100, v.Evidence.OOSTrades)
+		}
+	case "evidence_win_rate_missing":
+		return base + ": 证据里没有样本外胜率，无法证明它优于抛硬币"
+	}
+	return base
 }
 func currentVersion(m *methodregistry.Method) *methodregistry.MethodVersion {
 	if m == nil || len(m.Versions) == 0 {
@@ -455,10 +481,37 @@ func methodScore(m *methodregistry.Method, v map[string]float64) float64 {
 	return methodScoreExplanation(m, v).Score
 }
 func methodScoreExplanation(m *methodregistry.Method, v map[string]float64) MethodScoreExplanation {
-	ev := currentVersion(m).Evidence
-	detail := MethodScoreExplanation{MethodID: m.ID, EvidenceBase: .55}
+	detail := MethodScoreExplanation{MethodID: m.ID, EvidenceBase: .55, WinRateFloor: MinOOSWinRate}
+	cv := currentVersion(m)
+	if cv == nil {
+		detail.BeforeHealth = .55
+		detail.Score = .55
+		return detail
+	}
+	ev := cv.Evidence
+	if ev == nil {
+		ev = &methodregistry.EvidenceSummary{}
+	}
 	if ev.Confidence == "strong" {
 		detail.EvidenceBase = .72
+	}
+	// 证据基分由样本外胜率决定：50%（抛硬币）对应 0.55，每高出 10 个百分点
+	// +0.10。基分固定在 0.55 时，胜率 49% 与 69% 的方法得分完全一样，
+	// 「得分」这一栏对方法好坏毫无信息量。
+	//
+	// 胜率先按样本量向 50% 收缩再折算：小样本的胜率估计不确定性大，不能按
+	// 点估计给分。
+	if ev.OOSWinRate != nil {
+		win := *ev.OOSWinRate
+		adj := shrinkWinRate(win, ev.OOSTrades)
+		detail.WinRate = &win
+		detail.AdjustedWinRate = &adj
+		if base := clamp(.55+(adj-.5), .3, .9); base > detail.EvidenceBase {
+			detail.EvidenceBase = base
+		}
+		if ev.OOSTrades < MinWinRateSamples {
+			detail.SamplePenalty = .06
+		}
 	}
 	if ev.OOSTrades >= 100 {
 		detail.SampleBonus = .04
@@ -469,7 +522,7 @@ func methodScoreExplanation(m *methodregistry.Method, v map[string]float64) Meth
 	if amount, ok := v["amount"]; !ok || amount <= 0 {
 		detail.MissingAmountPenalty = .08
 	}
-	detail.BeforeHealth = detail.EvidenceBase + detail.SampleBonus - detail.DrawdownPenalty - detail.MissingAmountPenalty
+	detail.BeforeHealth = detail.EvidenceBase + detail.SampleBonus - detail.SamplePenalty - detail.DrawdownPenalty - detail.MissingAmountPenalty
 	score := detail.BeforeHealth
 	if m.Health != nil {
 		health := clamp(m.Health.Score, 0, 1)
@@ -478,6 +531,20 @@ func methodScoreExplanation(m *methodregistry.Method, v map[string]float64) Meth
 	}
 	detail.Score = round(clamp(score, 0, 1))
 	return detail
+}
+
+// shrinkWinRate 把样本外胜率按样本量向 50%（抛硬币）收缩：先验是
+// WinRateShrinkPrior 笔 50% 的样本，按笔数加权平均。
+//
+// 收缩后的胜率才用来定证据基分。没有这一步，「10 笔全中」会拿到和
+// 「500 笔赢 350 笔」同等的信任度。
+func shrinkWinRate(win float64, trades int) float64 {
+	if trades <= 0 {
+		return win
+	}
+	n := float64(trades)
+	adj := (win*n + .5*WinRateShrinkPrior) / (n + WinRateShrinkPrior)
+	return clamp(adj, 0, 1)
 }
 func candidateScoreExplanation(triggers []Trigger, items map[string]*methodregistry.Method, values map[string]float64, exit ExitPlan) *ScoreExplanation {
 	detail := &ScoreExplanation{AggregateCap: .9, BuyThreshold: .65, ExitComplete: exit.Complete, BuyCapPerMethod: BuyCapPerMethod, ExtraTriggerBonuses: []float64{}}

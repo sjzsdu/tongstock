@@ -102,6 +102,38 @@ func TestTheSelectionPageSaysThatNoCandidateIsAConclusion(t *testing.T) {
 	}
 }
 
+// seedSelectionRunGatedByWinRate writes a finished run whose methods were
+// all turned away by the win-rate gate, so that the empty state can say so.
+func seedSelectionRunGatedByWinRate(s *storage.Storage) {
+	ctx := context.Background()
+	_, _ = s.DB().ExecContext(ctx, `INSERT INTO market_snapshot(id,snapshot_date) VALUES('ms-sel-3','2026-12-16')`)
+	_, _ = s.DB().ExecContext(ctx, `INSERT INTO feature_snapshot(id,market_snapshot_id,snapshot_date,feature_ids_json) VALUES('fs-sel-3','ms-sel-3','2026-12-16','[]')`)
+	runs, err := selectionrepo.New(s)
+	if err != nil {
+		panic(err)
+	}
+	_ = runs.Save(ctx, &selection.Run{
+		ID: "sel-3", RunHash: "hash-sel-3", SnapshotID: "ms-sel-3", FeatureSnapshotID: "fs-sel-3",
+		SnapshotDate: "2026-12-16", Status: "completed", EligibleMethods: 2,
+		Exclusions: []selection.Exclusion{
+			{MethodID: "m-low", ReasonCode: "evidence_win_rate_below_floor", Detail: "样本外胜率 47.1% 低于下限 50.0%"},
+		},
+	})
+}
+
+// The empty state says which methods the win-rate gate turned away: an
+// empty list must not look like a broken market.
+func TestTheSelectionPageSaysWhichMethodsTheWinRateGateTurnedAway(t *testing.T) {
+	facade := newCacheOnlyFacade(t, seedSelectionRunGatedByWinRate)
+	p, err := facade.Page(context.Background(), PageSelection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(p.Note, "胜率") || !strings.Contains(p.Note, "1 个方法") {
+		t.Fatalf("the page does not say which methods the win-rate gate turned away; note %q", p.Note)
+	}
+}
+
 // The state of a run reads in Chinese, and a state nobody knows comes
 // back as it came, in the muted tone.
 func TestTheStateOfARunReadsInChinese(t *testing.T) {

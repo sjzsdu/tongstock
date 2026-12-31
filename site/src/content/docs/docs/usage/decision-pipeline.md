@@ -68,7 +68,7 @@ discover ──► method compile ──► validate run ──► market build/
 ./tongstock select list [date]      # 历史运行列表
 ```
 
-`select run` 会在全部**可信方法**上执行，输出带证据的买入候选。没有方法通过门槛时，结果就是空的——这是结论，不是失败。
+`select run` 会在全部**可信方法**上执行，输出带证据的买入候选。可信方法要过两关：证据等级，以及样本外胜率下限（不优于抛硬币的方法不参与选股）。没有方法通过门槛时，结果就是空的——这是结论，不是失败。
 
 ## 6. 卖出判断：`position`
 
