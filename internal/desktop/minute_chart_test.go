@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/pkg/tdx/protocol"
 )
 
@@ -160,6 +161,57 @@ func TestTheAveragePriceIsTheMoneyOverTheShares(t *testing.T) {
 	// A minute without a trade still stands on the line.
 	if view.Points[0].Volume != 100 {
 		t.Errorf("成交量应当是 100，实际 %d", view.Points[0].Volume)
+	}
+}
+
+// TestTheVolumeBarsAreColoredByTheMinuteDirection is the rule the
+// volume bars follow: red when the minute closed above the minute
+// before it, green when it closed below it, the neutral gray when it
+// stood still. The bars are not read against 昨收 — the price line above
+// already says where the price stands against it, and a day traded above
+// its last close would otherwise be one long row of red bars.
+func TestTheVolumeBarsAreColoredByTheMinuteDirection(t *testing.T) {
+	const lastClose = 1425.50
+	up := minuteVolumeColor(1426.00, 1425.00)
+	down := minuteVolumeColor(1424.00, 1425.00)
+	flat := minuteVolumeColor(1425.00, 1425.00)
+	if up.R != shell.PriceUp.R || up.G != shell.PriceUp.G || up.B != shell.PriceUp.B {
+		t.Errorf("涨的一分钟应当是红的，实际 %+v", up)
+	}
+	if down.R != shell.PriceDown.R || down.G != shell.PriceDown.G || down.B != shell.PriceDown.B {
+		t.Errorf("跌的一分钟应当是绿的，实际 %+v", down)
+	}
+	if flat != minuteFlatColor {
+		t.Errorf("持平的一分钟应当是中性灰，实际 %+v", flat)
+	}
+	// The first minute has no minute before it: it is read against
+	// 昨收, and without one it has no direction to report.
+	if first := minuteVolumeColor(1430.00, lastClose); first.R != shell.PriceUp.R {
+		t.Errorf("第一分钟应按昨收读，比昨收高为红，实际 %+v", first)
+	}
+	if none := minuteVolumeColor(1430.00, 0); none != minuteFlatColor {
+		t.Errorf("没有昨收时第一分钟应是中性色，实际 %+v", none)
+	}
+}
+
+// TestTheVolumeOfADayIsNotAllOneColor is the symptom the rule was
+// changed for: a day traded above its last close must not be one long
+// row of red bars.
+func TestTheVolumeOfADayIsNotAllOneColor(t *testing.T) {
+	points := minuteLayout(minuteTestView())
+	prev := 1425.50
+	up, down := 0, 0
+	for _, point := range points {
+		switch color := minuteVolumeColor(point.price, prev); {
+		case color.R == shell.PriceUp.R:
+			up++
+		case color.R == shell.PriceDown.R:
+			down++
+		}
+		prev = point.price
+	}
+	if up == 0 || down == 0 {
+		t.Errorf("量柱应当红绿都有，实际 红 %d 绿 %d", up, down)
 	}
 }
 

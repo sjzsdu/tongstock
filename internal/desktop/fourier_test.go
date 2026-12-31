@@ -241,6 +241,27 @@ func TestTheDecompositionCarriesItsCycleIntoTheNextFiveBars(t *testing.T) {
 	}
 }
 
+// TestTheForecastStartsFromTheLastCloseNotFromTheFittedCurve is the guard
+// against a phantom gap: the fitted curve at the last bar sits below a
+// one-bar spike, and the path must open near the close, not near the curve.
+func TestTheForecastStartsFromTheLastCloseNotFromTheFittedCurve(t *testing.T) {
+	bars := sineBars(240, 40)
+	last := bars.Points[len(bars.Points)-1]
+	last.Close += 8
+	last.High = last.Close
+	bars.Points[len(bars.Points)-1] = last
+
+	view := computeFourier(bars.Points, 3)
+	if !view.Ok || len(view.Forecast) == 0 {
+		t.Fatal("the decomposition did not run")
+	}
+	gap := math.Abs(view.Forecast[0].Price - last.Close)
+	if gap > 1.5 {
+		t.Fatalf("T+1 = %.2f but the last close is %.2f: the path carries the fitted level instead of the close",
+			view.Forecast[0].Price, last.Close)
+	}
+}
+
 // fourierStock is a stock whose closes wander, so that the decomposition
 // has components to keep.
 type fourierStock struct {

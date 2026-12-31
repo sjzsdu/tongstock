@@ -183,6 +183,7 @@ func fourierPartColor(i int) style.Color {
 // fourierForecastTip explains what the five-day path is and what it is not:
 // the reader will otherwise take a sine carried forward for a prediction.
 const fourierForecastTip = "未来 5 日怎么算：把趋势线按拟合斜率继续外推，并把保留的每个正弦分量按自己的周期、振幅、相位继续往前算，两者相加得到 T+1…T+5 的价格。" +
+	"价格以最后一根K线的实际收盘价为锚：模型在最后一根的拟合偏差会整体平移掉，避免 T+1 突然跳到模型自己的水平、像凭空跳空一样。" +
 	"这不是预测：它假设周期在未来 5 天不变，而周期会漂移、振幅会变。" +
 	"「拟合残差 σ」是模型对历史收盘价的平均误差，可以当作这条路径的误差量级；越往后越不可靠。" +
 	"如果主周期的「可信度」不是「一致」，或强度为「弱」，这条路径只说明当前周期的方向，不要据此下单。"
@@ -231,7 +232,7 @@ func fourierForecastCell(width float32) style.Attr {
 
 // fourierForecastNote says in words how far the path can be trusted.
 func fourierForecastNote(v FourierView, main FourierComponent) string {
-	note := fmt.Sprintf("这是把当前周期按原节拍延续的路径，不是预测；窗口内拟合残差 σ 约 %.2f 元（现价的 %.2f%%），实际偏离通常在此量级，越往后越不可靠。",
+	note := fmt.Sprintf("这是把当前周期按原节拍延续的路径，不是预测；已锚定最新收盘价。窗口内拟合残差 σ 约 %.2f 元（现价的 %.2f%%），实际偏离通常在此量级，越往后越不可靠。",
 		v.ResidualStd, 100*v.ResidualStd/math.Max(v.Original[len(v.Original)-1], 1e-9))
 	if main.Consistency != fourierConsistent {
 		note += fmt.Sprintf(" 主周期可信度为「%s」，相位不可靠，这条路径只当参考。", fourierReliabilityText(main.Consistency))

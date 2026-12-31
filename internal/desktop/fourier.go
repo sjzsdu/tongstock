@@ -249,10 +249,14 @@ func computeFourier(points []KlinePoint, topK int) FourierView {
 		sq += d * d
 	}
 	out.ResidualStd = math.Sqrt(sq / float64(n))
+	// Anchor the path to the last actual close. The model's own value there
+	// can sit far below or above it (today's residual), and carrying that
+	// gap forward would show up as a jump on T+1 that the cycles never said.
+	bias := closes[n-1] - recon[n-1]
 	const horizon = 5
 	for step := 1; step <= horizon; step++ {
 		t := n + step - 1
-		price := a + b*float64(t)
+		price := a + b*float64(t) + bias
 		for _, c := range top {
 			angle := 2 * math.Pi * float64(c.Index) * float64(t) / float64(n)
 			price += real(c.Coeff*cmplx.Exp(complex(0, angle))) * (2.0 / float64(n))

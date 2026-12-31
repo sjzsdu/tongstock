@@ -128,6 +128,12 @@ func minuteHeader(view MinuteView) {
 	})
 }
 
+// minuteChartNote is what the two color rules of the chart are: the
+// price line is read against 昨收, the volume bars against the minute
+// before them. They are different rules on purpose, and the reader is
+// told which is which.
+const minuteChartNote = "价格线按相对昨收的红绿分段；量柱按这一分钟比上一分钟的涨跌着色（高为红、低为绿、持平为灰）。"
+
 // minuteChartCard is the chart of the tab: the key of the lines over it
 // and the line of the day under the key.
 func minuteChartCard(view MinuteView, lastClose float64) {
@@ -141,6 +147,7 @@ func minuteChartCard(view MinuteView, lastClose float64) {
 			minuteLegend()
 		})
 		minutePlot(view, lastClose, minutePlotHeight)
+		ui.Text(minuteChartNote).Style(shellMutedText)
 	})
 }
 

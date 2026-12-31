@@ -31,6 +31,9 @@ const (
 var (
 	minuteAvgColor   = style.Hex("#fbbf24")
 	minuteCloseColor = style.Hex("#64748b")
+	// minuteFlatColor is the volume bar of a minute that stood still: the
+	// neutral gray of the shell, as the market's charts draw a flat one.
+	minuteFlatColor = minuteAlpha(shell.PriceFlat, 0.35)
 )
 
 // minuteAlpha is a color at a fraction of its strength: the volume bars
@@ -218,9 +221,18 @@ func minutePlot(view MinuteView, lastClose float64, height int) {
 }
 
 // drawMinuteVolume draws the volume of the day under the price line: a
-// bar for every minute, in the color of the side of the last close the
-// minute traded on, at a third of its strength so that the line stays
-// above it.
+// bar for every minute, in the color of the minute's own direction —
+// red when the minute closed above the minute before it, green when it
+// closed below it, the neutral gray when it stood still.
+//
+// This is the rule the 分时 charts of the market follow (通达信 / 同花顺 /
+// 东方财富): the bar says which way the minute went, not where the price
+// stands against 昨收 — the price line above already says that. A day
+// traded above its last close would otherwise be one long row of red
+// bars, which says nothing about where the pressure was.
+//
+// The first minute has no minute before it: it is read against 昨收,
+// the price the day opened at.
 func drawMinuteVolume(p *ui.Painter, r ui.Rect, points []minutePoint, lastClose float64) {
 	var maxVolume int64
 	for _, point := range points {
@@ -231,18 +243,36 @@ func drawMinuteVolume(p *ui.Painter, r ui.Rect, points []minutePoint, lastClose 
 	}
 	band := r.W * (1 - 2*minuteMargin) / float32(minuteCount)
 	bodyW := max(band*0.6, 1)
+	prev := lastClose
 	for _, point := range points {
+		color := minuteVolumeColor(point.price, prev)
+		prev = point.price
 		if point.volume <= 0 {
 			continue
 		}
 		h := float32(point.volume) / float32(maxVolume) * r.H * minuteVolumeRatio
 		cx := chart.X(r, point.x)
-		color := minuteAlpha(shell.PriceDown, 0.35)
-		if point.price >= lastClose {
-			color = minuteAlpha(shell.PriceUp, 0.35)
-		}
 		p.Fill(ui.Rect{X: cx - bodyW/2, Y: r.Y + r.H - h, W: bodyW, H: h}, color, 1)
 	}
+}
+
+// minuteVolumeColor is the color of the volume bar of one minute: red
+// when the minute closed above the one before it, green when it closed
+// below it, the neutral gray when the price stood still.
+//
+// A minute without a price before it (the first one, with no 昨收 to
+// read it against) keeps the neutral color: it has no direction to
+// report.
+func minuteVolumeColor(price, prev float64) style.Color {
+	switch {
+	case prev <= 0:
+		return minuteFlatColor
+	case price > prev:
+		return minuteAlpha(shell.PriceUp, 0.35)
+	case price < prev:
+		return minuteAlpha(shell.PriceDown, 0.35)
+	}
+	return minuteFlatColor
 }
 
 // drawMinuteAverage draws the average price of the day: the money traded
@@ -279,7 +309,7 @@ func minuteLegend() {
 			{"分时线", shell.PriceUp},
 			{"均价", minuteAvgColor},
 			{"昨收", minuteCloseColor},
-			{"成交量", minuteAlpha(shell.PriceUp, 0.35)},
+			{"分钟量", minuteAlpha(shell.PriceUp, 0.35)},
 		} {
 			ui.Row().Style(style.Of(style.Gap(4), style.Align(style.Center))).Children(func() {
 				ui.Box().Style(style.Of(
