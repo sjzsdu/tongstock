@@ -108,11 +108,16 @@ func TestTheStockDetailPageShowsTheQuoteTheChartAndTheFinance(t *testing.T) {
 		"贵州茅台", "600519", "1452.00", "+1.86%", "+26.50",
 		"今开", "1436.00", "最高", "1458.80", "最低", "1430.20", "昨收", "1425.50",
 		"成交量", "2.84 万手", "数据日期", "2026-12-18",
-		"财务摘要", "财务数据：可用", "迷你日 K", "数据日期 2026-12-18 · 新鲜度 新鲜",
+		"财务摘要", "财务数据：可用", "迷你日 K · 新鲜度 新鲜",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the page does not show %q; texts %q", want, tt.Texts())
 		}
+	}
+	// The date of the data belongs to the shell's top bar, which shows it for
+	// every page: the chart above does not write it again.
+	if tt.HasText("迷你日 K · 数据日期") {
+		t.Errorf("the overview writes the date of the data above the chart; texts %q", tt.Texts())
 	}
 }
 

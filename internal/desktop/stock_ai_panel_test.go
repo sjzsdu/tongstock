@@ -327,7 +327,8 @@ func TestTheReadingKeepsThePageItLandsOn(t *testing.T) {
 		{"资讯", 4, "解读这些资讯", "龙头公告"},
 		{"技术指标", 5, "解读这些指标", "根 K 线"},
 		{"集合竞价", 6, "解读这次竞价", "竞价轨迹"},
-		{"板块归属", 7, "解读板块归属", "概念板块"},
+		{"分时", 7, "解读这条分时", "分时走势"},
+		{"板块归属", 8, "解读板块归属", "概念板块"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			svc := &fakeInterpreter{answer: longReading()}

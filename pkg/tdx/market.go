@@ -13,6 +13,18 @@ func isWeekday(t time.Time) bool {
 	return d != time.Saturday && d != time.Sunday
 }
 
+// MarketOpenMinutes is the minute the market opens at, 09:15 China time:
+// the call auction starts then. A quote taken before it is the close of the
+// previous session, never a bar of the day that is about to start.
+const MarketOpenMinutes = 9*60 + 15
+
+// MarketMinutes is the clock of t on the China market: the minutes since
+// midnight there, wherever the machine is.
+func MarketMinutes(t time.Time) int {
+	t = t.In(chinaLoc)
+	return t.Hour()*60 + t.Minute()
+}
+
 // IsDuringTradingWindow reports whether t is inside the window the desktop
 // keeps watched codes fresh in: 09:15–15:15 on weekdays, China time —
 // from before the open call auction through both sessions and the close,
@@ -24,7 +36,7 @@ func IsDuringTradingWindow(t time.Time) bool {
 		return false
 	}
 	mins := t.Hour()*60 + t.Minute()
-	return mins >= 9*60+15 && mins <= 15*60+15
+	return mins >= MarketOpenMinutes && mins <= 15*60+15
 }
 
 // MarketDate is the trading date of t on the China clock (YYYY-MM-DD): the

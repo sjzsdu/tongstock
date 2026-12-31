@@ -54,6 +54,10 @@ type KlineSeries struct {
 
 // DailyKlines reads daily bars through the unified stockdata service, the
 // exact same read path the CLI uses, so freshness/watermark/diagnostics match.
+//
+// The bar of today is on the series when the market has one: the read model
+// closes a day only after the close, so while the market is open the series
+// would stop at yesterday.
 func (f *Facade) DailyKlines(ctx context.Context, code string) (KlineSeries, error) {
 	code = strings.TrimSpace(code)
 	if code == "" {
@@ -81,6 +85,9 @@ func (f *Facade) DailyKlines(ctx context.Context, code string) (KlineSeries, err
 	if len(out.Points) > 0 {
 		out.DataDate = out.Points[len(out.Points)-1].Time
 	}
+	// The bar of today goes on before the indicators, which are then
+	// computed over the day as the market has it now.
+	f.putLiveBar(ctx, code, &out)
 	computeChartIndicators(&out, code)
 	return out, nil
 }

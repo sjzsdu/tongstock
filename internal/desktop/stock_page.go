@@ -693,14 +693,14 @@ func formatVolume(volume float64) string {
 	return fmt.Sprintf("%.0f 手", volume)
 }
 
-// stockDailyChart is the small daily chart of the overview, with the date
-// of the data and how fresh it is above it.
+// stockDailyChart is the small daily chart of the overview. The date of
+// the data belongs to the shell's top bar, which shows it for every page;
+// what is left above the chart is how fresh the figures are.
 func stockDailyChart(detail *ui.Async[StockDetail], bars *ui.Async[KlineSeries]) {
 	span := ui.NewSignal(defaultSpan)
 	ui.Column().Style(shellCardStyle).Children(func() {
 		ui.Text(func() string {
-			d := detail.Get()
-			return "迷你日 K · 数据日期 " + orDash(d.DataDate) + " · 新鲜度 " + freshnessText(d.Freshness)
+			return "迷你日 K · 新鲜度 " + freshnessText(detail.Get().Freshness)
 		}).Style(shellMutedText)
 		ui.Errored(func(err error, reset func()) {
 			ErrorState(err, reset)

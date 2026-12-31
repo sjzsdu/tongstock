@@ -26,6 +26,7 @@ type StockExtraService interface {
 	StockNews(ctx context.Context, code string) (NewsView, error)
 	Indicators(ctx context.Context, code, period string) (IndicatorView, error)
 	Auction(code string) ([]AuctionRow, error)
+	Minute(code string) (MinuteView, error)
 	BlocksOfStock(code string) ([]BlockMemberRow, error)
 }
 
@@ -60,12 +61,13 @@ const (
 	tabNews
 	tabIndicators
 	tabAuction
+	tabMinute
 	tabBlocks
 	tabProjection
 	tabFourier
 )
 
-var stockTabLabels = []string{"概览", "财务", "除权除息", "F10 公司", "资讯", "技术指标", "集合竞价", "板块归属", "趋势外推", "周期分析"}
+var stockTabLabels = []string{"概览", "财务", "除权除息", "F10 公司", "资讯", "技术指标", "集合竞价", "分时", "板块归属", "趋势外推", "周期分析"}
 
 // stockTabSources are the reactive keys of the page-scoped Asyncs. A gate is
 // empty until its tab is opened the first time, so a hidden tab never asks
@@ -195,6 +197,7 @@ type stockTabData struct {
 	news       *ui.Async[NewsView]
 	indicators *ui.Async[IndicatorView]
 	auction    *ui.Async[[]AuctionRow]
+	minute     *ui.Async[MinuteView]
 	blocks     *ui.Async[[]BlockMemberRow]
 	fourier    *ui.Async[FourierView]
 
@@ -282,6 +285,17 @@ func newStockTabData(extra StockExtraService, beautifier F10BeautifyService, sou
 				return nil, errors.New(stockReadError("集合竞价", err, d.offline))
 			}
 			return rows, nil
+		})
+	d.minute = ui.NewAsync(func() string { return sources.gate(tabMinute) },
+		func(ctx context.Context, key string) (MinuteView, error) {
+			if key == "" || extra == nil {
+				return MinuteView{}, nil
+			}
+			view, err := extra.Minute(key)
+			if err != nil {
+				return MinuteView{}, errors.New(stockReadError("分时", err, d.offline))
+			}
+			return view, nil
 		})
 	d.blocks = ui.NewAsync(func() string { return sources.gate(tabBlocks) },
 		func(ctx context.Context, key string) ([]BlockMemberRow, error) {
@@ -398,6 +412,7 @@ func stockTabPanels(data *stockTabData, actions stockHeaderActions) {
 		func() { stockNewsPanel(data) },
 		func() { stockIndicatorPanel(data) },
 		func() { stockAuctionPanel(data) },
+		func() { stockMinutePanel(data) },
 		func() { stockBlocksPanel(data, actions.navigate) },
 		func() { stockProjectionPanel(data) },
 		func() { stockFourierPanel(data) },

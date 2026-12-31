@@ -71,6 +71,21 @@ type FourierView struct {
 	// ConsistencyRef names the longer window the components were checked
 	// against; empty when the view is already the longest one.
 	ConsistencyRef string
+	// Forecast is the next few bars of the model: the trend plus the kept
+	// components carried past the last close, with the change against it.
+	Forecast []FourierForecast
+	// ResidualStd is how far the reconstruction sits from the real closes
+	// on average, in yuan: the size of what the components did not explain.
+	ResidualStd float64
+}
+
+// FourierForecast is one bar of the model past the last close: the price
+// the trend and the kept cycles put there, and its change against the last
+// close.
+type FourierForecast struct {
+	Offset    int
+	Price     float64
+	ChangePct float64
 }
 
 // fourierComponentCounts are the numbers of components the tab can keep.

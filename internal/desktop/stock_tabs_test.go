@@ -31,6 +31,7 @@ type countingStockExtra struct {
 	news     NewsView
 	indics   IndicatorView
 	auction  []AuctionRow
+	minute   MinuteView
 	blocks   []BlockMemberRow
 }
 
@@ -82,6 +83,19 @@ func newCountingStockExtra(offline bool) *countingStockExtra {
 		auction: []AuctionRow{
 			{Time: "09:20:00", Price: 1430, Match: 200, Side: "买"},
 			{Time: "09:25:00", Price: 1440, Match: 100, Unmatched: 20, Side: "卖"},
+		},
+		minute: MinuteView{
+			Code: "600519", Date: "2026-12-18", Realtime: true,
+			Points: []MinutePoint{
+				{Time: "09:31", Price: 1424.00, Volume: 1200},
+				{Time: "09:32", Price: 1426.50, Volume: 900},
+				{Time: "10:00", Price: 1430.00, Volume: 2400},
+				{Time: "11:30", Price: 1428.00, Volume: 800},
+				{Time: "13:01", Price: 1427.50, Volume: 700},
+				{Time: "14:00", Price: 1435.00, Volume: 1800},
+				{Time: "15:00", Price: 1432.00, Volume: 1500},
+			},
+			AvgPrice: []float64{1424.00, 1425.07, 1427.70, 1427.75, 1427.72, 1429.48, 1430.08},
 		},
 		blocks: []BlockMemberRow{
 			{Block: "白酒", Code: "600519", Name: "贵州茅台", File: "block_gn.dat"},
@@ -172,6 +186,14 @@ func (f *countingStockExtra) Auction(string) ([]AuctionRow, error) {
 		return nil, err
 	}
 	return f.auction, nil
+}
+
+func (f *countingStockExtra) Minute(string) (MinuteView, error) {
+	f.inc("minute")
+	if err := f.readErr("minute"); err != nil {
+		return MinuteView{}, err
+	}
+	return f.minute, nil
 }
 
 func (f *countingStockExtra) BlocksOfStock(string) ([]BlockMemberRow, error) {

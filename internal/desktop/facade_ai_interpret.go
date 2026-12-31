@@ -49,6 +49,42 @@ func (f *Facade) AIInterpret(ctx context.Context, title, subject, instruction st
 	return out, nil
 }
 
+// minuteSubject is the minute line of a day as the model reads it: the
+// figures of the day, and the path the price took through them.
+func minuteSubject(view MinuteView, lastClose float64) string {
+	if len(view.Points) == 0 {
+		return ""
+	}
+	sum := summarizeMinute(view, lastClose)
+	var b strings.Builder
+	kind := "历史分时"
+	if view.Realtime {
+		kind = "实时分时"
+	}
+	fmt.Fprintf(&b, "股票 %s 的分时（%s，%s）：\n", view.Code, view.Date, kind)
+	fmt.Fprintf(&b, "  昨收价：%.3f\n", lastClose)
+	fmt.Fprintf(&b, "  最新价：%.3f\n", sum.price)
+	fmt.Fprintf(&b, "  相对昨收：%+.2f%%\n", sum.changePct)
+	fmt.Fprintf(&b, "  当日均价：%.3f\n", sum.avg)
+	fmt.Fprintf(&b, "  当日最高：%.3f\n", sum.high)
+	fmt.Fprintf(&b, "  当日最低：%.3f\n", sum.low)
+	fmt.Fprintf(&b, "  成交量：%d 手\n", sum.volume)
+	fmt.Fprintf(&b, "  共 %d 个分钟，最后一分钟 %s\n", len(view.Points), sum.last)
+	b.WriteString("\n分时走势（时间 / 成交价 / 均价 / 成交量）：\n")
+	for i, point := range view.Points {
+		if i >= 40 {
+			fmt.Fprintf(&b, "  …… 其余 %d 个分钟略\n", len(view.Points)-40)
+			break
+		}
+		avg := point.Price
+		if i < len(view.AvgPrice) {
+			avg = view.AvgPrice[i]
+		}
+		fmt.Fprintf(&b, "  %s  价 %.3f  均价 %.3f  量 %d\n", point.Time, point.Price, avg, point.Volume)
+	}
+	return b.String()
+}
+
 // auctionSubject is the auction of a stock as the model reads it: the
 // figures that decide the opening, and the path they took.
 func auctionSubject(rows []AuctionRow, lastClose float64) string {
