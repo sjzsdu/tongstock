@@ -1,5 +1,7 @@
 # TongStock AI 投资研究与决策工具
 
+[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/tongstock)
+
 TongStock 围绕两个问题组织产品：**今天买什么，以及持仓什么时候卖。** AI 负责提出和解释投资规律；确定性引擎使用真实 A 股数据完成编译、冻结、回测、证据审查、每日选股和卖出判断。没有足够数据或证据时，系统会拒绝推荐。
 
 ## 两种运行形态
@@ -244,7 +246,7 @@ make check
 
 ## 许可证
 
-MIT License
+MIT License，全文见 [LICENSE](LICENSE)。
 
 ## 注意事项
 

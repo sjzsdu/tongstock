@@ -1,13 +1,9 @@
 ---
 title: 许可证
-description: 项目以 MIT 发布；许可证声明在仓库 README，第三方数据与依赖各有其条款。
+description: 项目以 MIT 发布；许可证全文在仓库根目录的 LICENSE 文件，第三方数据与依赖各有其条款。
 ---
 
-TongStock 声明为 **MIT License**，声明位置是仓库 README 的[许可证小节](https://github.com/sjzsdu/tongstock#许可证)。本站（`site/`）的文档与仓库代码使用同一份许可。
-
-:::note[当前仓库里没有独立的 LICENSE 文件]
-许可证声明目前写在 README 里。如果你需要一个标准的 `LICENSE` 文件（例如为了让 GitHub 识别许可证类型、或便于分发时附带），可以从 [opensource.org/licenses/MIT](https://opensource.org/license/mit) 取标准文本，版权行填仓库所有者。
-:::
+TongStock 声明为 **MIT License**，许可证全文见仓库根目录的 [LICENSE](https://github.com/sjzsdu/tongstock/blob/master/LICENSE)。本站（`site/`）的文档与仓库代码使用同一份许可。
 
 ## 你需要知道的
 
