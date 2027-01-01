@@ -893,3 +893,140 @@ func TestTheWatchlistGroupsAreAnEditableList(t *testing.T) {
 		t.Fatalf("the page does not say what the delete did; texts %q", tt.Texts())
 	}
 }
+
+// watchlistRowsForViews holds stocks with the figures a card shows: the
+// price and the move, the secondary figures, the date and a note.
+func watchlistRowsForViews() PageData {
+	return PageData{
+		Title: "自选股",
+		Columns: []PageColumn{
+			{"code", "代码"}, {"name", "名称"}, {"group", "分组"},
+			{"price", "现价"}, {"change", "涨跌幅"},
+			{"amount", "成交额（万元）"}, {"cap", "流通市值（亿元）"},
+			{"added", "加入时间"}, {"note", "备注"}, {"op", "操作"},
+		},
+		Rows: []PageRow{
+			{Cells: map[string]string{
+				"code": "600519", "name": "贵州茅台", "group": "核心",
+				"price": "1688.50", "change": "+1.25%",
+				"amount": "12345.60", "cap": "21000.50",
+				"added": "2026-12-01", "note": "长线观察",
+			}},
+			{Cells: map[string]string{
+				"code": "000001", "name": "平安银行", "group": "成长",
+				"price": "11.20", "change": "-0.80%",
+				"amount": "3456.78", "cap": "2100.00",
+				"added": "2026-12-02", "note": "",
+			}},
+		},
+	}
+}
+
+// TestTheWatchlistSwitchesBetweenTableAndCardViews checks the 视图切换:
+// the table is the default, the card view shows the same rows with their
+// figures and notes, and switching back restores the table.
+func TestTheWatchlistSwitchesBetweenTableAndCardViews(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsForViews())
+	tt := ui.NewTester(func() { WatchlistPage(svc)("") }, 1280, 800)
+	settle(tt)
+
+	if !tt.HasText("共 2 行") || tt.HasText("备注：长线观察") {
+		t.Fatalf("the page did not open in the table view; texts %q", tt.Texts())
+	}
+	if err := tt.Click("卡片"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("共 2 只") || !tt.HasText("备注：长线观察") || !tt.HasText("成交额 12345.60 万元 · 流通市值 21000.50 亿元") {
+		t.Fatalf("the card view is missing a stock's figures or note; texts %q", tt.Texts())
+	}
+	if tt.HasText("共 2 行") {
+		t.Fatalf("the table is still shown in the card view; texts %q", tt.Texts())
+	}
+
+	// The card's selection feeds the same batch removal as the table's.
+	if err := tt.Click("选择 600519"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("已选中 1 只") || !tt.HasText("移除选中 (1)") {
+		t.Fatalf("the card did not add the stock to the selection; texts %q", tt.Texts())
+	}
+
+	// Editing and deleting stay on each card, without a selection first.
+	if err := tt.Click("编辑 000001"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText(watchlistEditHint) {
+		t.Fatalf("the card's edit button did not open the editor; texts %q", tt.Texts())
+	}
+	if err := tt.Click("取消"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("删除 000001"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("将 000001 从自选股中移除") {
+		t.Fatalf("the card's delete button did not ask first; texts %q", tt.Texts())
+	}
+	if err := tt.Click("取消"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if err := tt.Click("表格"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("共 2 行") || tt.HasText("备注：长线观察") {
+		t.Fatalf("switching back did not restore the table; texts %q", tt.Texts())
+	}
+	if !tt.HasText("已选中 1 只") {
+		t.Fatalf("switching views lost the selection; texts %q", tt.Texts())
+	}
+}
+
+// TestTheWatchlistCardsFollowTheFilterAndOpenTheStock checks that the card
+// view obeys the group filter and that a click on a card's name opens the
+// stock's detail page.
+func TestTheWatchlistCardsFollowTheFilterAndOpenTheStock(t *testing.T) {
+	svc := newAsyncWatchlist(watchlistRowsForViews())
+	var routes []string
+	navigate := func(path string) { routes = append(routes, path) }
+	tt := ui.NewTester(func() { WatchlistPageWithNavigate(svc, navigate)("") }, 1280, 800)
+	settle(tt)
+	if err := tt.Click("卡片"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if err := tt.Click("分组筛选"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("成长"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.HasText("贵州茅台") || !tt.HasText("平安银行") {
+		t.Fatalf("the group filter did not apply to the cards; texts %q", tt.Texts())
+	}
+	if err := tt.Click("分组筛选"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("全部"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("贵州茅台"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if len(routes) != 1 || routes[0] != "/stock/600519" {
+		t.Fatalf("the card name went to %q, want [/stock/600519]", routes)
+	}
+}

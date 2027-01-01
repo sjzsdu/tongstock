@@ -16,10 +16,10 @@ import (
 // with no name behind it, so the table shows no industry column at all:
 // a code like "33" tells a reader nothing.
 var watchlistColumns = []PageColumn{
-	{"code", "代码"}, {"name", "名称"}, {"group", "分组"}, {"note", "备注"},
+	{"code", "代码"}, {"name", "名称"}, {"group", "分组"},
 	{"price", "现价"}, {"change", "涨跌幅"},
 	{"amount", "成交额（万元）"}, {"cap", "流通市值（亿元）"},
-	{"added", "加入时间"}, {"op", "操作"},
+	{"added", "加入时间"}, {"note", "备注"}, {"op", "操作"},
 }
 
 // watchlistPage is the 自选股 read model: the stocks the user keeps, with the

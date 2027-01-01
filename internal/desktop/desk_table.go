@@ -844,6 +844,27 @@ func deskChangeColor(value string) style.Color {
 	return shell.PriceFlat
 }
 
+// deskPriceColor is the colour of a 现价: it takes the colour of the row's
+// 涨跌幅, so the direction of the move reads at a glance without looking
+// across the row. A price that is missing keeps the neutral text colour.
+func deskPriceColor(row PageRow) style.Color {
+	price := strings.TrimSpace(row.Cells["price"])
+	if price == "" || price == "—" || price == "-" {
+		return shell.Text
+	}
+	return deskChangeColor(row.Cells["change"])
+}
+
+// deskPriceStyle is the table style of a 现价, in the colour of its move and
+// in the monospaced face the other numbers use.
+func deskPriceStyle(row PageRow) style.Attr {
+	return style.Of(
+		style.FontSize(shell.FontBody),
+		style.TextColor(deskPriceColor(row)),
+		style.Font(monoFont),
+	)
+}
+
 // pageTable renders a table from a read model the page already holds. It is
 // the same table the list pages show, so a page that adds a tool above its
 // table still lines up.

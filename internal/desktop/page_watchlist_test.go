@@ -2,10 +2,13 @@ package desktop
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
+	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 	"github.com/sjzsdu/tongstock/pkg/stockinfo"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
 )
@@ -136,6 +139,42 @@ func TestTheWatchlistTableKeepsTheUnitsInItsHeaders(t *testing.T) {
 	}
 	if _, ok := labels["industry"]; ok {
 		t.Errorf("the table shows the industry column %q, which no reader can make sense of", labels["industry"])
+	}
+}
+
+// TestTheWatchlistNoteIsTheLastDataColumn checks that 备注 sits behind the
+// figures and the date, right before what the user does with the row, while
+// the price and its change stay together near the front.
+func TestTheWatchlistNoteIsTheLastDataColumn(t *testing.T) {
+	keys := make([]string, 0, len(watchlistColumns))
+	for _, col := range watchlistColumns {
+		keys = append(keys, col.Key)
+	}
+	want := []string{"code", "name", "group", "price", "change", "amount", "cap", "added", "note", "op"}
+	if !slices.Equal(keys, want) {
+		t.Fatalf("the watchlist columns are %v, want %v", keys, want)
+	}
+}
+
+// TestTheWatchlistPriceTakesTheColourOfItsChange checks that 现价 is written
+// in the colour of the row's 涨跌幅 — 涨红跌绿 — and that a missing price
+// keeps the neutral text colour rather than being read as a move.
+func TestTheWatchlistPriceTakesTheColourOfItsChange(t *testing.T) {
+	cases := []struct {
+		price, change string
+		want          style.Color
+	}{
+		{"1688.50", "+1.25%", shell.PriceUp},
+		{"1688.50", "-1.25%", shell.PriceDown},
+		{"1688.50", "+0.00%", shell.PriceFlat},
+		{"—", "—", shell.Text},
+	}
+	for _, tc := range cases {
+		row := PageRow{Cells: map[string]string{"price": tc.price, "change": tc.change}}
+		got := style.Resolve(deskPriceStyle(row)).TextColor()
+		if got != tc.want {
+			t.Errorf("price %q with change %q is %v, want %v", tc.price, tc.change, got, tc.want)
+		}
 	}
 }
 

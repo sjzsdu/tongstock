@@ -30,7 +30,7 @@ type WatchlistFormService interface {
 // in the group dialog; watchlistAddHint and watchlistEditHint say what the
 // fields of the add and the edit dialog take, and live in those dialogs.
 const (
-	watchlistSelectHint = "点代码或名称打开个股详情；点其他列选中行，按住 Cmd 可多选；每行末尾可直接编辑或删除。"
+	watchlistSelectHint = "点代码或名称打开个股详情；表格视图点其他列选中行，按住 Cmd 可多选，卡片视图点「选中」多选；每行或每张卡片末尾可直接编辑或删除。"
 	watchlistGroupHint  = "点一个分组，表格就只看它；重命名会改掉组内自选股的分组，删除把它们移入 default。"
 	watchlistAddHint    = "代码可填 600519 / sh600519 / 600519.SH，也可直接填股票简称；名称从本地证券主数据补全。来源或备注可空，写下来方便回看为什么关注它。"
 	watchlistEditHint   = "保存后写入本地自选股。"
@@ -53,6 +53,7 @@ func WatchlistPageWithNavigate(svc WatchlistFormService, navigate func(string)) 
 		})
 		group := ui.NewSignal("")
 		query := ui.NewSignal("")
+		view := ui.NewSignal(0) // 0 = 表格, 1 = 卡片
 		chosen := ui.NewSet[string]()
 		editing := ui.NewSignal("")
 		editNote := ui.NewSignal("")
@@ -661,6 +662,8 @@ func WatchlistPageWithNavigate(svc WatchlistFormService, navigate func(string)) 
 				startLiveQuotes(live, quoteNote, refresh)
 			}
 			PageHeader("自选股", func() string { return quoteNote.Get() }, func() {
+				ui.Segmented(view, "表格", "卡片").Label("视图切换")
+			}, func() {
 				ui.PrimaryButton("添加自选股").
 					Disabled(func() bool { return busy.Get() }).
 					OnClick(func() { addOpen.Set(true) })
@@ -688,17 +691,22 @@ func WatchlistPageWithNavigate(svc WatchlistFormService, navigate func(string)) 
 								},
 							}, reads)
 							ui.Column().Style(style.Of(style.Width(style.Fill), style.MinHeight(320))).Children(func() {
-								deskTableOf(data, DeskTableOptions{
-									PageID: PageWatchlist,
-									Rows:   rows,
-									Chosen: chosen,
-									// The selection is keyed by code: a row chosen
-									// before the filter hides it still belongs to
-									// the removal.
-									RowKey:     func(r PageRow) string { return r.Cells["code"] },
-									Cell:       watchlistCell(busy, navigate, openEditFor, askDeleteRow),
-									EmptyTitle: "没有自选股",
-									EmptyHint:  func() string { return data.Get().Note },
+								ui.Show(func() bool { return view.Get() == 0 }, func() {
+									deskTableOf(data, DeskTableOptions{
+										PageID: PageWatchlist,
+										Rows:   rows,
+										Chosen: chosen,
+										// The selection is keyed by code: a row chosen
+										// before the filter hides it still belongs to
+										// the removal.
+										RowKey:     func(r PageRow) string { return r.Cells["code"] },
+										Cell:       watchlistCell(busy, navigate, openEditFor, askDeleteRow),
+										EmptyTitle: "没有自选股",
+										EmptyHint:  func() string { return data.Get().Note },
+									})
+								})
+								ui.Show(func() bool { return view.Get() == 1 }, func() {
+									watchlistCards(rows, func() string { return data.Get().Note }, chosen, busy, navigate, openEditFor, askDeleteRow)
 								})
 							})
 							ui.Show(func() bool { return len(data.Get().Rows) > 0 && data.Get().Note != "" }, func() {
@@ -856,8 +864,171 @@ func watchlistCell(busy *ui.Signal[bool], navigate func(string), edit, remove fu
 			})
 			return
 		}
+		if col.Key == "price" {
+			// 现价 takes the colour of the row's 涨跌幅, so the direction
+			// of the move reads in the same glance as the price itself.
+			cell := deskCell(deskRow{row: row}, col, "", nil)
+			cell.Style(deskPriceStyle(row))
+			return
+		}
 		deskCell(deskRow{row: row}, col, "", nil)
 	}
+}
+
+// watchlistCards renders the card view of 自选股: one wide card per stock,
+// in a wrapping row. The group, the search and the batch actions above work
+// the same way here as in the table.
+func watchlistCards(
+	rows func() []PageRow,
+	emptyHint func() string,
+	chosen *ui.Set[string],
+	busy *ui.Signal[bool],
+	navigate func(string),
+	edit, remove func(string),
+) {
+	ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space12))).Children(func() {
+		ui.Show(func() bool { return len(rows()) > 0 }, func() {
+			ui.Row().Style(style.Of(
+				style.Width(style.Fill),
+				style.Gap(shell.Space12),
+				style.Wrap(true),
+				style.Align(style.Stretch),
+			)).Children(func() {
+				ui.For(rows, func(r PageRow) string { return r.Cells["code"] },
+					watchlistCard(chosen, busy, navigate, edit, remove))
+			})
+			ui.Text(func() string { return fmt.Sprintf("共 %d 只", len(rows())) }).Style(shellMutedText)
+		})
+		ui.Show(func() bool { return len(rows()) == 0 }, func() {
+			ui.Column().Style(shellCardStyle).Children(func() {
+				EmptyState("没有自选股", emptyHint(), nil)
+			})
+		})
+	})
+}
+
+// watchlistCard is one stock of the card view: its name and code open the
+// detail page, its price and change share the colour of the move, and its
+// figures, note and row actions stay within reach.
+func watchlistCard(
+	chosen *ui.Set[string],
+	busy *ui.Signal[bool],
+	navigate func(string),
+	edit, remove func(string),
+) func(PageRow) {
+	return func(row PageRow) {
+		code := row.Cells["code"]
+		name := row.Cells["name"]
+		if name == "" {
+			name = code
+		}
+		moveColor := deskPriceColor(row)
+		card := ui.Column().Style(style.Of(
+			style.Width(340),
+			style.MinWidth(280),
+			style.MaxWidth(540),
+			style.Grow(1),
+			style.Background(shell.Surface),
+			style.BorderColor(shell.Border),
+			style.BorderWidth(1),
+			style.Radius(shell.Radius12),
+			style.Padding(shell.Space12),
+			style.Gap(shell.Space8),
+			style.Hover(style.BorderColor(shell.Primary)),
+		)).Label("自选股 " + code)
+		card.Children(func() {
+			ui.Row().Style(style.Of(
+				style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center),
+			)).Children(func() {
+				openDetail := func() { openStock(navigate, code) }
+				ui.Text(name).Style(style.Of(
+					style.FontSize(shell.FontSizeSection),
+					style.FontWeight(style.Bold),
+					style.TextColor(shell.Text),
+					style.NoWrap(true),
+					style.Cursor(style.CursorPointer),
+				)).OnClick(openDetail)
+				ui.Text(code).Style(style.Of(
+					style.FontSize(shell.FontSizeMuted),
+					style.TextColor(shell.TextMuted),
+					style.Font(monoFont),
+					style.Cursor(style.CursorPointer),
+				)).OnClick(openDetail)
+				ui.Spacer()
+				if g := row.Cells["group"]; g != "" {
+					ui.Text(g).Style(style.Of(
+						style.FontSize(shell.FontSizeMuted),
+						style.TextColor(shell.TextMuted),
+						style.Background(shell.Border),
+						style.Radius(shell.Radius6),
+						style.Padding(2, shell.Space8),
+					))
+				}
+			})
+			ui.Row().Style(style.Of(
+				style.Width(style.Fill), style.Gap(shell.Space12), style.Align(style.Baseline),
+			)).Children(func() {
+				// 现价与涨跌幅同用涨跌颜色，先看到价格和方向。
+				ui.Text(row.Cells["price"]).Style(style.Of(
+					style.FontSize(20),
+					style.FontWeight(style.Bold),
+					style.TextColor(moveColor),
+					style.Font(monoFont),
+				))
+				ui.Text(row.Cells["change"]).Style(style.Of(
+					style.FontSize(shell.FontSizeBody),
+					style.FontWeight(style.Bold),
+					style.TextColor(moveColor),
+					style.Font(monoFont),
+				))
+				ui.Spacer()
+				if added := row.Cells["added"]; added != "" {
+					ui.Text(added).Style(shellMutedText)
+				}
+			})
+			if figures := watchlistCardFigures(row); figures != "" {
+				ui.Text(figures).Style(shellMutedText)
+			}
+			if note := strings.TrimSpace(row.Cells["note"]); note != "" {
+				noteText := ui.Text("备注：" + note).Style(style.Of(shellMutedText, style.SingleLine(true)))
+				noteText.Tooltip(note)
+			}
+			ui.Row().Style(style.Of(
+				style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center),
+			)).Children(func() {
+				ui.Spacer()
+				ui.Button(func() string {
+					if chosen.Has(code) {
+						return "已选中"
+					}
+					return "选中"
+				}).Label("选择 " + code).OnClick(func() { chosen.Toggle(code) })
+				ui.Button("编辑").Label("编辑 " + code).
+					Disabled(func() bool { return busy.Get() }).
+					OnClick(func() { edit(code) })
+				ui.Button("删除").Label("删除 " + code).
+					Disabled(func() bool { return busy.Get() }).
+					OnClick(func() { remove(code) })
+			})
+		})
+	}
+}
+
+// watchlistCardFigures is the line of secondary figures under the price of
+// a watchlist card, with the units of the table's headers kept beside them.
+func watchlistCardFigures(row PageRow) string {
+	parts := make([]string, 0, 2)
+	for _, item := range []struct{ key, label, unit string }{
+		{"amount", "成交额", " 万元"},
+		{"cap", "流通市值", " 亿元"},
+	} {
+		value := strings.TrimSpace(row.Cells[item.key])
+		if value == "" || value == "—" {
+			continue
+		}
+		parts = append(parts, item.label+" "+value+item.unit)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // watchlistField is one field of the add dialog: the name of the field
