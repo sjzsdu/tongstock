@@ -965,7 +965,7 @@ tongstock quality status [flags]
 
 ## `tongstock quality verify`
 
-快速验证: 数据质量 + 回测黄金集
+快速验证: 数据质量 + 回测黄金集（读本地真实日线：抽查 200 只、窗口最近 60 个交易日）
 
 ```bash
 tongstock quality verify [flags]

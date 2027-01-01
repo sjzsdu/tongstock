@@ -150,7 +150,7 @@ func OpsPage(svc OpsService, navigate func(string)) shell.Page {
 						opsDiagnostics(diagnostics, navigate)
 					})
 				})
-				collapsibleCard("数据质量", "配置来自质量门默认配置；快速验证只跑数据质量与回测黄金集两个门。", openQuality, func() {
+				collapsibleCard("数据质量", "配置来自质量门默认配置；快速验证用本地真实日线跑数据质量与回测黄金集两道门。", openQuality, func() {
 					ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(8), style.Wrap(true))).Children(func() {
 						ui.PrimaryButton("运行快速验证").Disabled(func() bool { return running.Get() }).OnClick(verify)
 						ui.Button("重跑验收").OnClick(func() { confirmAccept.Set(true) })

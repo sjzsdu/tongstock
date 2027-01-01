@@ -10,6 +10,7 @@ import (
 
 	"github.com/sjzsdu/tongstock/internal/adapter/automationrepo"
 	"github.com/sjzsdu/tongstock/internal/adapter/marketsnapshotrepo"
+	"github.com/sjzsdu/tongstock/internal/adapter/qualityscope"
 	"github.com/sjzsdu/tongstock/internal/automation"
 	"github.com/sjzsdu/tongstock/internal/core"
 	"github.com/sjzsdu/tongstock/internal/marketsnapshot"
@@ -139,35 +140,115 @@ func enabledText(on bool) string {
 	return "停用"
 }
 
-// QualityVerify evaluates the data-quality and backtest gates, the CLI's
-// `quality verify`. The other gates are turned off so the desktop can answer
-// quickly without running the whole gate.
+// qualityVerifyMaxCodes is how many stocks one quick verification reads.
+// The market holds more than five thousand of them; a few hundred keep the
+// button fast while still covering the market evenly.
+const qualityVerifyMaxCodes = 200
+
+// qualityVerifyLookbackDays is the size of the checked window, in trading
+// days: about three months of daily bars.
+const qualityVerifyLookbackDays = 60
+
+// QualityVerify runs the data-quality gate and the backtest-golden gate
+// against the real data of the local database, the CLI's `quality verify`.
+// The other gates are turned off so the desktop can answer quickly.
 func (f *Facade) QualityVerify(ctx context.Context) ([]GateRow, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	cfg := quality.DefaultUnifiedGateConfig()
-	cfg.EnableParadigmStage = false
-	cfg.EnableAIEvaluation = false
-	cfg.EnableForwardMonitoring = false
-	cfg.EnableRecoveryReadiness = false
-	gate := quality.NewUnifiedQualityGate(cfg)
-	report := gate.Evaluate(quality.EvaluateOptions{
-		SourceID:   fmt.Sprintf("desktop-verify-%d", time.Now().Unix()),
-		SourceType: "system",
-		RunID:      fmt.Sprintf("desktop-run-%d", time.Now().UnixNano()),
-		AsOfDate:   time.Now(),
-		HasBackup:  true,
-		CanDegrade: true,
+	if f == nil || f.engine == nil || f.engine.Storage == nil {
+		return nil, fmt.Errorf("内核不可用")
+	}
+	result, err := qualityscope.Verify(ctx, f.engine.Storage.DB(), qualityscope.Options{
+		MaxCodes:      qualityVerifyMaxCodes,
+		LookbackDays:  qualityVerifyLookbackDays,
+		PriorityCodes: f.qualityPriorityCodes(),
 	})
-	out := make([]GateRow, 0, len(report.Gates))
-	for _, item := range report.Gates {
-		out = append(out, GateRow{
+	if err != nil {
+		return nil, err
+	}
+	if result.Scope.Empty() {
+		return []GateRow{{
+			Name:    "数据质量门",
+			Status:  "blocked",
+			Score:   0,
+			Message: "本地库里没有日线数据，先在「今日决策」页同步日线后再来验证",
+		}}, nil
+	}
+	out := make([]GateRow, 0, len(result.Report.Gates))
+	for _, item := range result.Report.Gates {
+		row := GateRow{
 			Name: item.Name, Status: string(item.Status),
 			Score: item.Score, Message: item.Message,
-		})
+		}
+		if item.Type == quality.GateDataQuality {
+			row.Message = qualityScopeMessage(result.Scope, result.Breakdown, item.Message)
+		}
+		out = append(out, row)
 	}
 	return out, nil
+}
+
+// qualityScopeMessage says what the data-quality gate looked at, so that the
+// page answers "这次查了什么" and not only "通过".
+func qualityScopeMessage(scope *qualityscope.Scope, breakdown qualityscope.Breakdown, verdict string) string {
+	scopeText := fmt.Sprintf("抽查 %d 只 / 全市场 %d 只；窗口 %s ~ %s（%d 个交易日）",
+		breakdown.Checked, scope.TotalCodes, scope.StartDate, scope.LatestDate, scope.CalendarDays)
+	message := fmt.Sprintf("%s（%s）", verdict, scopeText)
+	if len(breakdown.Critical) > 0 {
+		shown := breakdown.Critical
+		if len(shown) > 3 {
+			shown = shown[:3]
+		}
+		message += "；严重问题：" + strings.Join(shown, "、")
+		if len(breakdown.Critical) > len(shown) {
+			message += fmt.Sprintf("（另有 %d 项）", len(breakdown.Critical)-len(shown))
+		}
+		if breakdown.PipelineClean {
+			message += "；缺口都在全市场正常交易的交易日上，多为个股停牌，数据链本身没断"
+		}
+	} else if len(breakdown.MissingDays) > 0 {
+		message += fmt.Sprintf("；%d 只股票缺交易日（多为停牌）", len(breakdown.MissingDays))
+	}
+	if behind := staleBehind(scope.StaleCodes, 2); len(behind) > 0 {
+		message += "；日线落后的股票：" + strings.Join(behind, "、")
+	}
+	if len(breakdown.MarketGapDays) > 0 {
+		message += "；全市场在 " + strings.Join(breakdown.MarketGapDays, "、") + " 缺数据"
+	}
+	return message
+}
+
+// staleBehind names the stocks whose bars are more than one trading day
+// behind the market: the ones a broken sync leaves behind.
+func staleBehind(stale map[string]int, minimum int) []string {
+	out := make([]string, 0, len(stale))
+	for code, days := range stale {
+		if days >= minimum {
+			out = append(out, fmt.Sprintf("%s（%d 个交易日）", code, days))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// qualityPriorityCodes are the stocks the user watches: they are checked
+// first, whatever the sample of the market is.
+func (f *Facade) qualityPriorityCodes() []string {
+	if f == nil || f.watchlist == nil {
+		return nil
+	}
+	items, err := f.watchlist.GetAll()
+	if err != nil {
+		return nil
+	}
+	codes := make([]string, 0, len(items))
+	for _, item := range items {
+		if code := strings.TrimSpace(item.Code); code != "" {
+			codes = append(codes, code)
+		}
+	}
+	return codes
 }
 
 // AcceptanceRow is one line of the acceptance report.

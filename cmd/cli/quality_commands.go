@@ -2,16 +2,25 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
 	"time"
 
+	"github.com/sjzsdu/tongstock/internal/adapter/qualityscope"
 	"github.com/sjzsdu/tongstock/internal/quality"
 	"github.com/sjzsdu/tongstock/pkg/config"
 	"github.com/sjzsdu/tongstock/pkg/storage"
 	"github.com/sjzsdu/tongstock/pkg/tdx"
 	"github.com/spf13/cobra"
+)
+
+// qualityVerifyMaxCodes is how many stocks one quick verification reads;
+// qualityVerifyLookbackDays is the size of the checked window in trading days.
+const (
+	qualityVerifyMaxCodes     = 200
+	qualityVerifyLookbackDays = 60
 )
 
 var qualityCmd = &cobra.Command{
@@ -206,30 +215,48 @@ func runQualityReport(cmd *cobra.Command, args []string) error {
 }
 
 func runQualityVerify(cmd *cobra.Command, args []string) error {
-	config := quality.DefaultUnifiedGateConfig()
-	uqg := quality.NewUnifiedQualityGate(config)
+	db, closeDB, err := openQualityDB()
+	if err != nil {
+		return err
+	}
+	defer closeDB()
 
-	opts := quality.EvaluateOptions{
-		SourceID:   fmt.Sprintf("verify-%d", time.Now().Unix()),
-		SourceType: "system",
-		RunID:      fmt.Sprintf("verify-run-%d", time.Now().UnixNano()),
-		AsOfDate:   time.Now(),
-		HasBackup:  true,
-		CanDegrade: true,
+	result, err := qualityscope.Verify(cmd.Context(), db, qualityscope.Options{
+		MaxCodes:     qualityVerifyMaxCodes,
+		LookbackDays: qualityVerifyLookbackDays,
+	})
+	if err != nil {
+		return err
+	}
+	if result.Scope.Empty() {
+		fmt.Println("❌ 本地库里没有日线数据，无法验证；先同步日线再来")
+		return fmt.Errorf("没有日线数据")
 	}
 
-	report := uqg.Evaluate(opts)
-
-	// 只显示数据质量和回测门
 	fmt.Println("=== 快速验证 ===")
+	fmt.Printf("范围: 抽查 %d 只 / 全市场 %d 只；窗口 %s ~ %s（%d 个交易日）\n",
+		result.Breakdown.Checked, result.Scope.TotalCodes,
+		result.Scope.StartDate, result.Scope.LatestDate, result.Scope.CalendarDays)
 	verified := 0
-	for _, gate := range report.Gates {
-		if gate.Type == quality.GateDataQuality || gate.Type == quality.GateBacktestGolden {
-			printGateResult(gate)
-			if gate.Status == quality.GatePass {
-				verified++
-			}
+	for _, gate := range result.Report.Gates {
+		printGateResult(gate)
+		if gate.Status == quality.GatePass {
+			verified++
 		}
+	}
+	for _, line := range result.Breakdown.Critical {
+		fmt.Printf("   ❌ %s\n", line)
+	}
+	for code, days := range result.Scope.StaleCodes {
+		if days >= 2 {
+			fmt.Printf("   ❌ %s 的日线落后 %d 个交易日\n", code, days)
+		}
+	}
+	for _, day := range result.Breakdown.MarketGapDays {
+		fmt.Printf("   ❌ 全市场在 %s 缺数据\n", day)
+	}
+	if len(result.Breakdown.Critical) > 0 && result.Breakdown.PipelineClean {
+		fmt.Println("   缺口都在全市场正常交易的交易日上，多为个股停牌，数据链本身没断")
 	}
 
 	if verified >= 2 {
@@ -238,6 +265,19 @@ func runQualityVerify(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Println("❌ 快速验证未通过")
 	return fmt.Errorf("验证失败")
+}
+
+// openQualityDB opens the real database the quality gates read from.
+func openQualityDB() (*sql.DB, func(), error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, nil, err
+	}
+	store, err := storage.New(storage.Config{Driver: cfg.Database.Driver, DSN: cfg.Database.DSN})
+	if err != nil {
+		return nil, nil, err
+	}
+	return store.DB(), func() { _ = store.Close() }, nil
 }
 
 func printQualityReport(report *quality.UnifiedQualityReport) {
