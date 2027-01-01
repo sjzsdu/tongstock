@@ -32,6 +32,8 @@ type PoolDetail struct {
 	ID          string       `json:"id"`
 	Name        string       `json:"name"`
 	Description string       `json:"description"`
+	BlockFile   string       `json:"block_file"`
+	BlockName   string       `json:"block_name"`
 	UpdatedAt   time.Time    `json:"updated_at"`
 	FiltersJSON string       `json:"filters_json"`
 	Count       int          `json:"count"`
@@ -57,6 +59,7 @@ func (f *Facade) PoolDetail(id string) (PoolDetail, error) {
 	}
 	detail := PoolDetail{
 		ID: pool.ID, Name: pool.Name, Description: pool.Description,
+		BlockFile: pool.BlockFile, BlockName: pool.BlockName,
 		UpdatedAt: pool.UpdatedAt, FiltersJSON: "[]",
 	}
 	if raw, err := json.Marshal(pool.Filters); err == nil && len(pool.Filters) > 0 {
@@ -67,6 +70,23 @@ func (f *Facade) PoolDetail(id string) (PoolDetail, error) {
 		infos, err = f.stockinfo.GetAll()
 		if err != nil {
 			return PoolDetail{}, fmt.Errorf("读取证券主数据失败: %w", err)
+		}
+	}
+	if pool.BlockFile != "" && pool.BlockName != "" {
+		if groups, gerr := f.blockGroups(pool.BlockFile); gerr == nil {
+			if codes, ok := groups[pool.BlockName]; ok {
+				allowed := make(map[string]bool, len(codes))
+				for _, c := range codes {
+					allowed[c] = true
+				}
+				filtered := infos[:0]
+				for _, info := range infos {
+					if allowed[info.Code] {
+						filtered = append(filtered, info)
+					}
+				}
+				infos = filtered
+			}
 		}
 	}
 	matched := stockpoolrepo.FilterInfos(infos, pool.Filters)

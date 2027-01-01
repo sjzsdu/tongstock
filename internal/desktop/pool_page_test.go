@@ -63,6 +63,10 @@ func (f *fakePoolWrite) DeletePool(id string) error {
 	return nil
 }
 
+func (f *fakePoolWrite) SearchBlocks(query string) ([]BlockChoice, error) {
+	return nil, nil
+}
+
 func (f *fakePoolWrite) savedInputs() []PoolInput {
 	f.mu.Lock()
 	defer f.mu.Unlock()

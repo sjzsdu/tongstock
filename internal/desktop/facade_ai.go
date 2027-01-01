@@ -294,6 +294,8 @@ func (f *Facade) aiToolCatalog() *aisession.Catalog {
 					ID:          pool.ID,
 					Name:        pool.Name,
 					Description: pool.Description,
+					BlockFile:   pool.BlockFile,
+					BlockName:   pool.BlockName,
 					Filters:     filtersJSON(filters),
 				})
 				if err != nil {

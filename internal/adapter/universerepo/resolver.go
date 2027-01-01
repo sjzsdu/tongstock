@@ -42,9 +42,16 @@ var pitSafeFields = []string{"exchange", "board", "excludeST"}
 
 // Resolver 按池 ID 解析某个交易日的成分股。
 type Resolver struct {
-	provider *marketsnapshotrepo.SQLiteUniverseProvider
-	pools    *stockpool.Store
-	infos    *stockinfo.Store
+	provider   *marketsnapshotrepo.SQLiteUniverseProvider
+	pools      *stockpool.Store
+	infos      *stockinfo.Store
+	blockCodes func(file, name string) ([]string, error)
+}
+
+// SetBlockCodes sets the function used to resolve a block's member codes.
+// It is optional: without it, a pool's block selection is ignored.
+func (r *Resolver) SetBlockCodes(fn func(file, name string) ([]string, error)) {
+	r.blockCodes = fn
 }
 
 // New 创建股票池解析器。
@@ -112,6 +119,22 @@ func (r *Resolver) resolveCustom(customID, date string, pitSafe bool) ([]string,
 	infos, err := r.infos.GetAll()
 	if err != nil {
 		return nil, fmt.Errorf("读取股票信息失败: %w", err)
+	}
+	if pool.BlockFile != "" && pool.BlockName != "" && r.blockCodes != nil {
+		codes, err := r.blockCodes(pool.BlockFile, pool.BlockName)
+		if err == nil {
+			allowed := make(map[string]bool, len(codes))
+			for _, c := range codes {
+				allowed[c] = true
+			}
+			filtered := infos[:0]
+			for _, info := range infos {
+				if allowed[info.Code] {
+					filtered = append(filtered, info)
+				}
+			}
+			infos = filtered
+		}
 	}
 	filters := pool.Filters
 	if pitSafe {

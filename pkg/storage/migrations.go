@@ -1220,6 +1220,12 @@ INSERT OR IGNORE INTO daily_review_config (id, horizons, updated_at) VALUES (1, 
 -- 自动填写，方便回看为什么关注它。
 ALTER TABLE daily_review_stock ADD COLUMN note TEXT NOT NULL DEFAULT '';
 `},
+	{version: 36, name: "stockpool_block", sql: `SELECT 1;`, after: func(tx *sql.Tx) error {
+		if err := ensureSQLiteColumn(tx, "stockpool", "block_file", `TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+		return ensureSQLiteColumn(tx, "stockpool", "block_name", `TEXT NOT NULL DEFAULT ''`)
+	}},
 }
 
 // Migrate upgrades the SQLite database transactionally. Store constructors

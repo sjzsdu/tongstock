@@ -18,6 +18,7 @@ type PoolFormService interface {
 	PoolDetail(id string) (PoolDetail, error)
 	SavePool(in PoolInput) (stockpool.StockPool, error)
 	DeletePool(id string) error
+	SearchBlocks(query string) ([]BlockChoice, error)
 }
 
 // poolFormHint is what the pool dialog says its fields take.
@@ -65,6 +66,13 @@ func PoolPage(svc PoolFormService, navigate func(string)) shell.Page {
 		id := ui.NewSignal("")
 		name := ui.NewSignal("")
 		desc := ui.NewSignal("")
+		blockFile := ui.NewSignal("")
+		blockName := ui.NewSignal("")
+		blockQuery := ui.NewSignal("")
+		blockResults := ui.NewSignalFunc([]BlockChoice(nil), func(a, b []BlockChoice) bool {
+			return len(a) == len(b)
+		})
+		blockErr := ui.NewSignal("")
 		// rows are the conditions of the form: a slice, so no plain signal
 		// compares it.
 		rows := ui.NewSignalFunc([]*poolFilterRow(nil), func(a, b []*poolFilterRow) bool {
@@ -88,12 +96,40 @@ func PoolPage(svc PoolFormService, navigate func(string)) shell.Page {
 		}
 		refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 
+		// Block search: typing filters blocks across every block file.
+		searchBlocks := func(value string) {
+			value = strings.TrimSpace(value)
+			if value == "" {
+				blockResults.Set(nil)
+				blockErr.Set("")
+				return
+			}
+			c := ui.Current()
+			go func() {
+				res, err := svc.SearchBlocks(value)
+				c.Post(func() {
+					if err != nil {
+						blockErr.Set(err.Error())
+						blockResults.Set(nil)
+						return
+					}
+					blockErr.Set("")
+					blockResults.Set(res)
+				})
+			}()
+		}
+
 		// openNew opens the dialog for a new pool: empty fields and no
 		// conditions.
 		openNew := func() {
 			id.Set("")
 			name.Set("")
 			desc.Set("")
+			blockFile.Set("")
+			blockName.Set("")
+			blockQuery.Set("")
+			blockResults.Set(nil)
+			blockErr.Set("")
 			rows.Set(nil)
 			errText.Set("")
 			message.Set("")
@@ -101,10 +137,15 @@ func PoolPage(svc PoolFormService, navigate func(string)) shell.Page {
 		}
 		// openEditPool opens the dialog with the pool already in it: the
 		// user changes what they want and saves.
-		openEditPool := func(pid, pname, pdesc, filtersJSON string) {
+		openEditPool := func(pid, pname, pdesc, pBlockFile, pBlockName, filtersJSON string) {
 			id.Set(pid)
 			name.Set(pname)
 			desc.Set(pdesc)
+			blockFile.Set(pBlockFile)
+			blockName.Set(pBlockName)
+			blockQuery.Set("")
+			blockResults.Set(nil)
+			blockErr.Set("")
 			rows.Set(poolFilterRowsFromJSON(filtersJSON, nextSeq))
 			errText.Set("")
 			message.Set("")
@@ -150,6 +191,8 @@ func PoolPage(svc PoolFormService, navigate func(string)) shell.Page {
 				ID:          strings.TrimSpace(id.Peek()),
 				Name:        strings.TrimSpace(name.Peek()),
 				Description: strings.TrimSpace(desc.Peek()),
+				BlockFile:   strings.TrimSpace(blockFile.Peek()),
+				BlockName:   strings.TrimSpace(blockName.Peek()),
 			}
 			if in.Name == "" {
 				errText.Set("请填写股票池名称")
@@ -224,6 +267,7 @@ func PoolPage(svc PoolFormService, navigate func(string)) shell.Page {
 		}
 
 		ui.Column().Style(style.Of(shellPageStyle, style.Grow(1), style.MinHeight(0))).Children(func() {
+			ui.Watch(func() string { return blockQuery.Get() }, func(v, _ string) { searchBlocks(v) })
 			PageHeader("股票池", func() string { return meta.Get() }, func() {
 				ui.Show(func() bool { return view.Get() == poolViewList }, func() {
 					ui.Button("刷新").Disabled(func() bool { return busy.Get() }).OnClick(refresh)
@@ -238,7 +282,7 @@ func PoolPage(svc PoolFormService, navigate func(string)) shell.Page {
 						if d.ID == "" {
 							return
 						}
-						openEditPool(d.ID, d.Name, d.Description, d.FiltersJSON)
+						openEditPool(d.ID, d.Name, d.Description, d.BlockFile, d.BlockName, d.FiltersJSON)
 					})
 					ui.Button("删除股票池").
 						Disabled(func() bool { return busy.Get() }).
@@ -345,6 +389,7 @@ func PoolPage(svc PoolFormService, navigate func(string)) shell.Page {
 					poolFormField("名称", "股票池名称", "核心持仓", name)
 					poolFormField("描述", "股票池描述", "说明（可留空）", desc)
 				})
+				poolBlockSelector(blockFile, blockName, blockQuery, blockResults, blockErr)
 				poolConditionEditor(rows, addRow, removeRow)
 				ui.Show(func() bool { return progress.Get() != "" }, func() {
 					ui.Text(func() string { return progress.Get() }).Style(shellMutedText)
@@ -411,6 +456,13 @@ func poolDetailConditions(get func() PoolDetail) {
 		return
 	}
 	SectionCard("筛选条件", "", func() {
+		if strings.TrimSpace(d.BlockName) != "" {
+			label := d.BlockName
+			if strings.TrimSpace(d.BlockFile) != "" {
+				label = fmt.Sprintf("%s（%s）", d.BlockName, blockFileName(d.BlockFile))
+			}
+			ui.Text("基础板块：" + label).Style(shellBodyText)
+		}
 		ui.Text(poolFilterSummaryFromJSON(d.FiltersJSON)).Style(shellBodyText)
 	})
 }
@@ -424,6 +476,57 @@ func poolDetailNote(get func() PoolDetail) {
 	}
 	noteCard("成分股按当前筛选条件从本地证券主数据实时计算；证券主数据同步更新后，名单会随之变化。" +
 		"行情、市值与换手率缺失时以「—」显示，不记为 0。默认按流通市值从高到低排列。")
+}
+
+// poolBlockSelector is the optional base block picker of the pool dialog:
+// the user may leave it empty (whole market) or pick one block from the
+// search results that span every block file.
+func poolBlockSelector(blockFile, blockName, blockQuery *ui.Signal[string], blockResults *ui.Signal[[]BlockChoice], blockErr *ui.Signal[string]) {
+	ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8))).Children(func() {
+		ui.Row().Style(style.Of(style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center))).Children(func() {
+			ui.Text("基础板块（可选）").Style(shellSectionTitle)
+			ui.Spacer()
+			ui.Show(func() bool { return blockName.Get() != "" }, func() {
+				ui.Button("清除").OnClick(func() {
+					blockFile.Set("")
+					blockName.Set("")
+				})
+			})
+		})
+		ui.Text("不选则在全市场应用筛选条件；选了则只在该板块成分股中应用。").Style(shellMutedText)
+		ui.Show(func() bool { return blockName.Get() != "" }, func() {
+			name := blockName.Get()
+			file := blockFile.Get()
+			label := name
+			if file != "" {
+				label = fmt.Sprintf("%s · %s", blockFileName(file), name)
+			}
+			ui.Text("已选：" + label).Style(shellBodyText)
+		})
+		ui.SearchField(blockQuery).
+			Placeholder("搜索板块名称，如 银行 / 半导体").
+			Label("搜索板块").
+			Style(style.Width(style.Fill))
+		ui.Show(func() bool { return blockErr.Get() != "" }, func() {
+			ui.Text(func() string { return blockErr.Get() }).Style(shellErrorText)
+		})
+		ui.Show(func() bool { return len(blockResults.Get()) > 0 }, func() {
+			ui.ScrollView().Style(style.Of(style.Width(style.Fill), style.MaxHeight(160))).Children(func() {
+				ui.Column().Style(style.Of(style.Width(style.Fill), style.Gap(4))).Children(func() {
+					for _, choice := range blockResults.Get() {
+						choice := choice
+						ui.Button(fmt.Sprintf("%s · %s", choice.FileName, choice.Name)).
+							OnClick(func() {
+								blockFile.Set(choice.File)
+								blockName.Set(choice.Name)
+								blockQuery.Set("")
+								blockResults.Set(nil)
+							})
+					}
+				})
+			})
+		})
+	})
 }
 
 // poolMemberRows are the rows of the member table in the detail view.

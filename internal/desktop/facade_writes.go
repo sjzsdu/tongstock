@@ -219,6 +219,8 @@ type PoolInput struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	BlockFile   string `json:"block_file"`
+	BlockName   string `json:"block_name"`
 	Filters     string `json:"filters"`
 }
 
@@ -231,6 +233,8 @@ func (f *Facade) SavePool(in PoolInput) (stockpool.StockPool, error) {
 	pool := stockpool.StockPool{
 		ID: strings.TrimSpace(in.ID), Name: name,
 		Description: strings.TrimSpace(in.Description),
+		BlockFile:   strings.TrimSpace(in.BlockFile),
+		BlockName:   strings.TrimSpace(in.BlockName),
 	}
 	if raw := strings.TrimSpace(in.Filters); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &pool.Filters); err != nil {

@@ -244,7 +244,7 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 	if offline {
 		mode = stockdata.CacheOnly
 	}
-	return &Facade{
+	facade := &Facade{
 		engine: engine, today: today, positions: pos, cfg: cfg,
 		methodRepo: methods, selectionRepo: selections, snapshots: snapshots,
 		universes: universes,
@@ -253,7 +253,15 @@ func NewFacade(cfg *config.Config, mode stockdata.ConsistencyMode, opts ...core.
 		watchlist: wl, pools: poolStore, reviews: reviewStore,
 		f10beauty: beautyStore,
 		mode:      mode, offline: offline,
-	}, nil
+	}
+	universes.SetBlockCodes(func(file, name string) ([]string, error) {
+		groups, err := facade.blockGroups(file)
+		if err != nil {
+			return nil, err
+		}
+		return groups[name], nil
+	})
+	return facade, nil
 }
 
 // Today returns the same read model as GET /api/dashboard/today and the CLI's

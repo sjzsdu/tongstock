@@ -191,6 +191,40 @@ func (f *Facade) BlockDetail(file, name string) (BlockDetail, error) {
 	return detail, nil
 }
 
+// BlockChoice is one selectable block (a name within one block file).
+type BlockChoice struct {
+	File     string `json:"file"`
+	FileName string `json:"file_name"`
+	Name     string `json:"name"`
+}
+
+// SearchBlocks returns the blocks whose name matches the query, across every
+// block file. An empty query returns every block. The result is sorted by
+// file name and then block name, so the caller can show one flat list.
+func (f *Facade) SearchBlocks(query string) ([]BlockChoice, error) {
+	query = strings.TrimSpace(query)
+	var out []BlockChoice
+	for _, bf := range BlockFiles() {
+		groups, err := f.blockGroups(bf.File)
+		if err != nil {
+			continue
+		}
+		for name := range groups {
+			if query != "" && !strings.Contains(name, query) && !strings.Contains(bf.Name, query) {
+				continue
+			}
+			out = append(out, BlockChoice{File: bf.File, FileName: bf.Name, Name: name})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].FileName != out[j].FileName {
+			return out[i].FileName < out[j].FileName
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out, nil
+}
+
 // blockGroups reads one block file and groups its stock codes by block name.
 func (f *Facade) blockGroups(file string) (map[string][]string, error) {
 	file = strings.TrimSpace(file)
