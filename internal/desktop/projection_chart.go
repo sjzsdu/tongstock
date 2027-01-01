@@ -334,16 +334,6 @@ func drawProjectionFuture(p *ui.Painter, r ui.Rect, s KlineSeries, y chart.Linea
 		}
 	}
 
-	// Future five-day prices: small marks along the carried trend line.
-	if showFuture5 {
-		if fit, ok := fitProjection(s.Points, window); ok {
-			for step := 1; step <= 5 && step <= horizon; step++ {
-				px := projectionFutureX(r, horizon, step)
-				py := chart.Y(r, y.At(fit.projectAt(step)))
-				p.Fill(ui.Rect{X: px - 2, Y: py - 2, W: 4, H: 4}, projectionLineColor, 2)
-			}
-		}
-	}
 }
 
 // drawProjectionEdge draws one edge of the range the family of windows

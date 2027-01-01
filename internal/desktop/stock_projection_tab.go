@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -171,19 +170,44 @@ func projectionChartCard(data *stockTabData) {
 		})
 		projectionLegend()
 		ui.Show(func() bool { return data.sources.projectionShowFuture5.Get() }, func() {
-			ui.Text(func() string {
-				window := projectionWindowOf(data.sources.projectionWindow)
-				s := data.bars.Peek()
-				fit, ok := fitProjection(s.Points, window)
-				if !ok {
-					return ""
-				}
-				parts := make([]string, 0, 5)
-				for step := 1; step <= 5; step++ {
-					parts = append(parts, fmt.Sprintf("T+%d %.2f", step, fit.projectAt(step)))
-				}
-				return "未来5日外推（趋势线）：" + strings.Join(parts, "  ")
-			}).Style(shellMutedText)
+			ui.Text("未来5日外推（趋势线）").Style(shellMutedText)
+			type projectionFutureRow struct {
+				key   string
+				day   string
+				price string
+			}
+			ui.Table(
+				func() []projectionFutureRow {
+					window := projectionWindowOf(data.sources.projectionWindow)
+					s := data.bars.Peek()
+					fit, ok := fitProjection(s.Points, window)
+					if !ok {
+						return nil
+					}
+					out := make([]projectionFutureRow, 0, 5)
+					for step := 1; step <= 5; step++ {
+						out = append(out, projectionFutureRow{
+							key:   fmt.Sprintf("t%d", step),
+							day:   fmt.Sprintf("T+%d", step),
+							price: fmt.Sprintf("%.2f", fit.projectAt(step)),
+						})
+					}
+					return out
+				},
+				func(row projectionFutureRow) string { return row.key },
+				[]ui.TableColumn{
+					{Title: "日期", ID: "day"},
+					{Title: "价格", ID: "price"},
+				},
+				func(row projectionFutureRow, col int) {
+					switch col {
+					case 0:
+						ui.Text(row.day)
+					case 1:
+						ui.Text(row.price)
+					}
+				},
+			).RowHeight(0).Style(style.Of(style.Width(style.Fill)))
 		})
 	})
 }
