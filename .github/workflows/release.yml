@@ -12,6 +12,11 @@ name: Release
 #     the CLI release. The final `publish` job flips the shared draft to a
 #     published release so the download page and the MyGo update feed become
 #     reachable (`releases/latest` returns 404 while every release is a draft).
+#     The same `publish` job then dispatches docker-images.yml and pages.yml via
+#     `gh workflow run`: those two only depended on `release: published`, which
+#     never fires for a release published with this workflow's own GITHUB_TOKEN
+#     (GitHub suppresses workflow runs caused by that token to avoid recursion),
+#     so their site snapshots used to stay one release behind forever.
 #     Only `v*` tags trigger this workflow.
 #
 # Repository configuration for the desktop job:
@@ -264,6 +269,12 @@ jobs:
     needs: [cli, desktop]
     if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.cli.result == 'success' }}
     runs-on: ubuntu-latest
+    # job 级 permissions 会整体覆盖顶层的 `contents: write`，两个都要显式写出：
+    #   contents: write → `gh release edit --draft=false`
+    #   actions: write  → `gh workflow run`（缺它则 403）
+    permissions:
+      contents: write
+      actions: write
     steps:
       - name: Publish release
         env:
@@ -276,3 +287,18 @@ jobs:
             args+=(--prerelease) # MyGo clients skip prereleases by default
           fi
           gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" "${args[@]}"
+      # 事件抑制的绕行：上面的 release 是用 secrets.GITHUB_TOKEN 发布的，GitHub
+      # 不会为 GITHUB_TOKEN 产生的事件再触发 workflow（防递归），所以
+      # docker-images.yml / pages.yml 里的 `release: published` 永远等不到，站点
+      # 快照必然落后一版。workflow_dispatch 是官方豁免的两类事件之一，于是在
+      # release 转正之后主动派发一次：官网镜像重建（带 version 与 site_only），
+      # GitHub Pages 重建。`set -e` 保证派发失败（如 403）会红灯，而不是静默。
+      - name: Trigger site rebuilds for the published release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh workflow run docker-images.yml --repo "$GITHUB_REPOSITORY" --ref master \
+            -f version="$VERSION" -f site_only=true
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref master
