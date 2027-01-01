@@ -20,16 +20,22 @@ type RecentVisit struct {
 }
 
 // UIState is the small piece of window state the desktop keeps between
-// runs: the command palette's recent visits.
+// runs: the recent visits, which 个股浏览历史 lists and the command palette
+// offers.
 type UIState struct {
 	Version int           `json:"version"`
 	Visits  []RecentVisit `json:"visits"`
 }
 
 const (
-	uiStateVersion  = 1
-	maxRecentVisits = 10
-	uiStateFileName = "ui-state.json"
+	uiStateVersion = 1
+	// maxRecentVisits is how many visits are kept: enough for the browsing
+	// history of a few sessions, few enough that the file stays small.
+	maxRecentVisits = 50
+	// paletteRecentMax is how many of them the command palette offers: a
+	// palette of fifty rows would bury the routes under them.
+	paletteRecentMax = 10
+	uiStateFileName  = "ui-state.json"
 )
 
 // uiStatePathOverride lets tests point the state at a temporary directory
@@ -112,7 +118,8 @@ func saveUIState(state UIState) {
 	}
 }
 
-// recentVisits returns the recent visits, newest first, at most ten.
+// recentVisits returns the recent visits, newest first, at most
+// maxRecentVisits of them.
 func recentVisits() []RecentVisit {
 	visits := loadUIState().Visits
 	if len(visits) > maxRecentVisits {

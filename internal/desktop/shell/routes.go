@@ -6,9 +6,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The routes of the shell (desktop-shell flow.md). The eighteen navigation
-// entries are the sidebar's; /stock/{code} is a route page reached from the
-// search box or from a list row, not an entry of its own.
+// The routes of the shell (desktop-shell flow.md). The seventeen navigation
+// entries are the sidebar's; /stock/{code} and /chart/{code} are route pages
+// reached from the search box, from a list row and from the detail page of a
+// stock, not entries of their own.
 const (
 	// RouteHome is the first page the shell opens on: the market indices,
 	// the news hot topics and the hot stocks at one glance.
@@ -24,12 +25,14 @@ const (
 	RouteReview       = "/review"
 	RouteWatchlist    = "/watchlist"
 	RoutePools        = "/pools"
-	RouteChart        = "/chart"
-	RouteMarket       = "/market"
-	RouteBlocks       = "/blocks"
-	RouteUniverse     = "/universe"
-	RouteTopics       = "/topics"
-	RouteResearch     = "/research"
+	// RouteHistory is 个股浏览历史: the stocks the user opened lately, and
+	// the search box that opens one of them.
+	RouteHistory  = "/history"
+	RouteMarket   = "/market"
+	RouteBlocks   = "/blocks"
+	RouteUniverse = "/universe"
+	RouteTopics   = "/topics"
+	RouteResearch = "/research"
 	// RouteAI is the AI 助手: a conversation in which the assistant
 	// acts in the app on the user’s behalf.
 	RouteAI = "/ai"
@@ -44,7 +47,8 @@ const (
 	RouteIndex = "/index/{code}"
 	// RouteStock is the route of one stock's detail page.
 	RouteStock = "/stock/{code}"
-	// RouteChartOf is the route of one stock's K-line page.
+	// RouteChartOf is the route of one stock's K-line page. The chart is
+	// reached from the detail page of a stock, not from a sidebar entry.
 	RouteChartOf = "/chart/{code}"
 )
 
@@ -79,7 +83,7 @@ var navGroups = []NavGroup{
 	{Title: "行情", Items: []NavItem{
 		{Path: RouteWatchlist, Title: "自选股", Icon: iconWatchlist},
 		{Path: RoutePools, Title: "股票池", Icon: iconPools},
-		{Path: RouteChart, Title: "K 线与指标", Icon: iconChart},
+		{Path: RouteHistory, Title: "个股浏览历史", Icon: iconHistory},
 		{Path: RouteBlocks, Title: "板块", Icon: iconBlocks},
 		{Path: RouteTopics, Title: "新闻热点", Icon: iconTopics},
 	}},
@@ -130,7 +134,8 @@ var routeTitles = map[string]string{
 	RouteReview:       "每日复盘",
 	RouteWatchlist:    "自选股",
 	RoutePools:        "股票池",
-	RouteChart:        "K 线与指标",
+	RouteHistory:      "个股浏览历史",
+	RouteChartOf:      "K 线与指标",
 	RouteMarket:       "市场快照",
 	RouteBlocks:       "板块",
 	RouteUniverse:     "证券主数据",
@@ -151,7 +156,7 @@ func routeTitle(path string) string {
 	case path == RouteStock:
 		return routeTitles[RouteStock]
 	case path == RouteChartOf:
-		return routeTitles[RouteChart]
+		return routeTitles[RouteChartOf]
 	case strings.HasPrefix(path, "/stock/"):
 		return routeTitles[RouteStock] + " · " + codeOf(path, "/stock/")
 	case strings.HasPrefix(path, "/index/"):
@@ -161,7 +166,7 @@ func routeTitle(path string) string {
 		}
 		return routeTitles[RouteIndex] + " · " + code
 	case strings.HasPrefix(path, "/chart/"):
-		return routeTitles[RouteChart] + " · " + codeOf(path, "/chart/")
+		return routeTitles[RouteChartOf] + " · " + codeOf(path, "/chart/")
 	case strings.HasPrefix(path, "/methods/"):
 		return routeTitles[RouteMethods] + " · 方法详情"
 	case strings.HasPrefix(path, "/research/"):
@@ -189,8 +194,9 @@ func codeOf(path, prefix string) string {
 }
 
 // navPathFor returns the navigation entry the route at path belongs to, ""
-// when it belongs to none. The K-line route of one stock keeps the K-line
-// entry chosen.
+// when it belongs to none. The K-line page of a stock and the detail page of
+// a stock are route pages opened from elsewhere, so they keep no entry
+// chosen.
 func navPathFor(path string) string {
 	for _, it := range navItems {
 		if it.Path == path {
@@ -201,9 +207,6 @@ func navPathFor(path string) string {
 	// belongs to 质量与验收, which is where the page is entered from.
 	if path == RouteMarket {
 		return RouteOps
-	}
-	if strings.HasPrefix(path, "/chart/") {
-		return RouteChart
 	}
 	if strings.HasPrefix(path, "/index/") {
 		return RouteHome

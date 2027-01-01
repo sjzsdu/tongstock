@@ -69,7 +69,7 @@ func TestPaletteTypedInputSearchesAllRoutesAndRecentVisits(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	p := newPaletteSignals("个股")
+	p := newPaletteSignals("个股详情")
 	groups := p.groups()
 	if len(groups) != 2 || groups[0].Title != "前往" || groups[1].Title != "最近访问" {
 		t.Fatalf("typed groups are wrong: %+v", groups)

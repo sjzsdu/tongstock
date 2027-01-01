@@ -299,9 +299,13 @@ func (p *commandPalette) routeItems() []PaletteItem {
 	return filterPaletteItems(items, q)
 }
 
-// recentItems are the persisted recent visits, newest first.
+// recentItems are the persisted recent visits, newest first, at most
+// paletteRecentMax of them.
 func (p *commandPalette) recentItems() []PaletteItem {
 	visits := recentVisits()
+	if len(visits) > paletteRecentMax {
+		visits = visits[:paletteRecentMax]
+	}
 	items := make([]PaletteItem, 0, len(visits))
 	for _, visit := range visits {
 		route := strings.TrimSpace(visit.Route)
@@ -403,7 +407,7 @@ func commonRoutes(navs []shell.NavItem) []shell.NavItem {
 		shell.RoutePositions: true,
 		shell.RouteSim:       true,
 		shell.RouteWatchlist: true,
-		shell.RouteChart:     true,
+		shell.RouteHistory:   true,
 		shell.RouteSettings:  true,
 	}
 	out := make([]shell.NavItem, 0, len(paths))

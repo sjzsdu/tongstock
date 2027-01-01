@@ -117,8 +117,10 @@ func at(series []float64, i int) float64 {
 
 // ScreenRow is one stock of the signal screen.
 type ScreenRow struct {
-	Code    string  `json:"code"`
-	Date    string  `json:"date"`
+	Code      string  `json:"code"`
+	Name      string  `json:"name"`
+	PrevClose float64 `json:"prev_close"`
+	Date      string  `json:"date"`
 	Close   float64 `json:"close"`
 	MA5     float64 `json:"ma5"`
 	MA10    float64 `json:"ma10"`
@@ -221,7 +223,7 @@ func (f *Facade) Screen(ctx context.Context, codes []string, period, kind string
 			continue
 		}
 		view, err := f.Indicators(ctx, code, period)
-		row := ScreenRow{Code: code}
+		row := ScreenRow{Code: code, Name: f.nameOf(code)}
 		if err != nil {
 			row.Err = err.Error()
 			out = append(out, row)
@@ -234,6 +236,9 @@ func (f *Facade) Screen(ctx context.Context, codes []string, period, kind string
 		}
 		last := view.Rows[len(view.Rows)-1]
 		row.Date, row.Close, row.MA5, row.MA10, row.MA20 = last.Date, last.Close, last.MA5, last.MA10, last.MA20
+		if len(view.Rows) >= 2 {
+			row.PrevClose = view.Rows[len(view.Rows)-2].Close
+		}
 		row.DIF, row.K, row.J, row.Signals = last.DIF, last.K, last.J, last.Signals
 		// 信号只看最新一根 K 线：日期与收盘价都是这一根的，信号也必须
 		// 出现在同一根上，否则「金叉」会放进三个月前金叉过的股票。

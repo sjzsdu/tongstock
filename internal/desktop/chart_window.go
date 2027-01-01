@@ -148,7 +148,7 @@ func chartWindowContent(svc ChartService, code *ui.Signal[string]) {
 			})
 		})
 		ui.Show(empty, func() {
-			ui.Text("在「K 线与指标」页输入代码后，可在这里独立查看。").Style(shellMutedText)
+			ui.Text("在个股详情页点「查看 K 线」或「独立窗口」，这里就显示它的走势。").Style(shellMutedText)
 		})
 	})
 }

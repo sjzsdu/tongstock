@@ -158,6 +158,8 @@ var listColumnSpecs = map[string]listColumnSpec{
 	"value":     {width: 240, long: true},
 	"check":     {width: 180},
 	"message":   {width: 240, long: true},
+	// viewed_at is when the user viewed a stock: 个股浏览历史's own column.
+	"viewed_at": {width: 136},
 	// 每日复盘的数字列：加入价与最新价、后续各日涨跌与最大涨跌。
 	"added_price": {width: 96},
 	"latest":      {width: 96},
@@ -227,6 +229,7 @@ var columnSortKinds = map[string]SortKind{
 	"date":        SortDate,
 	"updated":     SortDate,
 	"added":       SortDate,
+	"viewed_at":   SortDate,
 	"added_price": SortNumber,
 	"latest":      SortNumber,
 	"latest_pct":  SortNumber,

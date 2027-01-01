@@ -1,10 +1,7 @@
 package desktop
 
 import (
-	"context"
 	"errors"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +27,7 @@ func TestTheChartPageShowsTheChartAndOpensItsWindow(t *testing.T) {
 	stock := sampleStock()
 	opener := &fakeOpener{}
 
-	tt := ui.NewTester(chartView(ChartPage(stock, opener, nil), "600519"), 1280, 800)
+	tt := ui.NewTester(chartView(ChartPage(stock, opener), "600519"), 1280, 800)
 	settle(tt)
 
 	for _, want := range []string{"600519", "图表设置", "日K · 成交量", "在独立窗口打开"} {
@@ -58,242 +55,18 @@ func TestTheChartPageShowsTheChartAndOpensItsWindow(t *testing.T) {
 	}
 }
 
-func TestTheChartPageWithoutACodeAsksForOne(t *testing.T) {
-	useTempUIState(t)
-	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), ""), 1280, 800)
+// TestTheChartPageWithoutACodeSaysWhereTheCodeComesFrom checks the page of
+// a route without a code: the chart is reached from the detail page of a
+// stock, so the page says so rather than asking for a code of its own.
+func TestTheChartPageWithoutACodeSaysWhereTheCodeComesFrom(t *testing.T) {
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}), ""), 1280, 800)
 	settle(tt)
 
-	if !tt.HasText("还没有查看过个股 K 线") {
-		t.Fatalf("the page does not ask for a code; texts %q", tt.Texts())
+	if !tt.HasText("还没有选择个股") {
+		t.Fatalf("the page does not say that no stock was picked; texts %q", tt.Texts())
 	}
 	if !tt.HasText("K 线与指标") {
 		t.Fatalf("the page does not say what it is; texts %q", tt.Texts())
-	}
-}
-
-// searchableStock is the K-line page's service with the local securities
-// master's search: a name resolves to the stocks the test gives.
-type searchableStock struct {
-	*fakeStock
-	suggestions []StockSuggestion
-}
-
-func (s *searchableStock) SearchStocks(context.Context, string) ([]StockSuggestion, error) {
-	return s.suggestions, nil
-}
-
-// searchChartPage is the K-line page of a code-less route over a stock
-// whose master names the suggestions, with what "茅台" typed into the
-// search box does.
-func searchChartPage(t *testing.T, suggestions []StockSuggestion, query string, routes *[]string) *ui.Tester {
-	t.Helper()
-	stock := &searchableStock{fakeStock: sampleStock(), suggestions: suggestions}
-	navigate := func(path string) { *routes = append(*routes, path) }
-	tt := ui.NewTester(chartView(ChartPage(stock, &fakeOpener{}, navigate), ""), 1280, 800)
-	settle(tt)
-	if err := tt.Focus("K线代码"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type(query)
-	tt.KeyPress(0, ui.KeyEnter)
-	settle(tt)
-	return tt
-}
-
-// TestTheChartPageGoesToTheStockANameNames checks the search of the page:
-// a name the master knows opens the K-line page of the one stock it names.
-func TestTheChartPageGoesToTheStockANameNames(t *testing.T) {
-	var routes []string
-	searchChartPage(t, []StockSuggestion{{Code: "600519", Name: "贵州茅台"}}, "茅台", &routes)
-
-	if len(routes) != 1 || routes[0] != "/chart/600519" {
-		t.Fatalf("the page went to %v, want [/chart/600519]", routes)
-	}
-}
-
-// TestTheChartPageOffersTheStocksANameNames checks the other case: a name
-// several stocks answer is a choice of the page, and the card the user
-// picks opens that stock's K-line page.
-func TestTheChartPageOffersTheStocksANameNames(t *testing.T) {
-	var routes []string
-	tt := searchChartPage(t, []StockSuggestion{
-		{Code: "600036", Name: "招商银行"},
-		{Code: "601398", Name: "工商银行"},
-	}, "银行", &routes)
-
-	for _, want := range []string{"选择个股", "600036 招商银行", "601398 工商银行"} {
-		if !tt.HasText(want) {
-			t.Errorf("the page does not offer %q; texts %q", want, tt.Texts())
-		}
-	}
-	if err := tt.Click("601398 工商银行"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
-	if len(routes) != 1 || routes[0] != "/chart/601398" {
-		t.Fatalf("the page went to %v, want [/chart/601398]", routes)
-	}
-}
-
-// TestTheChartPageSaysWhenANameNamesNoStock checks that a name the master
-// does not know says so beside the search box.
-func TestTheChartPageSaysWhenANameNamesNoStock(t *testing.T) {
-	var routes []string
-	tt := searchChartPage(t, nil, "不存在", &routes)
-
-	if !tt.HasText("未找到匹配的股票：不存在") {
-		t.Fatalf("the page does not say the search failed; texts %q", tt.Texts())
-	}
-	if len(routes) != 0 {
-		t.Fatalf("the page went to %v, want nowhere", routes)
-	}
-}
-
-// TestTheChartPageOffersTheStocksViewedLately checks the cards under the
-// page: the stocks whose K-line page was opened lately, newest first,
-// when each was viewed, and none that was not.
-func TestTheChartPageOffersTheStocksViewedLately(t *testing.T) {
-	useTempUIState(t)
-	saveUIState(UIState{Version: uiStateVersion, Visits: []RecentVisit{
-		{Route: shell.RouteChartOf, Code: "600519", At: time.Date(2026, 12, 20, 15, 4, 0, 0, time.Local)},
-		{Route: shell.RouteChartOf, Code: "600036", At: time.Date(2026, 12, 19, 9, 32, 0, 0, time.Local)},
-		{Route: shell.RouteStock, Code: "000001"},
-	}})
-
-	var routes []string
-	navigate := func(path string) { routes = append(routes, path) }
-	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, navigate), ""), 1280, 800)
-	settle(tt)
-	// The cards read their quotes off the main thread: the stocks are
-	// there once that read lands.
-	settleUntil(tt, func() bool { return tt.HasText("600519") })
-
-	if !tt.HasText("最近查看") {
-		t.Fatalf("the page does not offer the stocks viewed lately; texts %q", tt.Texts())
-	}
-	for _, want := range []string{"600519", "600036", "12-20 15:04", "12-19 09:32"} {
-		if !tt.HasText(want) {
-			t.Errorf("the page does not offer %q; texts %q", want, tt.Texts())
-		}
-	}
-	if tt.HasText("000001") {
-		t.Errorf("the page offers a stock that was not viewed on the chart; texts %q", tt.Texts())
-	}
-
-	if err := tt.Click("600519"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
-	if len(routes) != 1 || routes[0] != "/chart/600519" {
-		t.Fatalf("the card went to %v, want [/chart/600519]", routes)
-	}
-}
-
-// quoteStock is the chart page's service with the quote read and the
-// securities master's search: the cards of the stocks viewed lately show
-// what they say of each.
-type quoteStock struct {
-	*fakeStock
-	details map[string]StockDetail
-	names   map[string]string
-}
-
-func (s *quoteStock) StockQuote(ctx context.Context, code string) (StockDetail, error) {
-	if detail, ok := s.details[code]; ok {
-		return detail, nil
-	}
-	return StockDetail{}, errors.New("没有这只股票的行情")
-}
-
-func (s *quoteStock) SearchStocks(_ context.Context, query string) ([]StockSuggestion, error) {
-	query = strings.TrimSpace(query)
-	if name, ok := s.names[query]; ok {
-		return []StockSuggestion{{Code: query, Name: name}}, nil
-	}
-	return nil, nil
-}
-
-// TestTheChartPageShowsTheQuoteOfTheStocksViewedLately checks the cards:
-// the name of the stock from the securities master, its price and its
-// move from the quote, and the visit alone for a stock neither answers
-// for.
-func TestTheChartPageShowsTheQuoteOfTheStocksViewedLately(t *testing.T) {
-	useTempUIState(t)
-	saveUIState(UIState{Version: uiStateVersion, Visits: []RecentVisit{
-		{Route: shell.RouteChartOf, Code: "600519", At: time.Date(2026, 12, 20, 15, 4, 0, 0, time.Local)},
-		{Route: shell.RouteChartOf, Code: "600036", At: time.Date(2026, 12, 19, 9, 32, 0, 0, time.Local)},
-	}})
-
-	stock := &quoteStock{
-		fakeStock: sampleStock(),
-		// The quote of a beat does not carry the name of the stock.
-		details: map[string]StockDetail{
-			"600519": {Code: "600519", Price: 1452, ChangePct: 0.97},
-		},
-		names: map[string]string{"600519": "贵州茅台"},
-	}
-	tt := ui.NewTester(chartView(ChartPage(stock, &fakeOpener{}, nil), ""), 1280, 800)
-	settle(tt)
-	settleUntil(tt, func() bool { return tt.HasText("贵州茅台") })
-
-	for _, want := range []string{"贵州茅台", "1452.00", "+0.97%", "600519"} {
-		if !tt.HasText(want) {
-			t.Errorf("the card does not show %q; texts %q", want, tt.Texts())
-		}
-	}
-	// The stock neither answers for keeps the visit as its card.
-	if !tt.HasText("12-19 09:32") || !tt.HasText("600036") {
-		t.Errorf("the card of the stock without a quote says nothing of the visit; texts %q", tt.Texts())
-	}
-}
-
-// TestChartRecentCodesKeepsTheChartVisits checks what the cards take:
-// the chart pages' codes, each once, at most chartRecentMax of them.
-func TestChartRecentCodesKeepsTheChartVisits(t *testing.T) {
-	useTempUIState(t)
-	visits := []RecentVisit{
-		{Route: shell.RouteChartOf, Code: "600519"},
-		{Route: shell.RouteChartOf, Code: "600036"},
-		{Route: shell.RouteChartOf, Code: "600519"}, // already seen
-		{Route: shell.RouteStock, Code: "000001"},   // not the chart page
-	}
-	for i := 0; i < chartRecentMax+2; i++ {
-		visits = append(visits, RecentVisit{Route: shell.RouteChartOf, Code: "30000" + strconv.Itoa(i)})
-	}
-	saveUIState(UIState{Version: uiStateVersion, Visits: visits})
-
-	got := chartRecentStocks()
-	if len(got) != chartRecentMax {
-		t.Fatalf("got %d stocks, want %d: %v", len(got), chartRecentMax, got)
-	}
-	if got[0].Code != "600519" || got[1].Code != "600036" {
-		t.Errorf("the stocks are %v, want the newest first", got)
-	}
-	seen := map[string]bool{}
-	for _, stock := range got {
-		if seen[stock.Code] {
-			t.Errorf("the code %q is offered twice: %v", stock.Code, got)
-		}
-		seen[stock.Code] = true
-	}
-}
-
-func TestTheChartPageGoesToTheCodeOfItsInput(t *testing.T) {
-	var routes []string
-	navigate := func(path string) { routes = append(routes, path) }
-
-	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, navigate), "600519"), 1280, 800)
-	settle(tt)
-
-	if err := tt.Focus("K线代码"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("000001")
-	tt.KeyPress(0, ui.KeyEnter)
-	settle(tt)
-
-	if len(routes) != 1 || routes[0] != "/chart/000001" {
-		t.Fatalf("the page went to %v, want [/chart/000001]", routes)
 	}
 }
 
@@ -301,7 +74,7 @@ func TestTheChartPageShowsTheErrorStateWhenTheBarsCannotBeRead(t *testing.T) {
 	stock := sampleStock()
 	stock.barsErr = errors.New("无网络")
 
-	tt := ui.NewTester(chartView(ChartPage(stock, &fakeOpener{}, nil), "600519"), 1280, 800)
+	tt := ui.NewTester(chartView(ChartPage(stock, &fakeOpener{}), "600519"), 1280, 800)
 	settle(tt)
 
 	if !tt.HasText("无网络") {
@@ -335,7 +108,7 @@ func TestTheAuxiliaryWindowIsOpenedOnlyOnce(t *testing.T) {
 // chart that says nothing leaves the user guessing what it is, and the
 // tip takes no line of its own.
 func TestTheChartPageTellsHowToUseIt(t *testing.T) {
-	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), 1280, 800)
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}), "600519"), 1280, 800)
 	settle(tt)
 
 	if !tt.HasText("操作提示") {
@@ -358,7 +131,7 @@ func TestTheChartPageTellsHowToUseIt(t *testing.T) {
 // the page with room to spare instead of sliding out of sight.
 func TestTheChartPageShowsEveryPeriodAtTheWidthOfASmallWindow(t *testing.T) {
 	const width = 960
-	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), width, 800)
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}), "600519"), width, 800)
 	settle(tt)
 	openChartSettings(t, tt)
 
@@ -380,7 +153,7 @@ func TestTheChartPageShowsEveryPeriodAtTheWidthOfASmallWindow(t *testing.T) {
 // still open and the last of the periods is still to be chosen.
 func TestTheChartPageKeepsEveryPeriodInReachInANarrowWindow(t *testing.T) {
 	const width = 420
-	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), width, 800)
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}), "600519"), width, 800)
 	settle(tt)
 	openChartSettings(t, tt)
 
@@ -400,7 +173,7 @@ func TestTheChartPageKeepsEveryPeriodInReachInANarrowWindow(t *testing.T) {
 // the sub chart is the tooltip of the settings it holds, where it says
 // what the lines drawn are without squeezing the row.
 func TestTheChartPageSaysWhatTheSubChartDrawsInATip(t *testing.T) {
-	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), 1280, 800)
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}), "600519"), 1280, 800)
 	settle(tt)
 
 	const settings = "日K · 成交量"
@@ -423,34 +196,13 @@ func TestTheChartPageSaysWhatTheSubChartDrawsInATip(t *testing.T) {
 // chart: the close of the newest bar, how far it moved, what was traded
 // in it, and how many of the bars the window holds.
 func TestTheChartPageShowsTheSummaryAboveTheChart(t *testing.T) {
-	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, nil), "600519"), 1280, 800)
+	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}), "600519"), 1280, 800)
 	settle(tt)
 
 	for _, want := range []string{"最新收盘 1452.00", "涨跌幅 +0.97%", "成交量 2.84 万手", "显示 3/3 根"} {
 		if !tt.HasText(want) {
 			t.Errorf("the page does not show %q; texts %q", want, tt.Texts())
 		}
-	}
-}
-
-// TestTheChartPageWithoutACodeOffersTheWayOut checks that the empty
-// state is not a dead end: the user goes to the watchlist and picks a
-// stock there.
-func TestTheChartPageWithoutACodeOffersTheWayOut(t *testing.T) {
-	useTempUIState(t)
-	var routes []string
-	navigate := func(path string) { routes = append(routes, path) }
-
-	tt := ui.NewTester(chartView(ChartPage(sampleStock(), &fakeOpener{}, navigate), ""), 1280, 800)
-	settle(tt)
-
-	if err := tt.Click("去自选股"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
-
-	if len(routes) != 1 || routes[0] != shell.RouteWatchlist {
-		t.Fatalf("the page went to %v, want [%s]", routes, shell.RouteWatchlist)
 	}
 }
 

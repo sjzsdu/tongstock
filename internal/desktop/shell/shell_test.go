@@ -62,7 +62,7 @@ func TestSidebarHasFiveGroupsAndSeventeenEntries(t *testing.T) {
 		{"今日", RouteReview, "每日复盘"},
 		{"行情", RouteWatchlist, "自选股"},
 		{"行情", RoutePools, "股票池"},
-		{"行情", RouteChart, "K 线与指标"},
+		{"行情", RouteHistory, "个股浏览历史"},
 		{"行情", RouteBlocks, "板块"},
 		{"行情", RouteTopics, "新闻热点"},
 		{"选股", RouteMethods, "我的选股方法"},
@@ -118,12 +118,9 @@ func TestRouteTitleShowsTheCodeOfARoute(t *testing.T) {
 	}
 }
 
-func TestNavPathForKeepsTheChartEntryChosen(t *testing.T) {
-	if got := navPathFor(RouteChart); got != RouteChart {
-		t.Errorf("navPathFor(%q) = %q, want %q", RouteChart, got, RouteChart)
-	}
-	if got := navPathFor("/chart/600519"); got != RouteChart {
-		t.Errorf("navPathFor of a stock's chart = %q, want %q", got, RouteChart)
+func TestNavPathForKeepsNoEntryChosenForChartAndStock(t *testing.T) {
+	if got := navPathFor("/chart/600519"); got != "" {
+		t.Errorf("navPathFor of a stock's chart = %q, want none", got)
 	}
 	if got := navPathFor("/stock/600519"); got != "" {
 		t.Errorf("navPathFor of a stock = %q, want none", got)
@@ -149,7 +146,7 @@ func TestShellShowsTheSidebarAndTheTopBar(t *testing.T) {
 	for _, want := range []string{
 		"TongStock", "搜索股票",
 		"今日决策", "持仓卖出", "模拟炒股", "我的选股方法", "信号筛选", "新闻热点",
-		"AI 研究工作台", "自选股", "股票池", "K 线与指标", "板块", "证券主数据",
+		"AI 研究工作台", "自选股", "股票池", "个股浏览历史", "板块", "证券主数据",
 		"质量与验收", "配置",
 		"数据日期 2026-12-18", "新鲜",
 	} {

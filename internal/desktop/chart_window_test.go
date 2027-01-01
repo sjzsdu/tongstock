@@ -88,7 +88,7 @@ func TestTheChartWindowWithoutACodeSaysWhereTheCodeComesFrom(t *testing.T) {
 	tt := ui.NewTester(func() { chartWindowContent(sampleStock(), code) }, 960, 640)
 	settle(tt)
 
-	const hint = "在「K 线与指标」页输入代码后，可在这里独立查看。"
+	const hint = "在个股详情页点「查看 K 线」或「独立窗口」，这里就显示它的走势。"
 	if !tt.HasText(hint) {
 		t.Fatalf("没有代码时窗口不提示代码从哪里来；texts %q", tt.Texts())
 	}

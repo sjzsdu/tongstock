@@ -69,9 +69,9 @@ func TestUIStateMovesARepeatedVisitToTheFront(t *testing.T) {
 	}
 }
 
-func TestUIStateKeepsAtMostTenVisits(t *testing.T) {
+func TestUIStateKeepsAtMostMaxVisits(t *testing.T) {
 	useTempUIState(t)
-	for i := 0; i < 12; i++ {
+	for i := 0; i < maxRecentVisits+2; i++ {
 		recordRecentVisit("/settings/"+strconv.Itoa(i), "")
 	}
 	if got := len(recentVisits()); got != maxRecentVisits {

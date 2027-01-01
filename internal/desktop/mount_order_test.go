@@ -40,7 +40,7 @@ func TestEveryRouteOfTheShellShowsARealPage(t *testing.T) {
 		shell.RouteSelection,
 		shell.RouteWatchlist,
 		shell.RoutePools,
-		shell.RouteChart,
+		shell.RouteHistory,
 		shell.RouteMarket,
 		shell.RouteBlocks,
 		shell.RouteUniverse,

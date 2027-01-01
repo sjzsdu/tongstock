@@ -31,8 +31,8 @@ var (
 	iconWatchlist = mustIcon(`<path d="M12 3.5l2.7 5.5 6 .9-4.35 4.25 1.03 6L12 17.4l-5.38 2.85 1.03-6L3.3 9.9l6-.9L12 3.5z"/>`)
 	// iconPools is a grid of tiles.
 	iconPools = mustIcon(`<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>`)
-	// iconChart is a candlestick chart.
-	iconChart = mustIcon(`<rect x="5" y="9" width="4" height="8" rx="1"/><path d="M7 4v5M7 17v3"/><rect x="15" y="6" width="4" height="11" rx="1"/><path d="M17 3v3M17 17v4"/>`)
+	// iconHistory is a clock with an arrow back: the stocks viewed lately.
+	iconHistory = mustIcon(`<path d="M3.5 12a8.5 8.5 0 1 0 2.7-6.2"/><path d="M3 4.2v4.6h4.6"/><path d="M12 7.8v4.4l3 1.8"/>`)
 	// iconBlocks are boxes grouped together.
 	iconBlocks = mustIcon(`<rect x="3" y="4" width="8" height="7" rx="1.4"/><rect x="13" y="4" width="8" height="7" rx="1.4"/><rect x="3" y="13" width="8" height="7" rx="1.4"/><rect x="13" y="13" width="8" height="7" rx="1.4"/>`)
 	// iconUniverse is a list of securities.

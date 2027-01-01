@@ -131,6 +131,65 @@ type projectionReadings struct {
 	Ok   bool
 }
 
+// maSlopeWindow is how many of the last bars of an MA series are used to
+// read its current slope. A short window keeps the slope close to the
+// latest move instead of smoothing it over the whole history.
+const maSlopeWindow = 5
+
+// maTailSlope reads the last value and the slope (per bar) of an MA
+// series, over its last non-zero bars. It says false when there are not
+// enough values to read a slope from.
+func maTailSlope(values []float64, window int) (last, slope float64, ok bool) {
+	type pt struct {
+		x int
+		y float64
+	}
+	var pts []pt
+	for i := 0; i < len(values); i++ {
+		if values[i] != 0 {
+			pts = append(pts, pt{i, values[i]})
+		}
+	}
+	if len(pts) < 2 {
+		return 0, 0, false
+	}
+	if len(pts) > window {
+		pts = pts[len(pts)-window:]
+	}
+	n := float64(len(pts))
+	var sx, sy, sxx, sxy float64
+	for _, p := range pts {
+		sx += float64(p.x)
+		sy += p.y
+		sxx += float64(p.x) * float64(p.x)
+		sxy += float64(p.x) * p.y
+	}
+	den := n*sxx - sx*sx
+	last = pts[len(pts)-1].y
+	if den == 0 {
+		return last, 0, true
+	}
+	slope = (n*sxy - sx*sy) / den
+	return last, slope, true
+}
+
+// maExtrapAt is the value an MA series would have step bars beyond its
+// last bar, if its current slope held.
+func maExtrapAt(last, slope float64, step int) float64 {
+	return last + slope*float64(step)
+}
+
+// maPairCrossStep is the future step at which two carried MA lines meet,
+// if they meet at all. It says false when the lines are parallel or the
+// meeting point is not a single step.
+func maPairCrossStep(lastA, slopeA, lastB, slopeB float64) (float64, bool) {
+	den := slopeA - slopeB
+	if math.Abs(den) < 1e-12 {
+		return 0, false
+	}
+	return (lastB - lastA) / den, true
+}
+
 // projectionReadingsOf reads the numbers of the projection of a series.
 func projectionReadingsOf(s KlineSeries, window, horizon int) projectionReadings {
 	out := projectionReadings{}

@@ -89,6 +89,15 @@ type stockTabSources struct {
 	// projection is fitted over, projectionHorizon how far it reaches.
 	projectionWindow  *ui.Signal[int]
 	projectionHorizon *ui.Signal[int]
+	// projectionShowMAExtrap draws the MA5/10/20 lines carried into the
+	// future by their current slope, as dashed lines of their colour.
+	projectionShowMAExtrap *ui.Signal[bool]
+	// projectionShowMAIntersections marks where two carried MA lines
+	// meet in the future, with a conditional name.
+	projectionShowMAIntersections *ui.Signal[bool]
+	// projectionShowFuture5 marks the price the trend line says for the
+	// next five trading days.
+	projectionShowFuture5 *ui.Signal[bool]
 	// fourierComponents picks how many sinusoidal components the 周期分析
 	// tab keeps in its reconstruction.
 	fourierComponents *ui.Signal[int]
@@ -126,7 +135,10 @@ func newStockTabSources(code string) *stockTabSources {
 		block: ui.NewSignal(""), newsFilter: ui.NewSignal(0),
 		selectedNews: ui.NewSignal(0),
 		indicatorSub: ui.NewSignal(indicatorSubMACD), indicatorView: ui.NewSignal(indicatorViewChart),
-		projectionWindow: ui.NewSignal(1), projectionHorizon: ui.NewSignal(1),
+		projectionWindow:  ui.NewSignal(1), projectionHorizon: ui.NewSignal(1),
+		projectionShowMAExtrap:         ui.NewSignal(true),
+		projectionShowMAIntersections:  ui.NewSignal(true),
+		projectionShowFuture5:          ui.NewSignal(true),
 		fourierComponents: ui.NewSignal(1),
 		fourierWindow:     ui.NewSignal(0),
 		fourierShowParts:  ui.NewSignal(true),

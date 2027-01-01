@@ -20,8 +20,8 @@ type ShellService interface {
 // what the search cannot find is said beside the box, never in a dialog.
 func MountShellPages(sh *shell.Shell, svc ShellService, opener ChartWindowOpener) {
 	sh.Register(shell.RouteStock, StockDetailPage(svc, sh.Navigate))
-	sh.Register(shell.RouteChart, ChartPage(svc, opener, sh.Navigate))
-	sh.Register(shell.RouteChartOf, ChartPage(svc, opener, sh.Navigate))
+	sh.Register(shell.RouteHistory, HistoryPage(svc, sh.Navigate))
+	sh.Register(shell.RouteChartOf, ChartPage(svc, opener))
 	// resolve is the search of the sidebar: the same master and watchlist
 	// the chart page reads, so a stock in the master is found here too.
 	resolve := searchOf(svc)

@@ -30,7 +30,8 @@ const projectionFutureRatio = 0.3
 // give there. The K-line view is left as it is — this chart has its own
 // layout, its own scale and no crosshair, so that the original one keeps
 // every pixel it had.
-func projectionChart(read func() KlineSeries, windowChoice, horizonChoice *ui.Signal[int], height int) {
+func projectionChart(read func() KlineSeries, windowChoice, horizonChoice *ui.Signal[int],
+	showMAExtrap, showIntersections, showFuture5 *ui.Signal[bool], height int) {
 	window := func() int { return projectionWindowOf(windowChoice) }
 	horizon := func() int { return projectionHorizonOf(horizonChoice) }
 	var scale []float64
@@ -45,7 +46,7 @@ func projectionChart(read func() KlineSeries, windowChoice, horizonChoice *ui.Si
 			}
 			switch side {
 			case chart.Right:
-				y := projectionScale(s, &scale, start, end, window(), horizon())
+				y := projectionScale(s, &scale, start, end, window(), horizon(), showMAExtrap.Get())
 				return y.Ticks(chartTickCount)
 			case chart.Bottom:
 				return projectionTimeTicks(s.Points[start:end], s.Period, horizon())
@@ -59,10 +60,14 @@ func projectionChart(read func() KlineSeries, windowChoice, horizonChoice *ui.Si
 		ui.Effect(func() {
 			windowChoice.Get()
 			horizonChoice.Get()
+			showMAExtrap.Get()
+			showIntersections.Get()
+			showFuture5.Get()
 			area.Repaint()
 		})
 		area.Draw(func(p *ui.Painter, r ui.Rect) {
-			drawProjection(p, r, read(), &scale, &line, window(), horizon())
+			drawProjection(p, r, read(), &scale, &line, window(), horizon(),
+				showMAExtrap.Get(), showIntersections.Get(), showFuture5.Get())
 		})
 	}).Style(style.MinWidth(chartMinWidth))
 }
@@ -70,7 +75,7 @@ func projectionChart(read func() KlineSeries, windowChoice, horizonChoice *ui.Si
 // projectionScale is the price scale of the projection chart: the range of
 // the bars it shows and of the projections over them, so that every line
 // drawn stays inside the plot.
-func projectionScale(s KlineSeries, buf *[]float64, start, end, window, horizon int) chart.Linear {
+func projectionScale(s KlineSeries, buf *[]float64, start, end, window, horizon int, showMAExtrap bool) chart.Linear {
 	v := (*buf)[:0]
 	for i := start; i < end && i < len(s.Points); i++ {
 		v = append(v, s.Points[i].Low, s.Points[i].High)
@@ -85,6 +90,19 @@ func projectionScale(s KlineSeries, buf *[]float64, start, end, window, horizon 
 	if fit, ok := fitProjection(s.Points, window); ok {
 		for step := 0; step <= horizon; step++ {
 			v = append(v, fit.projectAt(step))
+		}
+	}
+	// The carried MA lines belong to the scale too, so that they stay
+	// inside the plot when they are drawn.
+	if showMAExtrap {
+		for _, values := range [3][]float64{s.MA5, s.MA10, s.MA20} {
+			last, slope, ok := maTailSlope(values, maSlopeWindow)
+			if !ok {
+				continue
+			}
+			for step := 1; step <= horizon; step++ {
+				v = append(v, maExtrapAt(last, slope, step))
+			}
 		}
 	}
 	// The range the family of windows gives belongs to the scale too:
@@ -132,13 +150,14 @@ func projectionTimeTicks(points []KlinePoint, period string, horizon int) []char
 
 // drawProjection draws the bars of the window, the line fitted to them and
 // what lies beyond the last bar of them.
-func drawProjection(p *ui.Painter, r ui.Rect, s KlineSeries, buf *[]float64, line *[][2]float32, window, horizon int) {
+func drawProjection(p *ui.Painter, r ui.Rect, s KlineSeries, buf *[]float64, line *[][2]float32, window, horizon int,
+	showMAExtrap, showIntersections, showFuture5 bool) {
 	start, end := zoomRange(len(s.Points), defaultSpan, 0)
 	if end <= start {
 		return
 	}
 	n := end - start
-	y := projectionScale(s, buf, start, end, window, horizon)
+	y := projectionScale(s, buf, start, end, window, horizon, showMAExtrap)
 	for _, tick := range y.Ticks(chartTickCount) {
 		py := chart.Y(r, tick.At)
 		p.Line(r.X, py, r.X+r.W, py, 1, shell.Border)
@@ -169,7 +188,7 @@ func drawProjection(p *ui.Painter, r ui.Rect, s KlineSeries, buf *[]float64, lin
 	p.Line(edgeX, r.Y, edgeX, r.Y+r.H, 1, projectionDividerColor)
 	note := p.ShapeText("未来：无真实数据", style.Of(style.FontSize(shell.FontMuted)), 0)
 	p.Text(note, edgeX+6, r.Y+4, shell.TextMuted)
-	drawProjectionFuture(p, r, s, y, start, end, n, window, horizon)
+	drawProjectionFuture(p, r, s, y, start, end, n, window, horizon, showMAExtrap, showIntersections, showFuture5)
 }
 
 // drawProjectionValues draws one series of values over the bars: the bars
@@ -194,7 +213,8 @@ func drawProjectionValues(p *ui.Painter, r ui.Rect, values []float64, y chart.Li
 // drawProjectionFuture draws what lies beyond the last bar: the line
 // fitted to the window carried on into it, the range the other windows of
 // the family give there, and the line of a price that does not move.
-func drawProjectionFuture(p *ui.Painter, r ui.Rect, s KlineSeries, y chart.Linear, start, end, n, window, horizon int) {
+func drawProjectionFuture(p *ui.Painter, r ui.Rect, s KlineSeries, y chart.Linear, start, end, n, window, horizon int,
+	showMAExtrap, showIntersections, showFuture5 bool) {
 	fit, ok := fitProjection(s.Points, window)
 	if !ok {
 		return
@@ -229,6 +249,99 @@ func drawProjectionFuture(p *ui.Painter, r ui.Rect, s KlineSeries, y chart.Linea
 			next := [2]float32{projectionFutureX(r, horizon, step), py}
 			projectionDash(p, flat, next, projectionFlatColor)
 			flat = next
+		}
+	}
+
+	// Carried MA lines: each MA series taken at its current slope and
+	// drawn into the future as a dashed line of its own colour.
+	type carriedMA struct {
+		name   string
+		color  style.Color
+		last   float64
+		slope  float64
+		ok     bool
+	}
+	carried := []carriedMA{
+		{"MA5", ma5Color, 0, 0, false},
+		{"MA10", ma10Color, 0, 0, false},
+		{"MA20", ma20Color, 0, 0, false},
+	}
+	maSeries := [3][]float64{s.MA5, s.MA10, s.MA20}
+	for i := range carried {
+		l, sl, ok := maTailSlope(maSeries[i], maSlopeWindow)
+		carried[i].last = l
+		carried[i].slope = sl
+		carried[i].ok = ok
+	}
+	if showMAExtrap {
+		for _, c := range carried {
+			if !c.ok {
+				continue
+			}
+			prev := [2]float32{lastX, chart.Y(r, y.At(c.last))}
+			for step := 1; step <= horizon; step++ {
+				next := [2]float32{
+					projectionFutureX(r, horizon, step),
+					chart.Y(r, y.At(maExtrapAt(c.last, c.slope, step))),
+				}
+				projectionDash(p, prev, next, c.color)
+				prev = next
+			}
+		}
+	}
+
+	// Intersection markers: where two carried MA lines meet in the future.
+	// The label stays conditional, because the meeting only happens if the
+	// slopes hold.
+	if showMAExtrap && showIntersections {
+		type inter struct {
+			step   float64
+			value  float64
+			label  string
+			golden bool
+		}
+		var inters []inter
+		pairs := [][2]int{{0, 1}, {0, 2}, {1, 2}}
+		pairNames := [][2]string{{"MA5", "MA10"}, {"MA5", "MA20"}, {"MA10", "MA20"}}
+		for pi, pair := range pairs {
+			a, b := carried[pair[0]], carried[pair[1]]
+			if !a.ok || !b.ok {
+				continue
+			}
+			s, ok := maPairCrossStep(a.last, a.slope, b.last, b.slope)
+			if !ok {
+				continue
+			}
+			if s < 1 || s > float64(horizon) {
+				continue
+			}
+			golden := a.slope > b.slope
+			arrow := "↑"
+			kind := "金叉"
+			if !golden {
+				arrow = "↓"
+				kind = "死叉"
+			}
+			label := fmt.Sprintf("若斜率延续：%s%s%s 约 T+%d %s", pairNames[pi][0], arrow, pairNames[pi][1], int(math.Ceil(s)), kind)
+			inters = append(inters, inter{step: s, value: a.last + a.slope*s, label: label, golden: golden})
+		}
+		for _, in := range inters {
+			px := projectionFutureXFloat(r, horizon, in.step)
+			py := chart.Y(r, y.At(in.value))
+			p.Fill(ui.Rect{X: px - 3, Y: py - 3, W: 6, H: 6}, projectionLineColor, 3)
+			lbl := p.ShapeText(in.label, style.Of(style.FontSize(shell.FontMuted)), 0)
+			p.Text(lbl, px+4, py-12, shell.TextMuted)
+		}
+	}
+
+	// Future five-day prices: small marks along the carried trend line.
+	if showFuture5 {
+		if fit, ok := fitProjection(s.Points, window); ok {
+			for step := 1; step <= 5 && step <= horizon; step++ {
+				px := projectionFutureX(r, horizon, step)
+				py := chart.Y(r, y.At(fit.projectAt(step)))
+				p.Fill(ui.Rect{X: px - 2, Y: py - 2, W: 4, H: 4}, projectionLineColor, 2)
+			}
 		}
 	}
 }
@@ -283,6 +396,14 @@ func projectionBarX(r ui.Rect, start, n, i int) float32 {
 // projectionFutureX is where the step of the future is drawn: the step
 // after the last bar at the edge of the bars, the last step at the right
 // edge of the plot.
+func projectionFutureXFloat(r ui.Rect, steps int, step float64) float32 {
+	hist := projectionHistory(r)
+	if steps <= 0 {
+		return r.X + hist
+	}
+	return r.X + hist + float32(step)/float32(steps)*projectionFutureRatio*r.W
+}
+
 func projectionFutureX(r ui.Rect, steps, step int) float32 {
 	hist := projectionHistory(r)
 	if steps <= 0 {

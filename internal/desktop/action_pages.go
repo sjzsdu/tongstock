@@ -73,6 +73,45 @@ func selectionCell(navigate func(string)) func(PageRow, PageColumn) {
 	}
 }
 
+// signalScreenCell is the content of a cell of the code screen: the close
+// price is coloured by its rise or fall against the previous close (red
+// for up, green for down, as the Chinese market reads it); the other
+// cells keep the click that opens the stock of the row.
+func signalScreenCell(navigate func(string)) func(PageRow, PageColumn) {
+	return func(row PageRow, col PageColumn) {
+		if col.Key == "close" {
+			value := row.Cells["close"]
+			cell := ui.Text(value)
+			if code := row.Cells["code"]; code != "" && navigate != nil {
+				cell.OnClick(func() { openStock(navigate, code) })
+				cell.Style(style.Cursor(style.CursorPointer))
+			}
+			color := shell.PriceFlat
+			if prev := strings.TrimSpace(row.Cells["_prev"]); prev != "" && prev != "—" {
+				if number, ok := parseCellNumber(value); ok {
+					if p, ok2 := parseCellNumber(prev); ok2 {
+						switch {
+						case number > p:
+							color = shell.PriceUp
+						case number < p:
+							color = shell.PriceDown
+						}
+					}
+				}
+			}
+			cell.Style(style.Of(
+				style.FontSize(shell.FontBody),
+				style.TextColor(color),
+				style.Font(monoFont),
+			))
+			return
+		}
+		deskCell(deskRow{row: row}, col, "code", func(r PageRow) {
+			openStock(navigate, r.Cells["code"])
+		})
+	}
+}
+
 // ScreenAddService is the write path of the 信号筛选 results: add the
 // codes of one screen to the newest trading day's 每日复盘 record or to
 // 自选股. *Facade implements it.
@@ -384,7 +423,7 @@ const signalFormHint = "检查你输入的代码，或一个股票池里的全�
 // in order: the signal that hit comes right after the code, and the error
 // of a code that could not be read keeps its own column.
 var signalScreenColumns = []PageColumn{
-	{"code", "代码"}, {"signals", "信号"}, {"date", "日期"}, {"close", "收盘"},
+	{"code", "代码"}, {"name", "简称"}, {"signals", "信号"}, {"date", "日期"}, {"close", "收盘"},
 	{"ma5", "MA5"}, {"ma20", "MA20"}, {"dif", "DIF"}, {"err", "错误"},
 }
 
@@ -665,8 +704,8 @@ func (s *signalScreenState) tableRows() []PageRow {
 	out := make([]PageRow, 0, len(s.rows))
 	for _, row := range s.rows {
 		cells := map[string]string{
-			"code": row.Code, "signals": orDash(row.Signals), "err": row.Err,
-			"date": "—", "close": "—", "ma5": "—", "ma20": "—", "dif": "—",
+			"code": row.Code, "name": row.Name, "signals": orDash(row.Signals), "err": row.Err,
+			"date": "—", "close": "—", "ma5": "—", "ma20": "—", "dif": "—", "_prev": "",
 		}
 		if row.Err == "" {
 			cells["date"] = orDash(row.Date)
@@ -674,6 +713,9 @@ func (s *signalScreenState) tableRows() []PageRow {
 			cells["ma5"] = fmt.Sprintf("%.2f", row.MA5)
 			cells["ma20"] = fmt.Sprintf("%.2f", row.MA20)
 			cells["dif"] = fmt.Sprintf("%.3f", row.DIF)
+			if row.PrevClose > 0 {
+				cells["_prev"] = fmt.Sprintf("%.2f", row.PrevClose)
+			}
 		}
 		out = append(out, pageRow(cells))
 	}
@@ -790,6 +832,7 @@ func (s *signalScreenState) resultsCard(navigate func(string)) {
 				PageID:  PageSelection,
 				Columns: signalScreenColumns,
 				Rows:    s.tableRows,
+				Cell:    signalScreenCell(navigate),
 				OnActivate: func(row PageRow) {
 					openStock(navigate, row.Cells["code"])
 				},

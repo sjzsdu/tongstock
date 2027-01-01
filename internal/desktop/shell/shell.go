@@ -441,8 +441,8 @@ func (s *Shell) page(r *ui.Route) {
 		s.show(r, RouteWatchlist, "")
 	case r.Match(RoutePools):
 		s.show(r, RoutePools, "")
-	case r.Match(RouteChart):
-		s.show(r, RouteChart, "")
+	case r.Match(RouteHistory):
+		s.show(r, RouteHistory, "")
 	case r.Match(RouteMarket):
 		s.show(r, RouteMarket, "")
 	case r.Match(RouteBlocks):

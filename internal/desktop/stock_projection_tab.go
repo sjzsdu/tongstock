@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -87,6 +88,15 @@ func projectionControls(data *stockTabData) {
 		ui.Text("外推长度").Style(shellMutedText)
 		ui.Segmented(data.sources.projectionHorizon, projectionHorizonLabels...)
 	})
+	ui.Row().Style(style.Of(
+		style.Width(style.Fill), style.Gap(shell.Space12),
+		style.Align(style.Center), style.Wrap(true),
+	)).Children(func() {
+		ui.Text("显示").Style(shellMutedText)
+		ui.Checkbox(data.sources.projectionShowMAExtrap, "MA 延展")
+		ui.Checkbox(data.sources.projectionShowMAIntersections, "均线交点")
+		ui.Checkbox(data.sources.projectionShowFuture5, "未来5日价格")
+	})
 }
 
 // projectionReadouts are the numbers of the projection: where the line
@@ -152,11 +162,29 @@ func projectionChartCard(data *stockTabData) {
 					return []KlineSeries{data.bars.Get()}
 				}, chartSeriesKey, func(KlineSeries) {
 					projectionChart(func() KlineSeries { return data.bars.Peek() },
-						data.sources.projectionWindow, data.sources.projectionHorizon, 320)
+						data.sources.projectionWindow, data.sources.projectionHorizon,
+						data.sources.projectionShowMAExtrap,
+						data.sources.projectionShowMAIntersections,
+						data.sources.projectionShowFuture5, 320)
 				})
 			})
 		})
 		projectionLegend()
+		ui.Show(func() bool { return data.sources.projectionShowFuture5.Get() }, func() {
+			ui.Text(func() string {
+				window := projectionWindowOf(data.sources.projectionWindow)
+				s := data.bars.Peek()
+				fit, ok := fitProjection(s.Points, window)
+				if !ok {
+					return ""
+				}
+				parts := make([]string, 0, 5)
+				for step := 1; step <= 5; step++ {
+					parts = append(parts, fmt.Sprintf("T+%d %.2f", step, fit.projectAt(step)))
+				}
+				return "未来5日外推（趋势线）：" + strings.Join(parts, "  ")
+			}).Style(shellMutedText)
+		})
 	})
 }
 

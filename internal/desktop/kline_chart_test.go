@@ -66,7 +66,7 @@ func chartBars(n int) KlineSeries {
 func newChartPage(t *testing.T, stock *chartStock, code string) *ui.Tester {
 	t.Helper()
 	resetChartState()
-	tt := ui.NewTester(chartView(ChartPage(stock, &fakeOpener{}, nil), code), 1280, 900)
+	tt := ui.NewTester(chartView(ChartPage(stock, &fakeOpener{}), code), 1280, 900)
 	settle(tt)
 	t.Cleanup(resetChartState)
 	return tt
