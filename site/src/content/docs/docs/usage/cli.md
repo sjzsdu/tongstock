@@ -3,7 +3,7 @@ title: CLI 指南
 description: 行情、指标、板块、公司信息的命令行用法。
 ---
 
-CLI 覆盖行情、K 线、分时、分笔、除权除息、财务、指数 K 线、F10、自选股等全部数据查询；桌面端调用同一套内核，只是把结果渲染成原生页面。
+CLI 覆盖行情、K 线、分时、分笔、除权除息、财务、指数 K 线、F10、自选股、模拟交易等全部数据与交易操作；桌面端调用同一套内核，只是把结果渲染成原生页面。
 
 完整的命令与参数表见[CLI 命令与参数参考](/docs/usage/cli-reference/)，本页讲用法。
 
@@ -139,6 +139,20 @@ CLI 覆盖行情、K 线、分时、分笔、除权除息、财务、指数 K �
 ```
 
 `news query` 默认只保留标题命中或数据源原生关联的强相关资讯，`--all-mentions` 才包含正文提及。资讯来源见[数据来源](/docs/data/sources/)。
+
+## 模拟炒股
+
+```bash
+./tongstock sim account create --name 默认账户 --cash 1000000
+./tongstock sim account list
+./tongstock sim buy 600519 --qty 100 --reason "突破新高"
+./tongstock sim sell 600519 --qty 100
+./tongstock sim positions
+./tongstock sim orders
+./tongstock sim perf
+```
+
+模拟账户与真实持仓严格分开：独立账户、独立持仓与成交。下单按当前价成交，套用 T+1、涨跌停、最小交易单位、停牌与佣金/印花税等真实规则；取不到价格时拒单，不伪造成交。桌面端的「模拟炒股」页与这些命令读写同一套表。
 
 ## 市场快照
 

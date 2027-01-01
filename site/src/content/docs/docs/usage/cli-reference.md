@@ -6,7 +6,7 @@ description: 由 tongstock --help 实跑输出生成的命令与参数表，请�
 本页由 `site/scripts/gen-cli-docs.mjs` 调用二进制自身的 `--help` 生成，**不要手工编辑**。
 参数的事实源永远是二进制：任何一处不一致，都以 `tongstock <cmd> --help` 的输出为准。
 
-- 顶层命令：**29** 个（已省略 cobra 自动生成的 `completion` 与 `help`）
+- 顶层命令：**30** 个（已省略 cobra 自动生成的 `completion` 与 `help`）
 - 每个命令都有的 `-h, --help` 已省略，不重复列出
 - 想给 AI 助手用，见 [AI 助手集成](/docs/usage/skills/)；想看决策流水线怎么串，见 [决策流水线](/docs/usage/decision-pipeline/)。
 
@@ -31,6 +31,7 @@ description: 由 tongstock --help 实跑输出生成的命令与参数表，请�
 | [`tongstock block`](#tongstock-block) | 查询板块分类信息 |
 | [`tongstock codes`](#tongstock-codes) | 获取证券代码列表 |
 | [`tongstock company`](#tongstock-company) | 获取指定股票的 F10 公司信息分类目录，包括公司概况、财务分析、股东研究等。 |
+| [`tongstock company-content`](#tongstock-company-content) | 获取指定股票的 F10 公司信息具体内容。 |
 | [`tongstock count`](#tongstock-count) | 查询证券数量 |
 | [`tongstock discover`](#tongstock-discover) | 用户只需提供股票代码。系统自动冻结真实数据，在发现区间搜索候选，预留未触碰样本，输出可执行方法和验证交接信息，不直接生成买入推荐。 |
 | [`tongstock finance`](#tongstock-finance) | 获取指定股票的财务数据，包括总股本、流通股本、净资产、净利润、每股净资产等。 |
@@ -333,6 +334,22 @@ tongstock company <code> [flags]
 
 | Flag | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
+| `--json` | bool | — | 以 JSON 输出 |
+
+## `tongstock company-content`
+
+获取指定股票的 F10 公司信息具体内容。
+示例: tongstock company-content 000001 --block "公司概况" tongstock company-content 600519 --block "财务分析" tongstock company-content 000858 --block "股东研究"
+
+```bash
+tongstock company-content <code> [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--block` | string | — | 信息块名称（如：公司概况、财务分析、股东研究） |
 | `--json` | bool | — | 以 JSON 输出 |
 
 ## `tongstock count`
@@ -639,6 +656,7 @@ tongstock method library [command]
 | [`tongstock method library pool`](#tongstock-method-library-pool) | 按最新冻结快照逐只解析方法的 scope，输出池内全部股票与关键属性 |
 | [`tongstock method library seed`](#tongstock-method-library-seed) | 把内置示例方法（均线多头排列 / MACD 多头 / 量价突破）逐个编译， |
 | [`tongstock method library stratify`](#tongstock-method-library-stratify) | 分层稳健性分析：同一个方法在不同结构的股票上表现不同。 |
+| [`tongstock method library sync-discovery`](#tongstock-method-library-sync-discovery) | 把真实发现与验证制品同步到方法库 |
 
 ## `tongstock method library pool`
 
@@ -710,6 +728,18 @@ tongstock method library stratify [flags]
 | `--regime` | bool | true | 输出市场环境标注（池内等权指数 vs 60日均线 的多头/空头分段统计） |
 | `--snapshot` | string | — | （已废弃，兼容保留并被忽略）数据固定读活表全量 |
 | `--split` | string | — | 切分类型: fixed / walk_forward（空=walk_forward） |
+
+## `tongstock method library sync-discovery`
+
+把真实发现与验证制品同步到方法库
+
+```bash
+tongstock method library sync-discovery [research-id] [flags]
+```
+
+**Flags**
+
+该命令没有自己的 flag。
 
 ## `tongstock method research`
 
@@ -1070,7 +1100,7 @@ tongstock select show <run_id> [flags]
 ## `tongstock sim`
 
 管理模拟账户并按 A 股规则买卖股票，与真实交易流水完全分离。
-示例: tongstock sim account create --name 默认账户 --cash 1000000 tongstock sim account list tongstock sim buy 600519 --qty 100 --price 10.00 tongstock sim sell 600519 --qty 100 tongstock sim positions tongstock sim orders tongstock sim perf
+示例: tongstock sim account create --name 默认账户 --cash 1000000 tongstock sim account list tongstock sim buy 600519 --qty 100 tongstock sim sell 600519 --qty 100 tongstock sim positions tongstock sim orders tongstock sim perf
 
 ```bash
 tongstock sim [command]
@@ -1164,7 +1194,6 @@ tongstock sim buy <code> [flags]
 | Flag | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `--account` | string | — | 账户 ID（默认取最新账户） |
-| `--price` | float | — | 限价（不填按市价成交） |
 | `--qty` | int | 100 | 数量 |
 | `--reason` | string | — | 下单原因 |
 
@@ -1226,7 +1255,6 @@ tongstock sim sell <code> [flags]
 | Flag | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `--account` | string | — | 账户 ID（默认取最新账户） |
-| `--price` | float | — | 限价（不填按市价成交） |
 | `--qty` | int | 100 | 数量 |
 | `--reason` | string | — | 下单原因 |
 

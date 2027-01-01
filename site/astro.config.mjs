@@ -91,6 +91,18 @@ export default defineConfig({
           ],
         },
         {
+          label: '桌面端',
+          items: [
+            { label: '桌面端总览', slug: 'docs/desktop/overview' },
+            { label: '今日：首页、决策与复盘', slug: 'docs/desktop/today' },
+            { label: '行情：自选股、股票池与资讯', slug: 'docs/desktop/market' },
+            { label: '个股详情与 K 线', slug: 'docs/desktop/stock' },
+            { label: '选股与研究', slug: 'docs/desktop/selection' },
+            { label: '交易：持仓卖出与模拟炒股', slug: 'docs/desktop/trading' },
+            { label: '系统：数据、验收与配置', slug: 'docs/desktop/system' },
+          ],
+        },
+        {
           label: '使用方式',
           items: [
             { label: 'CLI 指南', slug: 'docs/usage/cli' },

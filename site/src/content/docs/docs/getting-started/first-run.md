@@ -20,6 +20,8 @@ TongStock 不再监听任何 HTTP 端口，也不需要访问令牌。CLI 与桌
 ~/.tongstock/
 ├── config.yaml          # 应用主配置：TDX 上游、缓存、数据库、可选的 Agent
 ├── indicator.yaml       # 指标参数：首次运行 indicator/screen 时生成
+├── ui-state.json        # 桌面端窗口状态：最近浏览的股票与页面
+├── attachments/         # 桌面端 AI 助手里粘贴或拖入的图片（用到时才创建）
 └── cache/
     └── tongstock.db     # SQLite 单库：业务数据 + 缓存 + read model + 同步水位
 ```
@@ -53,7 +55,9 @@ database:
 
 ### Agent 配置
 
-`config.yaml` 里还有一段被注释掉的 `agent` 配置，用于 CLI 与桌面端的 Agent 功能。不配置也能运行；启用后由 TongStock 自有的通用 LLM 适配层直连 OpenAI-compatible 端点，模型、`base_url`、`api_key_env`、`timeout` / `max_tokens` / `streaming` 以及按场景声明的默认角色都写在段配置里。
+`config.yaml` 里还有一段被注释掉的 `agent` 配置，用于桌面端与 CLI 的 Agent 功能。不配置也能运行；启用后由 TongStock 自有的通用 LLM 适配层直连 OpenAI-compatible 端点，模型、`base_url`、`api_key_env`、`timeout` / `max_tokens` / `streaming` 以及按场景声明的默认角色都写在段配置里。
+
+桌面端的「配置 → Agent」可以直接改这些字段，并内置 DeepSeek、OpenAI、OpenRouter、Ollama（本地）、vLLM（本地）五个服务商的端点与常用模型；密钥只填环境变量名，密钥本身由系统环境提供。字段说明见[系统：数据、验收与配置](/docs/desktop/system/#agent)。
 
 旧字段 `backend` / `home` / `config` / `api_base` 已退役，仍保留它们会在加载配置时直接报错。字段对应关系见 README 的「Agent 配置迁移」。
 

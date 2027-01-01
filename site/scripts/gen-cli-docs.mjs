@@ -115,7 +115,9 @@ function usageLine(text) {
 function subcommands(text) {
   const out = [];
   for (const line of section(text, 'Available Commands:')) {
-    const match = line.match(/^\s{2}([a-z0-9][\w-]*)\s{2,}(.+)$/i);
+    // cobra 会把命令名按最长的一项对齐：最长的那条与说明之间只有一个空格，
+    // 所以这里不能要求至少两个空格，否则最长的命令会被漏掉（例如 company-content）。
+    const match = line.match(/^\s{2}([a-z0-9][\w-]*)\s+(.+)$/i);
     if (match) out.push({ name: match[1], short: match[2].trim() });
   }
   return out;
