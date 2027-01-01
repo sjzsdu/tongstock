@@ -14,6 +14,7 @@ type StockPoolFilter struct {
 	Operator string          `json:"operator"`
 	Value    json.RawMessage `json:"value"`
 	Label    string          `json:"label,omitempty"`
+	Days     int             `json:"days,omitempty"`
 }
 
 // StockPool represents a custom stock pool

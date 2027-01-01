@@ -89,6 +89,9 @@ func (f *Facade) PoolDetail(id string) (PoolDetail, error) {
 			}
 		}
 	}
+	if f.engine != nil && f.engine.Storage != nil {
+		stockpoolrepo.ApplyPricePositions(f.engine.Storage, infos, stockpoolrepo.PricePositionDaysFromFilters(pool.Filters)...)
+	}
 	matched := stockpoolrepo.FilterInfos(infos, pool.Filters)
 	changeTotal := 0.0
 	quoted := 0

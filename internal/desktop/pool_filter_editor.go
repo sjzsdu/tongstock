@@ -20,7 +20,7 @@ import (
 // order the field select offers them. The local resolver ignores volumeRatio
 // and board, so the editor does not offer them.
 var poolFilterFieldChoices = []string{
-	"marketCap", "price", "turnoverRate", "changePct", "exchange", "excludeST",
+	"marketCap", "price", "turnoverRate", "changePct", "pricePosition", "exchange", "excludeST",
 }
 
 // poolNumberOperators are the operators a numeric field takes.
@@ -51,6 +51,8 @@ func poolFieldName(field string) string {
 		return "换手率"
 	case "changePct":
 		return "涨跌幅"
+	case "pricePosition":
+		return "价格位置"
 	case "exchange":
 		return "交易所"
 	case "excludeST":
@@ -65,7 +67,7 @@ func poolFieldUnit(field string) string {
 		return "亿元"
 	case "price":
 		return "元"
-	case "turnoverRate", "changePct":
+	case "turnoverRate", "changePct", "pricePosition":
 		return "%"
 	}
 	return ""
@@ -82,7 +84,7 @@ func poolFieldLabel(field string) string {
 
 func poolFieldNumeric(field string) bool {
 	switch field {
-	case "marketCap", "price", "turnoverRate", "changePct":
+	case "marketCap", "price", "turnoverRate", "changePct", "pricePosition":
 		return true
 	}
 	return false
@@ -148,6 +150,8 @@ func poolValuePlaceholder(field string) string {
 		return "例如 5"
 	case "changePct":
 		return "例如 2"
+	case "pricePosition":
+		return "例如 30"
 	}
 	return "数值"
 }
@@ -160,6 +164,7 @@ type poolFilterRow struct {
 	operator *ui.Signal[string]
 	value    *ui.Signal[string]
 	value2   *ui.Signal[string]
+	days     *ui.Signal[string]
 	exchange map[string]*ui.Signal[bool]
 }
 
@@ -170,6 +175,7 @@ func newPoolFilterRow(seq int) *poolFilterRow {
 		operator: ui.NewSignal("gt"),
 		value:    ui.NewSignal(""),
 		value2:   ui.NewSignal(""),
+		days:     ui.NewSignal("60"),
 		exchange: map[string]*ui.Signal[bool]{
 			"sh": ui.NewSignal(true),
 			"sz": ui.NewSignal(true),
@@ -206,10 +212,17 @@ func poolFilterRowsFromJSON(raw string, nextSeq func() int) []*poolFilterRow {
 	for _, f := range filters {
 		row := newPoolFilterRow(nextSeq())
 		switch f.Field {
-		case "marketCap", "price", "turnoverRate", "changePct":
+		case "marketCap", "price", "turnoverRate", "changePct", "pricePosition":
 			row.field.Set(f.Field)
 			if op := strings.TrimSpace(f.Operator); op != "" {
 				row.operator.Set(op)
+			}
+			if f.Field == "pricePosition" {
+				days := f.Days
+				if days <= 0 {
+					days = 60
+				}
+				row.days.Set(strconv.Itoa(days))
 			}
 			nums := poolFilterNumbers(f.Value)
 			if len(nums) > 0 {
@@ -317,6 +330,13 @@ func poolFiltersFromRows(rows []*poolFilterRow) (string, error) {
 				f.Value = raw
 			}
 		}
+		if field == "pricePosition" {
+			d, _ := strconv.Atoi(strings.TrimSpace(r.days.Peek()))
+			if d <= 0 {
+				d = 60
+			}
+			f.Days = d
+		}
 		filters = append(filters, f)
 	}
 	if len(filters) == 0 {
@@ -360,14 +380,22 @@ func poolFilterSummary(rows []*poolFilterRow) string {
 				v = "?"
 			}
 			unit := poolFieldUnit(field)
+			name := poolFieldName(field)
+			if field == "pricePosition" {
+				days := strings.TrimSpace(r.days.Get())
+				if days == "" {
+					days = "60"
+				}
+				name = fmt.Sprintf("价格位置（%s日）", days)
+			}
 			if op == "between" {
 				v2 := strings.TrimSpace(r.value2.Get())
 				if v2 == "" {
 					v2 = "?"
 				}
-				parts = append(parts, fmt.Sprintf("%s 介于 %s~%s %s", poolFieldName(field), v, v2, unit))
+				parts = append(parts, fmt.Sprintf("%s 介于 %s~%s %s", name, v, v2, unit))
 			} else {
-				parts = append(parts, fmt.Sprintf("%s %s %s %s", poolFieldName(field), poolOperatorSymbol(op), v, unit))
+				parts = append(parts, fmt.Sprintf("%s %s %s %s", name, poolOperatorSymbol(op), v, unit))
 			}
 		}
 	}
@@ -410,16 +438,24 @@ func poolFilterSummaryFromJSON(raw string) string {
 			} else {
 				parts = append(parts, "交易所属于 "+strings.Join(labels, "、"))
 			}
-		case "marketCap", "price", "turnoverRate", "changePct":
+		case "marketCap", "price", "turnoverRate", "changePct", "pricePosition":
 			nums := poolFilterNumbers(f.Value)
 			unit := poolFieldUnit(f.Field)
 			op := strings.TrimSpace(f.Operator)
+			name := poolFieldName(f.Field)
+			if f.Field == "pricePosition" {
+				days := f.Days
+				if days <= 0 {
+					days = 60
+				}
+				name = fmt.Sprintf("价格位置（%d日）", days)
+			}
 			if op == "between" && len(nums) >= 2 {
 				parts = append(parts, fmt.Sprintf("%s 介于 %s~%s %s",
-					poolFieldName(f.Field), poolFormatNumber(nums[0]), poolFormatNumber(nums[1]), unit))
+					name, poolFormatNumber(nums[0]), poolFormatNumber(nums[1]), unit))
 			} else if len(nums) >= 1 {
 				parts = append(parts, fmt.Sprintf("%s %s %s %s",
-					poolFieldName(f.Field), poolOperatorSymbol(op), poolFormatNumber(nums[0]), unit))
+					name, poolOperatorSymbol(op), poolFormatNumber(nums[0]), unit))
 			}
 		default:
 			parts = append(parts, poolFieldName(f.Field))
@@ -513,6 +549,13 @@ func poolConditionRow(r *poolFilterRow, remove func(int)) {
 		})
 		ui.Show(func() bool { return poolFieldNumeric(r.field.Get()) }, func() {
 			ui.Row().Style(style.Of(style.Gap(6), style.Align(style.Center))).Children(func() {
+				ui.Show(func() bool { return r.field.Get() == "pricePosition" }, func() {
+					ui.TextInput(r.days).
+						Placeholder("60").
+						Label(fmt.Sprintf("条件天数 %d", r.seq)).
+						Style(style.Width(70))
+					ui.Text("日").Style(shellMutedText)
+				})
 				ui.TextInput(r.value).
 					Placeholder(poolValuePlaceholder(r.field.Get())).
 					Label(fmt.Sprintf("条件数值 %d", r.seq)).

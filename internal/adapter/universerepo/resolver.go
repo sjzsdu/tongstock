@@ -45,6 +45,7 @@ type Resolver struct {
 	provider   *marketsnapshotrepo.SQLiteUniverseProvider
 	pools      *stockpool.Store
 	infos      *stockinfo.Store
+	storage    *storage.Storage
 	blockCodes func(file, name string) ([]string, error)
 }
 
@@ -68,6 +69,7 @@ func New(store *storage.Storage) (*Resolver, error) {
 		provider: marketsnapshotrepo.NewSQLiteUniverseProvider(store),
 		pools:    pools,
 		infos:    infos,
+		storage:  store,
 	}, nil
 }
 
@@ -142,6 +144,7 @@ func (r *Resolver) resolveCustom(customID, date string, pitSafe bool) ([]string,
 	}
 	// 条件求值复用股票池仓库的同一套语义（与桌面端池视图一致），
 	// 这里不另造一套字段解释，免得同一个池在两处算出不同结果。
+	stockpoolrepo.ApplyPricePositions(r.storage, infos, stockpoolrepo.PricePositionDaysFromFilters(filters)...)
 	matched := stockpoolrepo.FilterInfos(infos, filters)
 	required := make([]string, 0, len(matched))
 	for _, info := range matched {

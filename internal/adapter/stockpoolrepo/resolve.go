@@ -10,6 +10,7 @@ import (
 	"github.com/sjzsdu/tongstock/pkg/stockinfo"
 	"github.com/sjzsdu/tongstock/pkg/stockpool"
 	"github.com/sjzsdu/tongstock/pkg/storage"
+	"github.com/sjzsdu/tongstock/pkg/tdx"
 )
 
 // Resolver 把股票池的过滤器条件解析为真实股票代码列表。
@@ -19,6 +20,8 @@ import (
 type Resolver struct {
 	poolStore *stockpool.Store
 	infoStore *stockinfo.Store
+	storage   *storage.Storage
+	klines    *tdx.KlineStore
 }
 
 // NewResolver 创建股票池代码解析器。
@@ -31,7 +34,8 @@ func NewResolver(s *storage.Storage) (*Resolver, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open stock info store: %w", err)
 	}
-	return &Resolver{poolStore: poolStore, infoStore: infoStore}, nil
+	ks, _ := tdx.NewKlineStore(s)
+	return &Resolver{poolStore: poolStore, infoStore: infoStore, storage: s, klines: ks}, nil
 }
 
 // Resolve 返回股票池 ID 对应的全部股票代码。
@@ -44,6 +48,7 @@ func (r *Resolver) Resolve(ctx context.Context, poolID string) ([]string, error)
 	if err != nil {
 		return nil, fmt.Errorf("load stock info: %w", err)
 	}
+	applyPricePositions(r.storage, infos, PricePositionDaysFromFilters(pool.Filters)...)
 	return codesOf(FilterInfos(infos, pool.Filters)), nil
 }
 
@@ -89,6 +94,12 @@ func matchOne(info stockinfo.StockInfo, f stockpool.StockPoolFilter) bool {
 		return matchNumber(info.TurnoverRate, f)
 	case "changePct":
 		return matchNumber(info.ChangePct, f)
+	case "pricePosition":
+		pos, ok := info.PricePositionFor(f.Days)
+		if !ok {
+			return false
+		}
+		return matchNumber(pos, f)
 	case "exchange":
 		return matchString(info.Exchange, f)
 	case "excludeST":
