@@ -660,11 +660,15 @@ func deskColumnsByKey(cols []PageColumn, key string) []PageColumn {
 	return out
 }
 
+// stockNameColumnWidth is the width of a column that holds a stock's short
+// name: four Hanzi are the usual length, with room for an ST prefix and the
+// column header.
+const stockNameColumnWidth = 96
+
 // watchlistColumnWidths are the widths the 自选股 table uses so that all
 // ten of its columns — including the operation column on the right — fit in
 // a normal window without a horizontal scroll.
 var watchlistColumnWidths = map[string]int{
-	"name":   160,
 	"group":  100,
 	"note":   160,
 	"amount": 120,
@@ -677,9 +681,21 @@ var watchlistColumnWidths = map[string]int{
 // the width the pages share, the numbers to the right, and the first
 // column pinned so that it stays while the others scroll.
 func deskTableColumns(pageID string, cols []PageColumn) []ui.TableColumn {
+	hasCode := false
+	for _, c := range cols {
+		if c.Key == "code" {
+			hasCode = true
+			break
+		}
+	}
 	out := make([]ui.TableColumn, len(cols))
 	for i, c := range cols {
 		width := listColumnSpecOf(c.Key).width
+		if c.Key == "name" && hasCode {
+			// 名称 / 简称 beside 代码 is always a stock's short name, not a
+			// longer title such as a method, pool or task name.
+			width = stockNameColumnWidth
+		}
 		if pageID == PageWatchlist {
 			if w, ok := watchlistColumnWidths[c.Key]; ok {
 				width = w

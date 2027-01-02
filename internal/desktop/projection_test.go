@@ -2,11 +2,13 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sjzsdu/tongstock/internal/desktop/shell"
 )
 
 // projectionBars are the bars of a stock whose closes walk up in a
@@ -155,6 +157,86 @@ func TestTheProjectionReadingsComeFromTheLine(t *testing.T) {
 	}
 }
 
+// TestTheFutureRowsCarryTheChangeAgainstTheLastClose is the table under
+// the chart: the price the line says for the next five days, and the
+// change that price is against the close of the last bar — signed, and
+// written in the colour of its direction (涨红跌绿).
+func TestTheFutureRowsCarryTheChangeAgainstTheLastClose(t *testing.T) {
+	points := projectionBars().Points
+	base := lastCloseOf(points)
+	if base != 219 {
+		t.Fatalf("the last close is %v, want 219", base)
+	}
+
+	rows := projectionFutureRows(points, 20)
+	if len(rows) != 5 {
+		t.Fatalf("the table holds %d rows, want 5", len(rows))
+	}
+	if rows[0].day != "T+1" || rows[4].day != "T+5" {
+		t.Errorf("the rows run from %q to %q, want T+1 to T+5", rows[0].day, rows[4].day)
+	}
+	if rows[0].price != "220.00" {
+		t.Errorf("the price of T+1 is %q, want 220.00", rows[0].price)
+	}
+	want := fmt.Sprintf("%+.2f%%", 100*(220.0-219)/219)
+	if rows[0].change != want {
+		t.Errorf("the change of T+1 is %q, want %q", rows[0].change, want)
+	}
+	if priceColorOf(rows[0].pct) != shell.PriceUp {
+		t.Errorf("a rise is not written in the colour of a rise")
+	}
+}
+
+// TestTheFutureRowsOfAFallingLineAreGreen is the same table on a stock
+// whose trend falls: the change is negative, and the colour of it is the
+// colour of a fall.
+func TestTheFutureRowsOfAFallingLineAreGreen(t *testing.T) {
+	points := make([]KlinePoint, 0, 120)
+	for i := 0; i < 120; i++ {
+		close := 200 - float64(i)
+		points = append(points, KlinePoint{
+			Time: "2026-01-01", Open: close, High: close, Low: close, Close: close, Volume: 1000,
+		})
+	}
+
+	rows := projectionFutureRows(points, 20)
+	if len(rows) != 5 {
+		t.Fatalf("the table holds %d rows, want 5", len(rows))
+	}
+	if rows[0].price != "80.00" {
+		t.Errorf("the price of T+1 is %q, want 80.00", rows[0].price)
+	}
+	if rows[0].change != "-1.23%" {
+		t.Errorf("the change of T+1 is %q, want -1.23%%", rows[0].change)
+	}
+	if priceColorOf(rows[0].pct) != shell.PriceDown {
+		t.Errorf("a fall is not written in the colour of a fall")
+	}
+}
+
+// TestTheFutureRowsInventNoChangeWithoutAClose is the honesty of the
+// table: with no close to compare a price to, the change is a dash, not
+// a zero.
+func TestTheFutureRowsInventNoChangeWithoutAClose(t *testing.T) {
+	points := make([]KlinePoint, 0, 120)
+	for i := 0; i < 120; i++ {
+		points = append(points, KlinePoint{Time: "2026-01-01", Open: 10, High: 10, Low: 10, Close: 0})
+	}
+
+	rows := projectionFutureRows(points, 20)
+	if len(rows) != 5 {
+		t.Fatalf("the table holds %d rows, want 5", len(rows))
+	}
+	for _, row := range rows {
+		if row.change != "—" {
+			t.Errorf("the change of %s is %q, want —", row.day, row.change)
+		}
+	}
+	if _, ok := projectionChangePct(10, 0); ok {
+		t.Error("a change against no close must not be made up")
+	}
+}
+
 // projectionStock is a stock with enough bars for a projection to be
 // fitted over.
 type projectionStock struct {
@@ -190,6 +272,26 @@ func TestTheProjectionTabShowsTheProjection(t *testing.T) {
 		// place of the choice among them.
 		"T+20",
 	} {
+		if !tt.HasText(want) {
+			t.Errorf("the projection tab does not show %q; texts %q", want, tt.Texts())
+		}
+	}
+}
+
+// TestTheProjectionTabShowsTheChangeOfTheNextDays is the table under
+// the chart: beside the price the line says for the next five days, the
+// change that price is against the last close.
+func TestTheProjectionTabShowsTheChangeOfTheNextDays(t *testing.T) {
+	stock := &projectionStock{countingStockExtra: newCountingStockExtra(false)}
+	tt := ui.NewTester(stockView(StockDetailPage(stock, nil), "600519"), 1280, 800)
+	settle(tt)
+
+	if err := tt.Click("趋势外推"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	for _, want := range []string{"涨跌幅", "+0.46%", "+2.28%"} {
 		if !tt.HasText(want) {
 			t.Errorf("the projection tab does not show %q; texts %q", want, tt.Texts())
 		}

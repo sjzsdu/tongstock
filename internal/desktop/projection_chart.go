@@ -255,11 +255,11 @@ func drawProjectionFuture(p *ui.Painter, r ui.Rect, s KlineSeries, y chart.Linea
 	// Carried MA lines: each MA series taken at its current slope and
 	// drawn into the future as a dashed line of its own colour.
 	type carriedMA struct {
-		name   string
-		color  style.Color
-		last   float64
-		slope  float64
-		ok     bool
+		name  string
+		color style.Color
+		last  float64
+		slope float64
+		ok    bool
 	}
 	carried := []carriedMA{
 		{"MA5", ma5Color, 0, 0, false},

@@ -457,6 +457,7 @@ func (f *Facade) aiToolCatalog() *aisession.Catalog {
 			},
 		},
 	}
+	tools = append(tools, f.aiWebTools()...)
 	for _, tool := range tools {
 		if err := catalog.Register(tool); err != nil {
 			log.Printf("注册 AI 助手工具 %s 失败：%v", tool.Name, err)

@@ -65,9 +65,10 @@ const (
 	tabBlocks
 	tabProjection
 	tabFourier
+	tabValue
 )
 
-var stockTabLabels = []string{"概览", "财务", "除权除息", "F10 公司", "资讯", "技术指标", "集合竞价", "分时", "板块归属", "趋势外推", "周期分析"}
+var stockTabLabels = []string{"概览", "财务", "除权除息", "F10 公司", "资讯", "技术指标", "集合竞价", "分时", "板块归属", "趋势外推", "周期分析", "价值分析"}
 
 // stockTabSources are the reactive keys of the page-scoped Asyncs. A gate is
 // empty until its tab is opened the first time, so a hidden tab never asks
@@ -135,15 +136,15 @@ func newStockTabSources(code string) *stockTabSources {
 		block: ui.NewSignal(""), newsFilter: ui.NewSignal(0),
 		selectedNews: ui.NewSignal(0),
 		indicatorSub: ui.NewSignal(indicatorSubMACD), indicatorView: ui.NewSignal(indicatorViewChart),
-		projectionWindow:  ui.NewSignal(1), projectionHorizon: ui.NewSignal(1),
-		projectionShowMAExtrap:         ui.NewSignal(true),
-		projectionShowMAIntersections:  ui.NewSignal(true),
-		projectionShowFuture5:          ui.NewSignal(true),
-		fourierComponents: ui.NewSignal(1),
-		fourierWindow:     ui.NewSignal(0),
-		fourierShowParts:  ui.NewSignal(true),
-		companyFullscreen: ui.NewSignal(false),
-		headerCollapsed:   ui.NewSignal(false),
+		projectionWindow: ui.NewSignal(1), projectionHorizon: ui.NewSignal(1),
+		projectionShowMAExtrap:        ui.NewSignal(true),
+		projectionShowMAIntersections: ui.NewSignal(true),
+		projectionShowFuture5:         ui.NewSignal(true),
+		fourierComponents:             ui.NewSignal(1),
+		fourierWindow:                 ui.NewSignal(0),
+		fourierShowParts:              ui.NewSignal(true),
+		companyFullscreen:             ui.NewSignal(false),
+		headerCollapsed:               ui.NewSignal(false),
 	}
 }
 
@@ -171,6 +172,16 @@ func (s *stockTabSources) arm(i int) {
 	// 概览 shows the finance summary as well; it owns the one finance read.
 	if i == tabOverview && s.gates[tabFinance].Peek() == "" {
 		s.gates[tabFinance].Set(s.code)
+	}
+	// 价值分析 reads the finance snapshot and the dividend history, so arm
+	// both when the tab is first opened.
+	if i == tabValue {
+		if s.gates[tabFinance].Peek() == "" {
+			s.gates[tabFinance].Set(s.code)
+		}
+		if s.gates[tabXdxr].Peek() == "" {
+			s.gates[tabXdxr].Set(s.code)
+		}
 	}
 }
 
@@ -428,6 +439,7 @@ func stockTabPanels(data *stockTabData, actions stockHeaderActions) {
 		func() { stockBlocksPanel(data, actions.navigate) },
 		func() { stockProjectionPanel(data) },
 		func() { stockFourierPanel(data) },
+		func() { stockValuePanel(data) },
 	)
 }
 

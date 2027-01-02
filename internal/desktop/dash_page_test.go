@@ -147,7 +147,7 @@ func (f *fakeExtra) BlockDetail(string, string) (BlockDetail, error) {
 	return BlockDetail{}, nil
 }
 func (f *fakeExtra) BlocksOfStock(string) ([]BlockMemberRow, error) { return nil, nil }
-func (f *fakeExtra) SearchBlocks(string) ([]BlockChoice, error) { return nil, nil }
+func (f *fakeExtra) SearchBlocks(string) ([]BlockChoice, error)     { return nil, nil }
 
 func (f *fakeExtra) Universe(string, string) (UniverseView, error) { return UniverseView{}, nil }
 

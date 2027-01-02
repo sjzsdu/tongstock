@@ -213,6 +213,52 @@ func TestTheTableShowsItsEmptyState(t *testing.T) {
 	}
 }
 
+// TestTheStockShortNameColumnIsNarrow checks that the 名称 / 简称 column of
+// a stock table is sized for a four-Hanzi short name, while a 名称 column
+// of methods, pools or tasks keeps the wider shared width.
+func TestTheStockShortNameColumnIsNarrow(t *testing.T) {
+	stockTables := []struct {
+		pageID string
+		cols   []PageColumn
+	}{
+		{PageWatchlist, watchlistColumns},
+		{PageHistory, historyColumns},
+		{PageUniverse, universeColumns},
+		{PageBlocksMembers, blockMemberColumns},
+		{PagePoolMembers, poolMemberColumns},
+		{PageSelection, signalScreenColumns},
+		{"review", []PageColumn{{"code", "代码"}, {"name", "名称"}, {"note", "来源 / 备注"}}},
+		{"", []PageColumn{{"code", "代码"}, {"name", "名称"}, {"qty", "数量"}}},
+	}
+	for _, tc := range stockTables {
+		for _, col := range deskTableColumns(tc.pageID, tc.cols) {
+			if col.ID != "name" {
+				continue
+			}
+			if col.Width != stockNameColumnWidth {
+				t.Errorf("page %q: name column width = %v, want %d", tc.pageID, col.Width, stockNameColumnWidth)
+			}
+		}
+	}
+
+	longTables := [][]PageColumn{
+		methodColumns,
+		methodExperimentColumns,
+		{{"id", "ID"}, {"name", "名称"}, {"desc", "描述"}},
+		blockListColumns,
+	}
+	for _, cols := range longTables {
+		for _, col := range deskTableColumns(PageMethods, cols) {
+			if col.ID != "name" {
+				continue
+			}
+			if col.Width != float32(listColumnSpecs["name"].width) {
+				t.Errorf("long name column width = %v, want %d", col.Width, listColumnSpecs["name"].width)
+			}
+		}
+	}
+}
+
 // assertRowsAreInOrder checks that the values show one under the other, in
 // the order the page gives them.
 func assertRowsAreInOrder(t *testing.T, tt *ui.Tester, values ...string) {

@@ -163,4 +163,5 @@ func init() {
 	rootCmd.AddCommand(financeCmd)
 	rootCmd.AddCommand(xdxrCmd)
 	rootCmd.AddCommand(stockinfoCmd)
+	rootCmd.AddCommand(searchCmd)
 }

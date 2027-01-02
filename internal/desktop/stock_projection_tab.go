@@ -170,41 +170,38 @@ func projectionChartCard(data *stockTabData) {
 		})
 		projectionLegend()
 		ui.Show(func() bool { return data.sources.projectionShowFuture5.Get() }, func() {
-			ui.Text("未来5日外推（趋势线）").Style(shellMutedText)
-			type projectionFutureRow struct {
-				key   string
-				day   string
-				price string
-			}
+			ui.Text(func() string {
+				base := lastCloseOf(data.bars.Peek().Points)
+				if base <= 0 {
+					return "未来5日外推（趋势线）· 涨跌幅以最新收盘价为基准，涨红跌绿"
+				}
+				return fmt.Sprintf("未来5日外推（趋势线）· 涨跌幅以最新收盘价 %.2f 为基准，涨红跌绿", base)
+			}).Style(shellMutedText)
 			ui.Table(
 				func() []projectionFutureRow {
 					window := projectionWindowOf(data.sources.projectionWindow)
-					s := data.bars.Peek()
-					fit, ok := fitProjection(s.Points, window)
-					if !ok {
-						return nil
-					}
-					out := make([]projectionFutureRow, 0, 5)
-					for step := 1; step <= 5; step++ {
-						out = append(out, projectionFutureRow{
-							key:   fmt.Sprintf("t%d", step),
-							day:   fmt.Sprintf("T+%d", step),
-							price: fmt.Sprintf("%.2f", fit.projectAt(step)),
-						})
-					}
-					return out
+					return projectionFutureRows(data.bars.Peek().Points, window)
 				},
 				func(row projectionFutureRow) string { return row.key },
 				[]ui.TableColumn{
 					{Title: "日期", ID: "day"},
 					{Title: "价格", ID: "price"},
+					{Title: "涨跌幅", ID: "change"},
 				},
 				func(row projectionFutureRow, col int) {
 					switch col {
 					case 0:
-						ui.Text(row.day)
+						ui.Text(row.day).Style(style.Of(
+							style.FontSize(shell.FontBody), style.TextColor(shell.Text)))
 					case 1:
-						ui.Text(row.price)
+						// The price wears the colour of its own move, so that
+						// the direction reads in the same glance as the price
+						// does (涨红跌绿, ADR-0001).
+						ui.Text(row.price).Style(style.Of(
+							style.TextColor(priceColorOf(row.pct)), style.Font(monoFont)))
+					case 2:
+						ui.Text(row.change).Style(style.Of(
+							style.TextColor(priceColorOf(row.pct)), style.Font(monoFont)))
 					}
 				},
 			).RowHeight(0).Style(style.Of(style.Width(style.Fill)))

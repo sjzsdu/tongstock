@@ -121,15 +121,15 @@ type ScreenRow struct {
 	Name      string  `json:"name"`
 	PrevClose float64 `json:"prev_close"`
 	Date      string  `json:"date"`
-	Close   float64 `json:"close"`
-	MA5     float64 `json:"ma5"`
-	MA10    float64 `json:"ma10"`
-	MA20    float64 `json:"ma20"`
-	DIF     float64 `json:"dif"`
-	K       float64 `json:"k"`
-	J       float64 `json:"j"`
-	Signals string  `json:"signals"`
-	Err     string  `json:"err,omitempty"`
+	Close     float64 `json:"close"`
+	MA5       float64 `json:"ma5"`
+	MA10      float64 `json:"ma10"`
+	MA20      float64 `json:"ma20"`
+	DIF       float64 `json:"dif"`
+	K         float64 `json:"k"`
+	J         float64 `json:"j"`
+	Signals   string  `json:"signals"`
+	Err       string  `json:"err,omitempty"`
 }
 
 // signalScreenKinds are the signal filters the screen accepts: the generic

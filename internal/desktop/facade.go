@@ -40,6 +40,7 @@ import (
 	"github.com/sjzsdu/tongstock/pkg/storage"
 	"github.com/sjzsdu/tongstock/pkg/tdx"
 	"github.com/sjzsdu/tongstock/pkg/watchlist"
+	"github.com/sjzsdu/tongstock/pkg/websearch"
 )
 
 const dateLayout = "2006-01-02"
@@ -141,6 +142,12 @@ type Facade struct {
 	// aiSessionOverride keeps the conversations somewhere else than the
 	// app's own database. A test injects one to read them back.
 	aiSessionOverride aisession.Store
+	// webSearch is how the assistant looks things up on the internet.
+	// It is built on the first use, so an app that never searches does
+	// not look for a browser it does not need. A test injects one to
+	// search without a network.
+	webSearch     *websearch.Searcher
+	webSearchOnce sync.Once
 }
 
 // NewFacade assembles the kernel plus the read models the CLI/server use. When

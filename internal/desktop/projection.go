@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"math"
 	"slices"
 )
@@ -118,6 +119,69 @@ func projectionEnvelope(points []KlinePoint, family []int, steps int) (lows, hig
 		lows[s], highs[s] = lo, hi
 	}
 	return lows, highs
+}
+
+// lastCloseOf is the close of the last bar of a series, zero when it
+// has no bars.
+func lastCloseOf(points []KlinePoint) float64 {
+	if len(points) == 0 {
+		return 0
+	}
+	return points[len(points)-1].Close
+}
+
+// projectionChangePct is the change of a projected price against the
+// close of the last bar, in percent: the move the table of the next five
+// days shows beside the price. It says false when there is no close to
+// compare it to, so that no change is invented out of a missing price.
+func projectionChangePct(price, lastClose float64) (float64, bool) {
+	if lastClose <= 0 {
+		return 0, false
+	}
+	return 100 * (price - lastClose) / lastClose, true
+}
+
+// projectionFutureDays is how many days the table of the future holds.
+const projectionFutureDays = 5
+
+// projectionFutureRow is one row of the table of the next days: the day,
+// the price the fitted line says for it, and the change that price is
+// against the last close. The change is a number as well as a text, so
+// that the colour of the row can be read from it.
+type projectionFutureRow struct {
+	key    string
+	day    string
+	price  string
+	change string
+	pct    float64
+}
+
+// projectionFutureRows are the rows of the table of the next days: the
+// price the fitted line says for each of them, and the change that price
+// is against the close of the last bar. It holds nothing when there are
+// not enough bars to fit the line through.
+func projectionFutureRows(points []KlinePoint, window int) []projectionFutureRow {
+	fit, ok := fitProjection(points, window)
+	if !ok {
+		return nil
+	}
+	base := lastCloseOf(points)
+	out := make([]projectionFutureRow, 0, projectionFutureDays)
+	for step := 1; step <= projectionFutureDays; step++ {
+		price := fit.projectAt(step)
+		row := projectionFutureRow{
+			key:    fmt.Sprintf("t%d", step),
+			day:    fmt.Sprintf("T+%d", step),
+			price:  fmt.Sprintf("%.2f", price),
+			change: "—",
+		}
+		if pct, ok := projectionChangePct(price, base); ok {
+			row.change = fmt.Sprintf("%+.2f%%", pct)
+			row.pct = pct
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 // projectionReadings are the numbers the tab shows: where the line says

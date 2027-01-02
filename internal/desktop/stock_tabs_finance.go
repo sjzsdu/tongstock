@@ -12,8 +12,8 @@ import (
 // financeStat is one figure of the finance grids. warn marks a risk
 // figure, which is shown in amber; everything else stays neutral.
 type financeStat struct {
-	label, value string
-	warn         bool
+	label, value, tooltip string
+	warn                  bool
 }
 
 // financeGroup is one card of the 财务 tab: a title, its figures and an
@@ -25,8 +25,8 @@ type financeGroup struct {
 
 // financeHeroItem is one large figure of a strip.
 type financeHeroItem struct {
-	label, value, note string
-	warn               bool
+	label, value, note, tooltip string
+	warn                        bool
 }
 
 // financeTone is the color of a finance figure: amber for a risk figure,
@@ -261,9 +261,12 @@ func financeHero(items []financeHeroItem) {
 	)).Children(func() {
 		for _, item := range items {
 			ui.Column().Style(style.Of(style.Grow(1), style.MinWidth(150), style.Gap(2))).Children(func() {
-				ui.Text(item.label).Style(style.Of(
+				label := ui.Text(item.label).Style(style.Of(
 					style.FontSize(shell.FontLabel), style.TextColor(shell.TextMuted),
 				))
+				if item.tooltip != "" {
+					label.Tooltip(item.tooltip)
+				}
 				ui.Text(item.value).Style(style.Of(
 					style.FontSize(shell.FontSection), style.FontWeight(style.Bold),
 					style.TextColor(financeTone(item.warn)), style.Font(monoFont),
@@ -290,7 +293,10 @@ func financeCard(group financeGroup) {
 			ui.Row().Style(style.Of(
 				style.Width(style.Fill), style.Gap(shell.Space8), style.Align(style.Center),
 			)).Children(func() {
-				ui.Text(row.label).Style(shellMutedText)
+				lbl := ui.Text(row.label).Style(shellMutedText)
+				if row.tooltip != "" {
+					lbl.Tooltip(row.tooltip)
+				}
 				ui.Spacer()
 				ui.Text(row.value).Style(style.Of(shellMonoText, style.TextColor(financeTone(row.warn))))
 			})
